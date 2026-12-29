@@ -105,7 +105,7 @@ It always works on the fractals after the next, a few rays per picture.
 2. **Look** at it through a picture of 7 x 15 rays. The judge asks: is it filled? Is there near and far? Forms, or only grain, or a flat wall seen from the front? Is the surface related to itself a few pixels further, or is it sandpaper? Does the detail reach down to a pixel? How dear is it?
 3. **Find the way**: at 15 stops it searches a good place to stand. Each place is looked at twice, the second time pushed a little, as a hand would. What was good only by luck falls out.
 4. **Prove it**: the whole way is judged once more at 33 moments, exactly as it will be shown, every second one pushed. Weak stretches are mended or the way is dropped.
-5. **Set the pace** from how much the picture changes at each 64th. A way that would flicker at any pace is dropped here, before the proof. 
+5. **Set the pace** from how much the picture changes at each 64th. A way that would flicker at any pace is dropped here.
 6. **The dress rehearsal**: the finished way every 3 seconds, exactly as it will be shown. At most one in ten may be weak, never longer than 12 seconds, and never more than 9 of 100 rays lost.
 
 **Dead ends.** From some fractals it is hard to get on. Then, in this order:
@@ -114,7 +114,7 @@ It always works on the fractals after the next, a few rays per picture.
 - If the way to the dead end still waits in the store, nobody has seen it yet. It is dropped, and the planner starts again from where that way began.
 - It asks for a little less (never for lost rays), tries fractals from long ago by a new way, and takes the best new way that nearly passed.
 - While nothing is in store it gets four times the rays, so it can search on for as long as the present way lasts.
-- Only after 3 million rays it goes back along the way it came. That would show pictures a second time, in the other order. It happened once in the journeys measured below.
+- Only after 3 million rays it goes back along the way it came. That would show pictures a second time, in the other order. It happened twice in the journeys measured below.
 
 The planner's work goes by time and not by pictures: with 30 pictures a second each one does three times as much, so the journey flows on slower phones too.
 
@@ -125,13 +125,20 @@ Two faults showed only when the pictures were compared with a true one, made of 
 - **Giving up.** In places full of narrow gaps, rays do not come to their end within the 96 steps of part A. It then draws them where they stopped.
 - **Leaping.** At thin edges the distance is several times too long, and a ray leaps through. Part A found this.
 
-Both are rare on average but gathered in single moments, and there up to 77 of 100 rays gave up. Three reasons were found, and all three are gone:
+Both are rare on average but gathered in single moments, and there up to 77 of 100 rays gave up. Three reasons were found and repaired:
 
 1. **The proof looked at the way, not at the time.** Its 33 moments lie evenly on the way, but the journey goes slowly where much changes. Half a minute could lie between two of them. Now there is a **dress rehearsal**: the finished way is looked at once more, every 3 seconds of what will be shown, with 32 rays of real pixels, 96 when two of them go wrong. If more than 9 of 100 are lost at any of these moments, another place is searched for that stretch, or the way is dropped.
 2. **The planner did not know at the start what the phone feels.** It learned that slowly, but it plans the first way within seconds. So the first ways were shown otherwise than they were checked. Now it knows from the first picture.
 3. **The care against leaps made rays give up.** When the feeler notices leaps, distances count less for a while. They counted 45 % less, and then the steps no longer reached. Now it is 20 %.
 
-(The table follows with the last journeys.)
+| Rays that gave up, of 100 | At the start of the work | Now |
+|---|---|---|
+| Seed 38, at rest: on average | 1.7 | 0.9 |
+| the worst moment | 55.4 | 7.9 |
+| Seed 51, in a hand: on average | 1.6 | 1.1 |
+| the worst moment | 11.9 | 14.3 |
+
+**What is left:** the rehearsal knows the slow average of what the phone feels, not what a hand will do in ten minutes. So the limit of 9 of 100 holds for the way as it was rehearsed. In a moving hand it can be more for a moment; the table under "What was measured" has the worst one. The next step would be to let the feeler notice such rays too, and to let the senses step back towards the rehearsed way, as they already do near walls.
 
 Endless rooms had most of these moments. Few ways into them pass the dress rehearsal, so **rooms are rare now**.
 
@@ -168,20 +175,20 @@ On a computer, with the real shader on Mesa's software chip, one look every 20 s
 
 | What was judged | Result |
 |---|---|
-| Journeys and looks | 2 journeys of half an hour, 180 looks, 16 new fractals |
+| Journeys and looks | 8 journeys of half an hour, 720 looks, 67 new fractals |
 | Filled part of the picture, least | 35 of 100 |
-| Changed after 20 seconds | 83 of 100 on average, never less than 40 |
-| Changed from one picture to the next, seen coarsely | 0.5 of 100 on average, at most 3 |
-| A seam where one way ends and the next begins | at most 0.1 of 100 more than the picture after it |
-| The eye makes the picture move | 2.6 of 100 of its height in a second on average, at most 11 |
-| Flat walls | 1 of 180 looks |
-| Weak looks | 23 of 180 |
-| Looks that show nearly the same as one long before | 1 of 180 |
-| Ways back | 1 in 16 ways |
-| Rays that gave up, with the 96 steps of part A | 0.9 of 100 on average, **at most 5.3 of 100 at one moment** |
-| Wrong part of the picture, against rays of tiny steps | 0.9 of 100 on average, at most 6.4 |
-| Steps of a mean ray at the dearest moment | 42 of 96 |
-| Stood still for want of a way, after the start | 0 seconds in all |
+| Changed after 20 seconds | 83 of 100 on average, never less than 37 |
+| Changed from one picture to the next, seen coarsely | 0.6 of 100 on average, at most 19 |
+| A seam where one way ends and the next begins | at most 0.8 of 100 more than the picture after it |
+| The eye makes the picture move | 3 of 100 of its height in a second on average, at most 64 |
+| Flat walls | 12 of 720 looks |
+| Weak looks | 76 of 720 |
+| Looks that show nearly the same as one long before | 1 of 720 |
+| Ways back | 2 in 67 ways |
+| Rays that gave up, with the 96 steps of part A | 0.9 of 100 on average, **at most 14.3 of 100 at one moment** |
+| Wrong part of the picture, against rays of tiny steps | 0.9 of 100 on average, at most 18.5 |
+| Steps of a mean ray at the dearest moment | 45 of 96 |
+| Stood still for want of a way, after the start | 50 seconds in all |
 
 "Weak" means that the judge would not have taken this picture for a place to stand: too much of one thing, a little flat, a little too fine. It does not mean empty or broken.
 
@@ -198,6 +205,8 @@ Seed 5, three ways, with the real shader. A step is one call of `mapFractal`, a 
 | 99 of 100 rays below | 75 steps | 65 steps |
 
 Before the stricter planner it was 28.5 to 30.4 steps at full size, measured on other fractals. Part A measured that it needs 9 steps where 20 are needed from the eye, because it starts where the wall was.
+
+**The processor**, for one picture, on one core of the computer here (`ticks 38 300`): 0.9 ms on average, half of them below 0.5 ms, 99 of 100 below 4.3 ms. The dear ones come while nothing is in store, above all before the first way. Once two ways are in store the planner rests.
 
 Not measured, because only the phone can answer it: milliseconds on the Adreno 810, warmth, battery.
 
@@ -227,8 +236,8 @@ Needs Blood 0.0.26 with Clang 16 or newer, `glslangValidator`, and any Vulkan 1.
 ## Open
 
 - **The real phone:** speed, warmth, battery.
-- **Weak looks:** 13 of 100 looks. Mostly a little too calm or too fine for a moment.
+- **Weak looks:** 11 of 100 looks. Mostly a little too calm or too fine for a moment.
 - **Patches of sand:** in one of four pictures of the size of the phone, about a twentieth of it was ripples and grain. The judge looks through 7 x 15 rays and 12 fine ones, so it misses such a small patch. It needs a look at several small places with fine rays.
 - **Rooms are rare now:** none came in the journeys measured above. They are allowed and tested, but hardly any way into them passes the dress rehearsal. To bring them back, their levels 7 to 10 must become cheaper for the rays.
 - **Ways back:** rare, but not gone (see the table). From some fractals nothing good leads on, even after 3 million rays.
-- **The start:** 13 of 25 journeys had their first way within 5 seconds, 20 within 20 seconds, the slowest after 38. Until then the first fractal only lives and breathes.
+- **The start:** in the journeys above the first way was ready after 4 to 27 seconds. Once, in another measurement, it took 32. Until then the first fractal only lives and breathes.
