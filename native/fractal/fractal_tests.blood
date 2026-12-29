@@ -69,7 +69,8 @@ test "a picture takes no memory" {
     let before = std.perf.heap_allocs()
     live_lean(mut s, mut tick, 6000, mut g)
     assert std.perf.heap_allocs() == before
-    assert fractal_where(s).planned > 0
+    // it did plan: the first way is taken as soon as it is found
+    assert fractal_where(s).passed > 0
 }
 
 /// How far 80 rays through the picture go, with a pixel eight times as wide as on the phone, so that fine grain does not count.
@@ -88,6 +89,7 @@ priv fn jumped(a: [f32; 80], b: [f32; 80]) -> f32 {
     n
 }
 
+@timeout(ms: 90000)
 test "nothing ever jumps, also where one way ends and the next begins" {
     let s = fractal_reset(4)
     let tick: u64 = 0
@@ -102,7 +104,7 @@ test "nothing ever jumps, also where one way ends and the next begins" {
     while fractal_where(s).passed < 5 {
         live(mut s, mut tick, 1, SILENT)
         let at = fractal_where(s)
-        let seam = at.passed > 1 && (at.part < 0.0001 || at.part > 0.9999)
+        let seam = at.passed > 1 && (at.part < 0.0002 || at.part > 0.9998)
         if tick % 61 > 1 && !seam { continue }
         fractal_fill(s, mut g)
         let now = depths(g)

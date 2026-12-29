@@ -8,7 +8,7 @@ namespace fractal
 pub const SPAN: f32 = 200.0
 
 /// How many rays the planner may use for each picture. It rests once its plan is full.
-pub const RAYS: u32 = 8
+pub const RAYS: u32 = 12
 /// And how many while nothing is planned at all, as in the first seconds.
 pub const HASTE: u32 = 96
 
