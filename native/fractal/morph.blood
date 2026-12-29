@@ -1,0 +1,178 @@
+/// The morph: how one fractal becomes the next. The change walks through the sizes like a wave: at any moment only one level
+/// of the machine is on its way, all others are already a whole fractal, either the old one or the new one. So the picture is
+/// rich at every moment, and as each operation passes through a point where it does nothing, no moment has a cut.
+namespace fractal
+
+/// How the way from one fractal to the next is walked.
+@derive(Copy)
+pub struct Way.Plan {
+    pub from: Genome
+    pub to: Genome
+    pub large_first: bool   // the wave starts at the largest shapes, or at the finest
+    pub stand: [View; 9]    // where the eye is at each eighth of the way. The ends are the views of the two fractals
+    pub trust: [f32; 9]     // how far distances may be believed at each eighth of the way, measured
+}
+
+/// A way that nobody has looked at yet: the eye goes around the middle, as near to it as at the two ends.
+pub fn Way.Plan.new(from: Genome, to: Genome, large_first: bool) -> Way.Plan {
+    let p = Way.Plan { from, to, large_first, stand: [from.view; 9], trust: [from.whole.trust.min(to.whole.trust); 9] }
+    p.stand[8] = to.view
+    p.stand[4] = halfway(from.view, to.view)
+    p.fill(0, 4)
+    p.fill(4, 4)
+    p
+}
+
+/// Halfway from a to b, around the middle of the fractal.
+pub fn halfway(a: View, b: View) -> View {
+    View { eye: a.eye.unit().mix(b.eye.unit(), 0.5).unit().scale(0.5 * (a.eye.len() + b.eye.len())), turn: a.turn.slerp(b.turn, 0.5) }
+}
+
+/// Fills the places between k and k + n evenly.
+pub fn Way.Plan.fill(mut p: Way.Plan, k: u64, n: u64) {
+    let (a, b) = (p.stand[k], p.stand[k + n])
+    for i in 1..n {
+        let t = i.to_f32() / n.to_f32()
+        p.stand[k + i] = View { eye: a.eye.mix(b.eye, t), turn: a.turn.slerp(b.turn, t) }
+    }
+}
+
+/// How long the wave stays at level i, in parts: large shapes are seen best, so they change slowest. Levels too small to be
+/// seen are passed quickly, or the picture would seem to rest. `dusty`: endless rooms come or go. While they are small they fill
+/// all of space with dust, so this must not last.
+priv fn stay(i: u32, reach: f32, dusty: bool) -> f32 {
+    let x = i.to_f32() / 3.0
+    let seen = (reach + 1.0 - i.to_f32()).max(0.0).min(1.0)
+    let part = (1.0 / (1.0 + x * x)).max(0.09)
+    (if dusty && i > 4 { DUST } else { part }) * seen.max(0.004)
+}
+priv const DUST: f32 = 0.06
+
+/// Which level changes at part u of the way, and how far it is.
+@derive(Copy)
+pub struct Front { pub level: u32, pub t: f32 }
+
+pub fn front(u: f32, large_first: bool, reach: f32, dusty: bool) -> Front {
+    let most = LEVELS.to_u32()
+    let all: f32 = 0.0
+    for i in 0..most { all += stay(i, reach, dusty) }
+    let left = u.max(0.0).min(1.0) * all
+    let k: u32 = 0
+    while k < most {
+        let level = if large_first { k } else { most - 1 - k }
+        let s = stay(level, reach, dusty)
+        if left <= s || k == most - 1 { return Front { level, t: (left / s).min(1.0) } }
+        left -= s
+        k += 1
+    }
+    Front { level: 0, t: 1.0 }
+}
+
+pub fn Way.Plan.front(p: Way.Plan, u: f32) -> Front {
+    front(u, p.large_first, p.from.whole.reach.max(p.to.whole.reach).max(6.0), p.from.endless() != p.to.endless())
+}
+
+/// Where the eye is on the way: a smooth curve through the places where it stands. It starts and ends at rest.
+pub fn Way.Plan.view(p: Way.Plan, u: f32) -> View {
+    let x = u.max(0.0).min(1.0) * 8.0
+    let k = std.num.min(x.to_u64(), 7)
+    let t = x - k.to_f32()
+    let (t2, t3) = (t * t, t * t * t)
+    let (h0, h1) = (2.0 * t3 - 3.0 * t2 + 1.0, 3.0 * t2 - 2.0 * t3)
+    let (m0, m1) = (t3 - 2.0 * t2 + t, t3 - t2)
+    let (a, b) = (p.stand[k], p.stand[k + 1])
+    // from the places before and after comes how fast it passes each
+    let before = if k > 0 { p.stand[k - 1] } else { a }
+    let after = if k < 7 { p.stand[k + 2] } else { b }
+    let (go0, go1): (f32, f32) = (if k > 0 { 0.5 } else { 0.0 }, if k < 7 { 0.5 } else { 0.0 })
+    let eye = a.eye.scale(h0).add(b.eye.scale(h1)).add(b.eye.sub(before.eye).scale(m0 * go0)).add(after.eye.sub(a.eye).scale(m1 * go1))
+    // the same for the turn. q and -q are the same turn, so all are first brought to the same side
+    let qb = b.turn.beside(a.turn)
+    let qz = before.turn.beside(a.turn)
+    let qn = after.turn.beside(qb)
+    let turn = a.turn.times(h0 - m1 * go1).plus(qb.times(h1 + m0 * go0)).plus(qz.times(-m0 * go0)).plus(qn.times(m1 * go1))
+    View { eye, turn: turn.unit() }
+}
+
+/// Small changes on top of what a fractal is: the slow inner life, and everything the phone feels.
+@derive(Copy)
+pub struct Touch {
+    pub turn: V3        // turns the first level kind
+    pub turn2: V3       // and the second
+    pub shift: V3
+    pub shift2: V3
+    pub grow: f32       // powers of two
+    pub ball: f32       // the sphere folds, powers of two
+    pub sides: f32      // the box folds, powers of two
+    pub special: f32    // the special operations, powers of two
+    pub stone: f32      // the smallest stones, powers of two
+    pub wave: V3        // long waves through all of space
+    pub wave_at: V3
+    pub eye: V3         // the eye, to the right, up and ahead
+    pub at: V3          // what it looks at
+}
+
+pub const UNTOUCHED: Touch = Touch {
+    turn: V3 { x: 0.0, y: 0.0, z: 0.0 }, turn2: V3 { x: 0.0, y: 0.0, z: 0.0 }, shift: V3 { x: 0.0, y: 0.0, z: 0.0 }, shift2: V3 { x: 0.0, y: 0.0, z: 0.0 }
+    grow: 0.0, ball: 0.0, sides: 0.0, special: 0.0, stone: 0.0, wave: V3 { x: 0.0, y: 0.0, z: 0.0 }, wave_at: V3 { x: 0.0, y: 0.0, z: 0.0 }
+    eye: V3 { x: 0.0, y: 0.0, z: 0.0 }, at: V3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+priv fn small_turn(v: V3) -> Quat {
+    let l = v.len()
+    if l < 1.0e-6 { STILL } else { Quat.around(v.scale(1.0 / l), l) }
+}
+
+pub fn Step.touched(s: Step, t: Touch, second: bool) -> Step {
+    let r = s
+    r.turn = small_turn(if second { t.turn2 } else { t.turn }).after(s.turn)
+    r.shift = s.shift.add(if second { t.shift2 } else { t.shift })
+    r.grow = s.grow + t.grow
+    r.r2 = s.r2 * pow2(t.ball)
+    let k = pow2(t.sides)
+    r.lo = s.lo.scale(k)
+    r.hi = s.hi.scale(k)
+    r.d = s.d + t.sides * 0.3
+    if s.kind == 1 || s.kind == 2 || s.kind == 4 { r.a = s.a.scale(pow2(t.special)) }
+    if s.kind == 3 { r.a = s.a.scale(pow2(t.special * 0.5)) }
+    if s.kind == 6 { r.w = s.w + t.special * 0.3 }
+    r
+}
+
+/// Writes the picture at part u of the way, with a touch: the 192 numbers of the shader.
+pub fn Way.Plan.write(p: Way.Plan, u: f32, t: Touch, mut g: [f32; 192]) {
+    let f = p.front(u)
+    let (first, second) = if p.large_first { (p.to, p.from) } else { (p.from, p.to) }
+    // what belongs to the finest levels changes when they do: at the very start, or at the very end
+    let deep = if p.large_first { ease((u - 0.82) / 0.18) } else { ease(u / 0.18) }
+    let w = Whole.between(p.from.whole, p.to.whole, ease(u), deep)
+    let x = u.max(0.0).min(1.0) * 8.0
+    let k = std.num.min(x.to_u64(), 7)
+    let believe = mix(p.trust[k], p.trust[k + 1], x - k.to_f32())
+    w.trust = believe
+    let small = pow2(t.stone)
+    w.stone = w.stone.scale(small)
+    if w.power <= 0.0 { w.round *= small }
+    let v = p.view(u)
+    v.eye = v.eye.add(v.turn.apply(t.eye))
+    // it looks at a place half a unit ahead, that stays where it is when the eye moves
+    v.turn = v.turn.after(Quat.looking(v3(t.at.x - t.eye.x, t.at.y - t.eye.y, 0.5), v3(0.0, 1.0, 0.0)))
+    w.write(mut g, v)
+    let one = (f.level & 1) == 1
+    // half even, half with rest at both ends: the change never stands still, and never starts with a jerk
+    let along = f.t * 0.5 + ease(f.t) * 0.5
+    let now = Step.between(p.from.step(f.level), p.to.step(f.level), along)
+    first.a.touched(t, false).write(mut g, 0)
+    first.b.touched(t, true).write(mut g, 1)
+    second.a.touched(t, false).write(mut g, 2)
+    second.b.touched(t, true).write(mut g, 3)
+    now.touched(t, one).write(mut g, CHANGING)
+    g[14] = f.level.to_f32()
+    g[15] = kinds(first.a.kind, first.b.kind, second.a.kind, second.b.kind, now.kind)
+    // long waves; what they stretch is taken off what a distance is worth
+    let often: f32 = 0.55
+    put(mut g, 24, t.wave, often)
+    put(mut g, 28, t.wave_at, 0.045 * ZOOM)
+    let most = t.wave.x.abs().max(t.wave.y.abs()).max(t.wave.z.abs())
+    g[12] = g[12] / (1.0 + 8.0 * often * most)
+}

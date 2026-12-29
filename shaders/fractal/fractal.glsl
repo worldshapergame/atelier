@@ -8,7 +8,7 @@
 //
 // gFractal:
 //   [0..2]  from the world to the fractal: rows of the turn and scale, w the shift
-//   [3]     x: world size of 1, with the safety factor. y: most levels. z: the level that is changing now. w: special kinds
+//   [3]     x: world size of 1, with the safety factor. y: most levels, the part behind the point is how much of the last one counts. z: the level that is changing now. w: special kinds
 //   [4]     the smallest stone: xyz half sides of its box, w its roundness
 //   [5]     x: radius of the whole. y: the square of the radius where a place has got away. z: how much it grows like a power. w: pixels of the finest detail
 //   [6]     long slow waves through all of space: xyz how strong, w how many
@@ -63,8 +63,11 @@ void fracSpecial(int kind, vec4 a, inout vec3 p, inout float dr) {
     }
 }
 
-// The smallest stone around the middle of a level.
-float fracStone(vec3 p) { return length(max(abs(p) - gFractal[4].xyz, 0.0)) - gFractal[4].w; }
+// The smallest stone around the middle of a level. Also inside it the distance has a slope, so every place has a normal.
+float fracStone(vec3 p) {
+    p = abs(p) - gFractal[4].xyz;
+    return length(max(p, 0.0)) + min(max(p.x, max(p.y, p.z)), 0.0) - gFractal[4].w;
+}
 
 // How far it is from pw to the fractal, at least. foot: the size of a pixel there.
 float mapFractal(vec3 pw, float foot) {
@@ -72,7 +75,7 @@ float mapFractal(vec3 pw, float foot) {
     vec3 p = vec3(dot(gFractal[0], h), dot(gFractal[1], h), dot(gFractal[2], h));
     vec4 g3 = gFractal[3], g5 = gFractal[5], g6 = gFractal[6];
     p += g6.xyz * fracWave(p.yzx * g6.w + gFractal[7].xyz);
-    int most = int(g3.y), now = int(g3.z), kinds = int(g3.w);
+    int most = int(ceil(g3.y)), now = int(g3.z), kinds = int(g3.w);
     float enough = g5.w * g3.x / foot;                    // with this much magnification, what is left is smaller than a pixel
     vec3 p0 = p, was = p;
     float dr = 1.0, r2 = dot(p, p), drWas = 1.0;
@@ -104,7 +107,7 @@ float mapFractal(vec3 pw, float foot) {
         d = fracStone(p) / dr;
         // The last level comes in by degrees, as it grows from smaller than a pixel to a pixel. So no edge shows where neighbours stop at different levels.
         if (dr > enough) d = mix(fracStone(was) / drWas, d, clamp(log2(enough / drWas) / log2(dr / drWas), 0.0, 1.0));
-        else d -= g5.z * 20.0 / dr;                       // a power that never gets away: this is inside
+        else d = mix(fracStone(was) / drWas, d, g3.y - float(most - 1)) - g5.z * 20.0 / dr;      // no level left. A power that never gets away: this is inside
     }
     d *= g3.x;
     d = max(d, gFractal[7].w - length(pw));

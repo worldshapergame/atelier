@@ -24,11 +24,10 @@ priv fn wave(u: f32) -> f32 {
 priv fn fold(p: f32, lo: f32, hi: f32) -> f32 { 2.0 * p.max(lo).min(hi) - p }
 
 priv fn stone(g: [f32; 192], x: f32, y: f32, z: f32) -> f32 {
-    let (bx, by, bz) = (beyond(x, g[16]), beyond(y, g[17]), beyond(z, g[18]))
-    (bx * bx + by * by + bz * bz).sqrt() - g[19]
+    let (qx, qy, qz) = (x.abs() - g[16], y.abs() - g[17], z.abs() - g[18])
+    let (bx, by, bz) = (qx.max(0.0), qy.max(0.0), qz.max(0.0))
+    (bx * bx + by * by + bz * bz).sqrt() + qx.max(qy).max(qz).min(0.0) - g[19]
 }
-
-priv fn beyond(p: f32, half: f32) -> f32 { (p.abs() - half).max(0.0) }
 
 /// `g`: the 192 numbers. `foot`: the size of a pixel at (x, y, z).
 pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
@@ -39,7 +38,7 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
     x += g[24] * wx
     y += g[25] * wy
     z += g[26] * wz
-    let most = g[13].to_u32()
+    let most = g[13].ceil().to_u32()
     let now = g[14].to_i32()
     let kinds = g[15].to_u32()
     let enough = g[23] * g[12] / foot
@@ -136,7 +135,7 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
             let part = (std.f32.log2(enough / dr_was) / std.f32.log2(dr / dr_was)).max(0.0).min(1.0)
             d = mix(stone(g, was_x, was_y, was_z) / dr_was, d, part)
         } else {
-            d -= g[22] * 20.0 / dr
+            d = mix(stone(g, was_x, was_y, was_z) / dr_was, d, g[13] - (most.to_f32() - 1.0)) - g[22] * 20.0 / dr
         }
     }
     d *= g[12]
@@ -156,12 +155,13 @@ pub fn held(d: f32, foot: f32) -> f32 {
     if d >= 0.5 * foot { d } else { 0.25 * foot + 0.0625 * foot * foot / (0.75 * foot - d) }
 }
 
-/// Where a ray from the eye along `rd` ends. `spread`: the angle of a pixel.
+/// Where a ray ended. `last`: how many levels its end needed.
 @derive(Copy)
-pub struct Ray { pub t: f32, pub hit: bool, pub steps: u32, pub levels: u32, pub fine: bool, pub wrong: bool }
+pub struct Ray { pub t: f32, pub hit: bool, pub steps: u32, pub levels: u32, pub last: u32, pub fine: bool, pub wrong: bool }
 
 pub const FAR: f32 = 40.0
 
+/// Follows a ray from the eye along `rd`. `spread`: the angle of a pixel.
 pub fn march(g: [f32; 192], rd: V3, spread: f32, most: u32) -> Ray {
     let t: f32 = 0.0
     let levels: u32 = 0
@@ -171,9 +171,9 @@ pub fn march(g: [f32; 192], rd: V3, spread: f32, most: u32) -> Ray {
         let l = look(g, rd.scale(t), foot)
         steps += 1
         levels += l.levels
-        if l.d < 0.5 * foot { return Ray { t, hit: true, steps, levels, fine: l.fine, wrong: l.d < -2.0 * foot } }
+        if l.d < 0.5 * foot { return Ray { t, hit: true, steps, levels, last: l.levels, fine: l.fine, wrong: l.d < -2.0 * foot } }
         t += l.d
-        if t > FAR { return Ray { t, hit: false, steps, levels, fine: false, wrong: false } }
+        if t > FAR { return Ray { t, hit: false, steps, levels, last: 0, fine: false, wrong: false } }
     }
-    Ray { t, hit: true, steps, levels, fine: false, wrong: true }
+    Ray { t, hit: true, steps, levels, last: 0, fine: false, wrong: true }
 }
