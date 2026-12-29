@@ -44,7 +44,7 @@ void fracSpecial(int kind, vec4 a, inout vec3 p, inout float dr) {
             vec3 q = a.x * vec3((p.x * p.x - p.y * p.y) * k, 2.0 * p.x * p.y * k, 2.0 * p.z * c);
             dr *= mix(1.0, 2.0 * a.x * r, a.w);
             p = mix(p, q, a.w);
-        } else {                                          // endless mirrored rooms, a.xyz half their size
+        } else {                                          // endless mirrored rooms, a.xyz half their size, a.w: how much each starts anew
             vec3 u = p + a.xyz, l = 4.0 * a.xyz;
             u -= l * floor(u / l);
             p = a.xyz - abs(u - 2.0 * a.xyz);
@@ -78,7 +78,7 @@ float mapFractal(vec3 pw, float foot) {
     int most = int(ceil(g3.y)), now = int(g3.z), kinds = int(g3.w);
     float enough = g5.w * g3.x / foot;                    // with this much magnification, what is left is smaller than a pixel
     vec3 p0 = p, was = p;
-    float dr = 1.0, r2 = dot(p, p), drWas = 1.0;
+    float dr = 1.0, r2 = dot(p, p), drWas = 1.0, dr0 = 1.0, bend = 0.0, bendWas = 0.0;
     for (int i = 0; i < most; i++) {
 #ifdef FRAC_COUNT
         fracLevels++;
@@ -86,28 +86,40 @@ float mapFractal(vec3 pw, float foot) {
         int k = i == now ? 4 : (i < now ? 0 : 2) + (i & 1), o = 8 + 8 * k;
         was = p;
         drWas = dr;
+        bendWas = bend;
         vec4 lo = gFractal[o + 1], ball = gFractal[o + 3], m = gFractal[o];
         p = 2.0 * clamp(p, lo.xyz, gFractal[o + 2].xyz) - p;
         p -= min(dot(p, m.xyz) + m.w, 0.0) * m.xyz;
         int kind = (kinds >> (3 * k)) & 7;
         if (kind != 0) fracSpecial(kind, gFractal[o + 4], p, dr);
-        float s = clamp(ball.x / max(dot(p, p), 1e-12), ball.y, ball.z);
+        float q2 = max(dot(p, p), 1e-12), s = clamp(ball.x / q2, ball.y, ball.z);
+        if (s > ball.y && s < ball.z) bend += 0.2 * dr * inversesqrt(q2);       // turned inside out: what is far gets nearer than `dr` tells. 1/d = s/D + 1/r is always true. A fifth of it is nearly always enough
         vec4 q = vec4(p * s, 1.0);
         p = vec3(dot(gFractal[o + 5], q), dot(gFractal[o + 6], q), dot(gFractal[o + 7], q)) + lo.w * p0;
-        dr = dr * s * ball.w + lo.w;
+        dr = dr * s * ball.w + lo.w * dr0;
+        if (kind == 3) {                                  // each room is a world of its own: what comes after starts here
+            float w = gFractal[o + 4].w;
+            p0 = mix(p0, p, w);
+            dr0 = mix(dr0, dr, w);
+        }
         r2 = dot(p, p);
         if (r2 > g5.y || dr > enough) break;
     }
-    float d;
+    float d, curl = 1.0 - g5.z;
     if (r2 > g5.y) {                                      // got away: far from everything
         float r = sqrt(r2);
-        d = mix(r - g5.x, 0.25 * r * log(r2), g5.z) / dr;
+        d = mix(r - g5.x, 0.25 * r * log(r2), g5.z);
+        d = max(d / (dr + bend * max(d, 0.0) * curl), 0.6 * foot / g3.x);                 // the border itself is nothing one could hit
     }
     else {
-        d = fracStone(p) / dr;
+        d = fracStone(p);
+        d /= dr + bend * max(d, 0.0) * curl;
+        float e = fracStone(was);
+        e /= drWas + bendWas * max(e, 0.0) * curl;
         // The last level comes in by degrees, as it grows from smaller than a pixel to a pixel. So no edge shows where neighbours stop at different levels.
-        if (dr > enough) d = mix(fracStone(was) / drWas, d, clamp(log2(enough / drWas) / log2(dr / drWas), 0.0, 1.0));
-        else d = mix(fracStone(was) / drWas, d, g3.y - float(most - 1)) - g5.z * 20.0 / dr;      // no level left. A power that never gets away: this is inside
+        // What is left is near, at most about a room away, also if the last fold threw the place far out for a moment.
+        if (dr > enough) d = mix(min(e, 3.0 / drWas), min(d, 3.0 / dr), clamp(log2(enough / drWas) / log2(dr / drWas), 0.0, 1.0));
+        else d = mix(e, d, g3.y - float(most - 1)) - g5.z * 20.0 / dr;      // no level left. A power that never gets away: this is inside
     }
     d *= g3.x;
     d = max(d, gFractal[7].w - length(pw));
