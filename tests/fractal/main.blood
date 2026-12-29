@@ -293,6 +293,10 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
         }
         if plan.take() is .Some(way) { 
             told.push("\n>> ${way.to.name()} $rays")
+            // how much changes along it: the usual is 45, more than 400 is another picture at once
+            let (rush, wild, mean): (u32, u32, f32) = (0, 0, 0.0)
+            for c in plan.change { mean += c / 65.0; if c > 120.0 { rush += 1 }; if c > 250.0 { wild += 1 } }
+            told.push(" (${way.from.name()} long ${way.long} change ${mean} rush $rush wild $wild)")
             let mean: f32 = 0.0
             for c in plan.change { mean += c / 65.0 }
             let same = way.from.alike(way.to)
