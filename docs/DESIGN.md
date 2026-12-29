@@ -217,51 +217,51 @@ by D so they never jump or spin the picture wildly. Fixed indices:
   uploads it to gofile.io as a guest, gives size and md5, removes the old file, and
   reports. Philipi installs it on his Xiaomi and sets it as live wallpaper.
 
+## Amendment 2026-12-29 11:57 (overrides "C++17" above)
+Philipi: "make it in rust with blood".
+- All native code is Rust, not C++. Cargo workspace with four crates: native/engine (atelier-engine),
+  native/fractal (atelier-fractal), native/light (atelier-light), native/senses (atelier-senses).
+  Same function names, same file ownership, same GLSL chunk contract, tests with `cargo test` on Linux.
+  Android native library built with cargo + Android NDK. Kotlin shell stays thin.
+- Blood: a visible living element: deep red, wet, organic surfaces and veins flowing through the light,
+  blood-red transmission in thin parts, red cells in the light, organic vein/vessel shapes in the fractal
+  morph plan, and a pulse driven by the phone's own life signs (motion, heat, battery, day rhythm).
+  The long-run neutral balance R≈G≈B still holds; blood comes and goes, never a constant red tint.
+  Split: A the grade and main, B the shape, C the light and colour, D the pulse.
+
+## Amendment 2026-12-29 12:00 (overrides the blood part of the 11:57 amendment)
+Philipi: "blood is a programming thing". All blood art ideas are CANCELLED (no red theme, no veins,
+no blood cells, no pulse). The look returns to the original design only: neutral balanced spectral
+colour, iridescent splitting, caustics. Rust order stands. Waiting for Philipi to say what blood
+means as a programming thing.
+
+## Amendment 2026-12-29 12:01 (overrides all language lines above)
+Philipi: "everything in blood". All native code is written in the Blood programming language
+(blood-lang.org, github.com/anomalyco/blood), not C++, not Rust.
+- Read the Blood skill and docs in the repo (skills/blood, docs/targets.md, docs/guide, pkg/README.md)
+  and install the blood toolchain. Useful facts: target android-arm64; pkg/ui has an Android host with
+  a Vulkan 1.1 renderer and C23 host shells; extern service = FFI to C; @export exports to C/JNI;
+  pkg/shader is WGSL that also runs on the CPU; pkg/gpu, pkg/noise, pkg/color exist.
+- Everything that can be written in Blood is written in Blood: the renderer/Vulkan frame loop and
+  governor, the fractal generator and its GLSL chunk text, the light/colour maths, the senses
+  mapping. Blood is early pre-alpha, so small C or Kotlin glue is allowed ONLY where Blood cannot
+  reach Android APIs: the WallpaperService subclass and JNI entry are Kotlin (Senses.kt stays D's),
+  and any C shim needed to bridge them (Blood @export functions called from Kotlin via JNI, and one
+  C file for the ANativeWindow from the wallpaper service if needed). Keep that glue as small as
+  possible and list it in docs/10-ENGINE.md.
+- Each part keeps its crate/module boundary as a Blood package: native/engine, native/fractal,
+  native/light, native/senses with the same function names and the same GLSL gGlobals contract.
+  Tests run with `blood test` on Linux; frame pictures and virtual phone checks stay as planned.
+- Shaders: GLSL chunks stay as the contract text; compile to SPIR-V with glslangValidator (or use
+  Blood's shader package if it fits better; say which and why in docs).
+- No blood art theme (cancelled). Look stays as the original design: neutral balanced spectral
+  colour, iridescent splitting, caustics.
+
 ---
 
-# Addendum of 2026-12-29: Rust
+# Added by A (engine): conventions, so that the four parts fit without asking
 
-Everything above stays as it was written, except the language: Philipi asked for Rust before the work started.
-**The look is the one above:** neutral balanced spectral colour, iridescent splitting, caustics. An earlier version of this addendum had a part about blood in the picture. That was a misunderstanding and is cancelled: no red theme, no veins, no pulse.
-This part was added by A (engine). It only turns the contract above into Rust and says the conventions that A decides, so that the four parts fit without asking.
-
-## Rust instead of C++
-
-- All native code is Rust, one cargo workspace. Android shell in thin Kotlin. Shaders stay GLSL chunks.
-- "No heap allocation and no locks in the frame path" stays. So does "every part builds and passes its own tests on plain Linux": now `cargo test -p <crate>`.
-
-| Part | Folder | Crate | Shader file, `include_str!`-ed by the crate |
-|---|---|---|---|
-| A | `native/engine/`, `native/core/` | `atelier-engine`, `atelier-core` | `shaders/engine/` |
-| B | `native/fractal/` | `atelier-fractal` | `shaders/fractal/fractal.glsl` |
-| C | `native/light/` | `atelier-light` | `shaders/light/light.glsl` |
-| D | `native/senses/` | `atelier-senses` | none |
-
-The root `Cargo.toml` belongs to A and says `members = ["native/*"]`, so a new folder joins by itself. B, C and D use nothing from A: only plain arrays cross the borders.
-
-```rust
-// B: atelier-fractal
-pub struct FractalInputs { pub time: f64, pub sense: [[f32; 4]; 24], pub pixel_angle: f32, pub seed: u32 }
-pub fn fractal_reset(seed: u32);
-pub fn fractal_update(inputs: &FractalInputs);
-pub fn fractal_fill(out: &mut [[f32; 4]; 48]);
-pub fn fractal_glsl() -> &'static str;
-
-// C: atelier-light
-pub struct LightInputs { pub time: f64, pub sense: [[f32; 4]; 24], pub render_scale: f32 }
-pub fn light_reset(seed: u32);
-pub fn light_update(inputs: &LightInputs);
-pub fn light_fill(out: &mut [[f32; 4]; 40]);
-pub fn light_glsl() -> &'static str;
-
-// D: atelier-senses
-pub fn senses_push(name: &str, values: &[f32], timestamp_seconds: f64);   // any thread
-pub fn senses_update(time: f64);
-pub fn senses_fill(out: &mut [[f32; 4]; 24]);
-pub fn senses_reset();
-```
-
-The app loads one library, `System.loadLibrary("atelier")` (`libatelier.so`, built by A from all four crates). D's JNI function for `Senses.kt` can live in `atelier-senses` as `#[no_mangle] pub extern "system" fn`.
+Everything above is Philipi's design, unchanged. This part only says what A decides. The language is Blood, pinned to **v0.0.26** (`tools/pins.json` on `atelier/engine`). The exact Blood signatures follow here as soon as A has compiled them.
 
 ## Conventions of A's main
 
