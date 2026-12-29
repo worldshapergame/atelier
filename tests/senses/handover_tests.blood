@@ -1,0 +1,111 @@
+/// The way from the sensor thread to the picture: what is refused, what it costs, and two threads
+/// at once.
+namespace senses_tests
+
+test "nonsense is refused and changes nothing" {
+    let p = phone()
+    say(mut p, "light", [99.0])
+    let t = p.stamp + 1.0
+    assert !senses.senses_push(p.h, "smell", [1.0], t)
+    assert !senses.senses_push(p.h, "", [1.0], t)
+    assert !senses.senses_push(p.h, "a very long name", [1.0], t)
+    assert !senses.senses_push(p.h, "gyro", [1.0, 2.0], t)
+    assert !senses.senses_push(p.h, "light", [std.f32.NAN], t)
+    assert !senses.senses_push(p.h, "light", [std.f32.INFINITY], t)
+    assert !senses.senses_push(p.h, "light", [5.0], std.f64.NAN)
+    // A late reading of a batch.
+    assert !senses.senses_push(p.h, "light", [5.0], p.stamp - 1.0)
+    frames(mut p, 6.0)
+    assert close_to(table(p)[9][0], 0.4, 0.005)
+    // A clock that started again is no late reading.
+    assert senses.senses_push(p.h, "light", [0.0], 1.0)
+    done(move p)
+}
+
+test "wrong numbers and closed senses do nothing" {
+    let p = phone()
+    let (h, inbox) = (p.h, p.inbox)
+    assert !senses.senses_push(0, "light", [1.0], 1.0)
+    // The number of the inbox is no number of the senses.
+    assert !senses.senses_push(inbox, "light", [1.0], 1.0)
+    assert senses.senses_inbox(0) == 0
+    done(move p)
+    senses.senses_update(h, 1.0)
+    let t: [f32; 96] = [7.0; 96]
+    senses.senses_fill(h, mut t)
+    assert t[15] == 7.0
+    assert !senses.senses_push(h, "light", [1.0], 1.0)
+    senses.senses_close(h)
+}
+
+test "two senses do not hear each other" {
+    let a = phone()
+    let b = phone()
+    say(mut a, "light", [99.0])
+    frames(mut a, 3.0)
+    frames(mut b, 3.0)
+    assert table(a)[9][3] == 1.0 && table(b)[9][3] == 0.0
+    done(move a)
+    done(move b)
+}
+
+test "readings and frames take no memory" {
+    let p = phone()
+    say(mut p, "light", [99.0])
+    frame(mut p)
+    let heap = std.perf.heap_allocs()
+    for i in 0..500 {
+        let x = i.to_f32() / 100.0
+        say(mut p, "gyro", [x, 0.0, 1.0])
+        say(mut p, "linear", [0.0, x, 1.0])
+        say(mut p, "rotvec", facing(x * 50.0, x * 10.0))
+        say(mut p, "other", [2.0, x])
+        frame(mut p)
+        let _ = table(p)
+        let _ = senses.inbox_rate(p.inbox)
+    }
+    assert std.perf.heap_allocs() == heap
+    done(move p)
+}
+
+/// Pushes until told to stop. Every reading has three equal numbers.
+priv fn chatter(h: u64, who: u64, stop: std.sync.Atomic<u64>) -> u64 {
+    let n: u64 = 0
+    while stop.load(.Acquire) == 0 {
+        n += 1
+        let x = ((n * 7919 + who * 31) % 2000).to_f32() / 100.0 - 10.0
+        let at = 1.0 + n.to_f64() * 0.0001
+        let _ = senses.senses_push(h, "gravity", [x, x, x], at)
+        let _ = senses.senses_push(h, "gyro", [x, x, x], at)
+    }
+    n
+}
+
+/// Three threads push while this one draws. A reading taken half written would show as three
+/// different numbers.
+test "readings from other threads arrive whole" {
+    provide { std.tasks.PoolTasks } {
+        let p = phone()
+        let h = p.h
+        let stop = std.sync.Atomic.new(0u64)
+        scope {
+            let a = fork { chatter(h, 0, stop) }
+            let b = fork { chatter(h, 1, stop) }
+            let c = fork { chatter(h, 2, stop) }
+            let moved: u64 = 0
+            let last: f32 = 0.0
+            for _ in 0..200_000 {
+                frame(mut p)
+                let g = table(p)
+                assert g[2][0] == g[2][1] && g[2][1] == g[2][2]
+                assert g[0][0] == g[0][1] && g[0][1] == g[0][2]
+                if g[0][0] != last { moved += 1 }
+                last = g[0][0]
+            }
+            stop.store(1, .Release)
+            let said = a.join_ok() + b.join_ok() + c.join_ok()
+            assert said > 1000 && moved > 1000
+        }
+        done(move p)
+    }
+}

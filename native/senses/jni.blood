@@ -1,0 +1,32 @@
+/// What Kotlin calls: the native functions of `Senses.kt`. They take plain numbers only, so nothing
+/// here touches the Java side, and no C is needed.
+///
+/// They stand in the namespace `app`, not `senses`, for a reason. `blood build engine` leaves out
+/// the exports of every package but `engine`. `blood build app` takes all exports in `app` and below,
+/// whichever package they are in. See docs/13-SENSES.md, "Into the library".
+namespace app.senses
+
+@export("Java_com_brainiac_atelier_Senses_senses_1open_1native")
+pub fn open(env: u64, me: u64) -> u64 {
+    let _ = (env, me)
+    senses.senses_open()
+}
+
+@export("Java_com_brainiac_atelier_Senses_senses_1inbox_1native")
+pub fn inbox(env: u64, me: u64, h: u64) -> u64 {
+    let _ = (env, me)
+    senses.senses_inbox(h)
+}
+
+/// `key` is the name packed into a number, `count` how many of the five values are meant.
+@export("Java_com_brainiac_atelier_Senses_senses_1push_1native")
+pub fn push(env: u64, me: u64, inbox: u64, key: u64, count: i32, a: f32, b: f32, c: f32, d: f32, e: f32, timestamp: f64) -> bool {
+    let _ = (env, me)
+    senses.inbox_take(inbox, key, count, a, b, c, d, e, timestamp)
+}
+
+@export("Java_com_brainiac_atelier_Senses_senses_1rate_1native")
+pub fn rate(env: u64, me: u64, inbox: u64) -> i32 {
+    let _ = (env, me)
+    senses.inbox_rate(inbox)
+}

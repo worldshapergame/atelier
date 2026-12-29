@@ -1,0 +1,391 @@
+/// Raw readings in, the 24 channels out. Each frame: take what is new, work out where every
+/// channel should go, and move it there softly. The meaning, scale and limits of every channel are
+/// in docs/13-SENSES.md; the numbers here are the ones listed there.
+namespace senses
+
+pub const CHANNELS: u64 = 24
+
+/// The turn of the phone moves as a whole, so channel 5 has a pace of its own: 4 radians a second.
+priv const TURN_PACE: Pace = Pace { tau: 0.15, rate: 4.0 }
+
+priv const FLAG: Pace = Pace { tau: 0.5, rate: 1.5 }
+priv const STILL: Pace = Pace { tau: 1.0, rate: 1.0 }
+
+priv const PACES: [[Pace; 4]; 24] = [
+    // 0 gyroscope, 1 accelerometer, 2 gravity, 3 linear acceleration, 4 magnetic field
+    [Pace { tau: 0.10, rate: 6.0 }; 4],
+    [Pace { tau: 0.15, rate: 4.0 }; 4],
+    [Pace { tau: 0.20, rate: 3.0 }; 4],
+    [Pace { tau: 0.10, rate: 6.0 }; 4],
+    [Pace { tau: 0.50, rate: 1.0 }; 4],
+    // 5 turn (moves by TURN_PACE)
+    [STILL; 4],
+    // 6 compass: only the heading moves here, x and z are worked out from it
+    [STILL, Pace { tau: 0.35, rate: 0.35, turns: true }, STILL, FLAG],
+    // 7 altitude, 8 pressure
+    [Pace { tau: 0.8, rate: 0.3 }, Pace { tau: 0.8, rate: 0.8 }, Pace { tau: 0.8, rate: 0.8 }, FLAG],
+    [Pace { tau: 0.8, rate: 0.3 }, Pace { tau: 0.8, rate: 0.8 }, STILL, FLAG],
+    // 9 light, 10 near
+    [Pace { tau: 0.5, rate: 0.9 }, STILL, STILL, FLAG],
+    [Pace { tau: 0.2, rate: 3.0 }, STILL, STILL, FLAG],
+    // 11 steps
+    [Pace { tau: 1.0, rate: 0.3 }, Pace { tau: 0.6, rate: 0.8 }, Pace { tau: 0.5, rate: 1.5 }, FLAG],
+    // 12 battery
+    [Pace { tau: 1.2, rate: 0.4 }; 4],
+    // 13 time
+    [Pace { tau: 0.3, rate: 0.3, turns: true }; 4],
+    // 14 device
+    [Pace { tau: 0.3, rate: 0.8, turns: true }, Pace { tau: 0.3, rate: 1.5 }, Pace { tau: 0.3, rate: 2.5 }, Pace { tau: 0.3, rate: 2.5 }],
+    // 15 sound
+    [Pace { tau: 0.3, rate: 1.5 }; 4],
+    // 16 system
+    [Pace { tau: 1.0, rate: 0.5 }; 4],
+    // 17 stays zero, 18 is worked out from 13
+    [STILL; 4],
+    [STILL; 4],
+    // 19 power, 20 uptime, 21 room, 22 other sensors, 23 connection
+    [Pace { tau: 1.5, rate: 0.4 }; 4],
+    [Pace { tau: 2.0, rate: 0.2 }; 4],
+    [Pace { tau: 0.6, rate: 0.9 }; 4],
+    [Pace { tau: 0.5, rate: 0.8 }; 4],
+    [Pace { tau: 1.5, rate: 0.4 }; 4],
+]
+
+@derive(Copy)
+priv struct Source { v: [f32; 5] = [0.0; 5], seen: u64 = 0, known: bool = false, fresh: bool = false }
+
+/// Everything the picture's side remembers from frame to frame. It holds no heap memory.
+priv struct Table {
+    begun: bool = false
+    time: f64 = 0.0
+    from: [Source; 27] = [Source {}; 27]
+    goal: [[f32; 4]; 24] = [[0.0; 4]; 24]
+    known: [bool; 24] = [false; 24]
+    /// How far each channel has faded in, 0..1.
+    there: [f32; 24] = [0.0; 24]
+    ease: [[Ease; 4]; 24] = [[Ease {}; 4]; 24]
+    turn_goal: Turn = Turn {}
+    turn: TurnEase = TurnEase { near: Turn {}, out: Turn {} }
+    out: [[f32; 4]; 24] = [[0.0; 4]; 24]
+    // What some channels need to remember.
+    rest: [f32; 3] = [0.0; 3]
+    rest_known: bool = false
+    second: f64 = 0.0
+    day: f32 = 1.0
+    days: f32 = 365.0
+    level: f32 = 0.0
+    lately: f32 = 0.0
+    usual: f32 = 0.0
+    /// 0 nothing, 1 the air, 2 the last known place.
+    height_from: u64 = 0
+    covered: bool = false
+    trust: f32 = 0.0
+    north: bool = false
+    quiet: f32 = 0.0
+    steps_seen: f32 = 0.0
+}
+
+priv fn table_step(mut t: Table, box: Inbox, time: f64) {
+    let passed: f64 = if t.begun && time > t.time { time - t.time } else { 0.0 }
+    t.begun = true
+    t.time = time
+    let dt = frame_time(passed)
+    for i in 0..SOURCES {
+        t.from[i].fresh = false
+        if inbox_read(box, i, t.from[i].seen) is .Some((r, turn)) {
+            t.from[i] = Source { v: r.v, seen: turn, known: r.count > 0, fresh: true }
+        }
+    }
+    aim_motion(mut t, dt)
+    aim_direction(mut t, dt)
+    aim_air(mut t, dt)
+    aim_surroundings(mut t)
+    aim_steps(mut t, dt)
+    aim_clock(mut t, passed)
+    aim_phone(mut t)
+    move_all(mut t, dt)
+}
+
+priv fn aim(mut t: Table, channel: u64, x: f32, y: f32, z: f32, w: f32) {
+    t.goal[channel] = [x, y, z, w]
+    t.known[channel] = true
+}
+
+/// Channels 0 to 4.
+priv fn aim_motion(mut t: Table, dt: f32) {
+    let accel = t.from[ACCEL]
+    if accel.known && !t.from[GRAVITY].known {
+        let k: f32 = if t.rest_known { share_of_way(1.0, dt) } else { 1.0 }
+        for i in 0..3 { t.rest[i] = t.rest[i] + (accel.v[i] - t.rest[i]) * k }
+        t.rest_known = true
+    }
+    if t.from[GRAVITY].known {
+        let g = t.from[GRAVITY].v
+        t.rest = [g[0], g[1], g[2]]
+        t.rest_known = true
+    }
+
+    t.known[0] = false
+    t.known[1] = false
+    t.known[2] = false
+    t.known[3] = false
+    t.known[4] = false
+    if t.from[GYRO].known {
+        let v = t.from[GYRO].v
+        aim(mut t, 0, soft(v[0] / 3.0), soft(v[1] / 3.0), soft(v[2] / 3.0), soft(length3(v[0], v[1], v[2]) / 3.0))
+    }
+    if accel.known {
+        let v = accel.v
+        let two_g: f32 = 19.6133
+        aim(mut t, 1, both(v[0] / two_g), both(v[1] / two_g), both(v[2] / two_g), unit(length3(v[0], v[1], v[2]) / two_g))
+    }
+    let g = t.rest
+    if t.from[GRAVITY].known || accel.known {
+        let one_g: f32 = 9.80665
+        aim(mut t, 2, both(g[0] / one_g), both(g[1] / one_g), both(g[2] / one_g), unit(length3(g[0], g[1], g[2]) / one_g))
+    }
+    if t.from[LINEAR].known || accel.known {
+        let v = t.from[LINEAR].v
+        if !t.from[LINEAR].known { v = [accel.v[0] - g[0], accel.v[1] - g[1], accel.v[2] - g[2], 0.0, 0.0] }
+        aim(mut t, 3, soft(v[0] / 5.0), soft(v[1] / 5.0), soft(v[2] / 5.0), soft(length3(v[0], v[1], v[2]) / 5.0))
+    }
+    if t.from[MAGNET].known {
+        let v = t.from[MAGNET].v
+        aim(mut t, 4, both(v[0] / 100.0), both(v[1] / 100.0), both(v[2] / 100.0), unit(length3(v[0], v[1], v[2]) / 100.0))
+    }
+}
+
+/// Channels 5 and 6: how the phone is turned, and where north is.
+priv fn aim_direction(mut t: Table, dt: f32) {
+    let g = t.rest
+    let m = t.from[MAGNET].v
+    let from_field: Option<Axes> = if t.rest_known && t.from[MAGNET].known {
+        axes_from_field(g, [m[0], m[1], m[2]])
+    } else {
+        .None
+    }
+    // The rotation sensor knows north. The game one turns smoothly but its north is anywhere.
+    let turned: Option<Turn> = if t.from[ROTVEC].known { .Some(quat_in(t.from[ROTVEC].v)) }
+        else if t.from[GAMEROT].known { .Some(quat_in(t.from[GAMEROT].v)) }
+        else if from_field is .Some(a) { .Some(turn_of(a)) }
+        else { .None }
+    if turned is .Some(q) {
+        if !t.known[5] && t.there[5] <= 0.0 { t.turn = TurnEase { near: q, out: q } }
+        t.turn_goal = q
+        t.known[5] = true
+    } else if !t.from[MAGNET].known || !t.rest_known {
+        t.known[5] = false
+    }
+
+    let axes: Option<Axes> = if t.from[ROTVEC].known { .Some(axes_of(quat_in(t.from[ROTVEC].v))) } else { from_field }
+    let clear = false
+    if axes is .Some(a) {
+        // Ahead is the top edge when the phone lies flat, and the way the back looks when it stands.
+        let stands = unit(std.f32.hypot(a.up[0], a.up[1]))
+        let east = (1.0 - stands) * a.east[1] - stands * a.east[2]
+        let north = (1.0 - stands) * a.north[1] - stands * a.north[2]
+        // Close to straight up or down there is no ahead, so the last heading stays.
+        if std.f32.hypot(east, north) > 0.15 {
+            clear = true
+            t.goal[6][1] = std.f32.rem_euclid(std.f32.atan2(east, north) / std.f32.TAU, 1.0)
+            t.known[6] = true
+        }
+    } else if !t.from[ROTVEC].known && !t.from[MAGNET].known {
+        t.known[6] = false
+    }
+    believe_north(mut t, clear, dt)
+    t.goal[6][3] = if t.north { 1.0 } else { 0.0 }
+}
+
+priv fn quat_in(v: [f32; 5]) -> Turn { turn_unit(Turn { x: v[0], y: v[1], z: v[2], w: v[3] }) }
+
+/// North counts as reliable after a second of good signs and stops after two seconds of bad ones.
+/// In between, the last answer stands, so it never flickers.
+priv fn believe_north(mut t: Table, clear: bool, dt: f32) {
+    let m = t.from[MAGNET].v
+    let field = length3(m[0], m[1], m[2])
+    let felt = t.from[MAGNET].known
+    let mark: f32 = if t.from[NORTHACC].known { t.from[NORTHACC].v[0] } else { 2.0 }
+    // The rotation sensor's own guess of its error, in radians. Zero or less means it has none.
+    let off: f32 = if t.from[ROTVEC].known { t.from[ROTVEC].v[4] } else { 0.0 }
+    let good = clear && mark >= 2.0 && off < 0.6 && (!felt || (field > 20.0 && field < 75.0))
+    let bad = !t.known[6] || mark < 1.0 || off > 1.0 || (felt && (field < 12.0 || field > 110.0))
+    if good { t.trust = unit(t.trust + dt) } else if bad { t.trust = unit(t.trust - dt / 2.0) }
+    if t.trust >= 1.0 { t.north = true } else if t.trust <= 0.0 { t.north = false }
+}
+
+/// Channels 7 and 8: height, from the air pressure or else from the last known place. The height
+/// above the sea drifts with the weather, so the change against the last ten minutes and the climb
+/// are given too: those show a staircase.
+priv fn aim_air(mut t: Table, dt: f32) {
+    let air = t.from[PRESSURE]
+    let place = t.from[HEIGHT]
+    t.known[7] = air.known || place.known
+    t.known[8] = air.known
+    if !t.known[7] {
+        t.height_from = 0
+        return
+    }
+    let hpa = std.f32.clamp(air.v[0], 200.0, 1200.0)
+    let height = if air.known {
+        44330.0 * (1.0 - std.f32.pow(hpa / 1013.25, 0.190263))
+    } else {
+        std.f32.clamp(place.v[0], -1000.0, 20000.0)
+    }
+    let from: u64 = if air.known { 1 } else { 2 }
+    if t.height_from != from {
+        // The two do not agree on where zero is, so a change of source is no climb.
+        t.height_from = from
+        t.level = height
+        t.lately = height
+        t.usual = hpa
+    }
+    t.level += (height - t.level) * (1.0 - std.f32.exp(-dt / 600.0))
+    t.usual += (hpa - t.usual) * (1.0 - std.f32.exp(-dt / 600.0))
+    t.lately += (height - t.lately) * (1.0 - std.f32.exp(-dt / 0.7))
+    // A place is known only now and then, and then it leaps: it has no climb.
+    let climb: f32 = if air.known { (height - t.lately) / 0.7 } else { 0.0 }
+    let above = if place.known { place.v[0] } else { height }
+    aim(mut t, 7, unit((above + 100.0) / 9100.0), soft((height - t.level) / 15.0), soft(climb / 1.5), 1.0)
+    if air.known { aim(mut t, 8, unit((hpa - 300.0) / 800.0), soft((hpa - t.usual) / 1.5), 0.0, 1.0) }
+}
+
+/// Channels 9, 10, 21, 22 and 23: what is around the phone.
+priv fn aim_surroundings(mut t: Table) {
+    let light = t.from[LIGHT]
+    t.known[9] = light.known
+    if light.known { aim(mut t, 9, unit(std.f32.log10(1.0 + std.f32.max(light.v[0], 0.0)) / 5.0), 0.0, 0.0, 1.0) }
+
+    let near = t.from[NEAR]
+    t.known[10] = near.known
+    if near.known {
+        // Most phones say only "0" or "far". Two borders keep a hand at the edge from flickering.
+        let far = std.f32.min(std.f32.max(near.v[1], 0.1), 5.0)
+        if near.v[0] < 0.4 * far { t.covered = true } else if near.v[0] > 0.7 * far { t.covered = false }
+        aim(mut t, 10, if t.covered { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0)
+    }
+
+    let r = t.from[ROOM]
+    t.known[21] = r.known
+    if r.known { aim(mut t, 21, unit(r.v[0]), unit(r.v[1]), unit(r.v[2]), 1.0) }
+    let o = t.from[OTHER]
+    t.known[22] = o.known
+    if o.known { aim(mut t, 22, both(o.v[0]), both(o.v[1]), both(o.v[2]), 1.0) }
+    let l = t.from[LINK]
+    t.known[23] = l.known
+    if l.known { aim(mut t, 23, unit(l.v[0]), unit(std.f32.log10(1.0 + std.f32.max(l.v[1], 0.0)) / 4.0), unit(l.v[2]), 1.0) }
+}
+
+/// Channel 11.
+priv fn aim_steps(mut t: Table, dt: f32) {
+    let walk = t.from[WALK]
+    let counter = t.from[STEPS]
+    t.known[11] = walk.known || counter.known
+    if !t.known[11] { return }
+    let total: f32 = if counter.known { counter.v[0] } else { walk.v[0] }
+    // Nobody tells when a walk ends: no step for two seconds is standing still.
+    if walk.v[0] != t.steps_seen { t.quiet = 0.0 } else { t.quiet += dt }
+    t.steps_seen = walk.v[0]
+    let pace: f32 = if t.quiet < 2.0 { walk.v[1] } else { 0.0 }
+    aim(mut t, 11, 1.0 - std.f32.exp(-std.f32.max(total, 0.0) / 10000.0), unit(pace / 3.0), unit(walk.v[2]), 1.0)
+}
+
+/// Channel 13. Kotlin sets the clock now and then; between that it runs by itself.
+priv fn aim_clock(mut t: Table, passed: f64) {
+    let c = t.from[CLOCK]
+    t.known[13] = c.known
+    if !c.known { return }
+    if c.fresh {
+        t.second = std.f64.clamp(c.v[0].to_f64() * 60.0 + c.v[1].to_f64(), 0.0, 86400.0)
+        t.day = std.f32.clamp(c.v[2], 1.0, 366.0)
+        t.days = std.f32.clamp(c.v[3], 365.0, 366.0)
+    } else {
+        t.second += passed
+    }
+    let day = t.second / 86400.0
+    let year = std.f64.fract((t.day.to_f64() - 1.0 + day) / t.days.to_f64())
+    aim(mut t, 13, std.f64.fract(t.second / 60.0).to_f32(), std.f64.fract(t.second / 3600.0).to_f32(),
+        std.f64.fract(day).to_f32(), year.to_f32())
+}
+
+/// Channels 12, 14, 15, 16, 19 and 20: the phone itself.
+priv fn aim_phone(mut t: Table) {
+    let b = t.from[BATTERY]
+    t.known[12] = b.known
+    let warm = unit((b.v[1] - 20.0) / 30.0)
+    if b.known { aim(mut t, 12, unit(b.v[0]), warm, unit(b.v[2]), unit(b.v[3])) }
+
+    let s = t.from[SCREEN]
+    t.known[14] = s.known || t.known[2]
+    if t.known[14] {
+        let g = t.rest
+        let n = length3(g[0], g[1], g[2])
+        let stands: f32 = if n > 1.0 { unit(std.f32.hypot(g[0], g[1]) / n) } else { t.goal[14][1] }
+        let on: f32 = if s.known { unit(s.v[1]) } else { 1.0 }
+        let used: f32 = if s.known { unit(s.v[2]) } else { 1.0 }
+        aim(mut t, 14, std.f32.rem_euclid(s.v[0] / 360.0, 1.0), stands, on, used)
+    }
+
+    let a = t.from[AUDIO]
+    t.known[15] = a.known
+    if a.known { aim(mut t, 15, unit(a.v[0]), unit(a.v[1]), unit(a.v[2]), 1.0) }
+
+    let y = t.from[SYSTEM]
+    let frame = t.from[FRAME]
+    t.known[16] = y.known || frame.known
+    if t.known[16] {
+        // A frame that takes its whole budget is full load. Without that, the share of one core.
+        let load = if frame.known && frame.v[1] > 0.0 { frame.v[0] / frame.v[1] } else { y.v[0] }
+        // Android's heat steps go from 0 to 6, and 3 already slows the phone down.
+        let heat = std.f32.max(std.f32.max(y.v[1] / 3.0, y.v[2]), if b.known { warm } else { 0.0 })
+        aim(mut t, 16, unit(load), unit(heat), unit(y.v[3]), 1.0)
+    }
+
+    let p = t.from[POWER]
+    t.known[19] = p.known
+    if p.known { aim(mut t, 19, unit((p.v[0] - 3.0) / 1.5), soft(p.v[1] / 2.0), unit(p.v[2]), 1.0) }
+    let u = t.from[UPTIME]
+    t.known[20] = u.known
+    if u.known { aim(mut t, 20, 1.0 - std.f32.exp(-std.f32.max(u.v[0], 0.0) / 604800.0), unit(u.v[1]), 0.0, 1.0) }
+}
+
+/// Every channel one frame closer to its goal, and the table the shaders see.
+priv fn move_all(mut t: Table, dt: f32) {
+    for c in 0..CHANNELS {
+        let from = t.there[c]
+        if t.known[c] && from <= 0.0 {
+            // It fades in from nothing, so it may start at the right place. A phase cannot fade:
+            // it always goes round from where it was, first of all from 0.
+            for k in 0..4 { if !PACES[c][k].turns { t.ease[c][k] = ease_at(t.goal[c][k]) } }
+        }
+        let step = dt / FADE
+        t.there[c] = if t.known[c] { std.f32.min(from + step, 1.0) } else { std.f32.max(from - step, 0.0) }
+        let p = shown(t.there[c])
+        for k in 0..4 {
+            let pace = PACES[c][k]
+            ease_to(mut t.ease[c][k], if pace.turns && !t.known[c] { 0.0 } else { t.goal[c][k] }, pace, dt)
+            t.out[c][k] = if pace.turns { t.ease[c][k].out } else { t.ease[c][k].out * p }
+        }
+    }
+
+    turn_to(mut t.turn, t.turn_goal, TURN_PACE, dt)
+    let p5 = shown(t.there[5])
+    let q = t.turn.out
+    t.out[5] = [q.x * p5, q.y * p5, q.z * p5, q.w * p5]
+
+    let p6 = shown(t.there[6])
+    let (east, north) = std.f32.sin_cos(t.ease[6][1].out * std.f32.TAU)
+    t.out[6][0] = -east * p6
+    t.out[6][2] = north * p6
+
+    let p13 = shown(t.there[13])
+    t.out[18] = [
+        std.f32.sin(t.ease[13][0].out * std.f32.TAU) * p13,
+        std.f32.sin(t.ease[13][1].out * std.f32.TAU) * p13,
+        -std.f32.cos(t.ease[13][2].out * std.f32.TAU) * p13,
+        p13,
+    ]
+}
+
+/// The fade starts and ends softly.
+priv fn shown(there: f32) -> f32 { there * there * (3.0 - 2.0 * there) }

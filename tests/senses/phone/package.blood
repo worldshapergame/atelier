@@ -1,0 +1,7 @@
+/// Lets the test wallpaper read the table. Built together with the senses: `blood build app`.
+Package {
+    name: "senses_probe"
+    caps: []
+    deps: [Dep { name: "senses", caps: [], allow_ffi: true }]
+    ffi: Ffi { symbols: ["Java_com_brainiac_atelier_ProbeKt_*"] }
+}

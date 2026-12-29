@@ -1,0 +1,255 @@
+/// What every reading does to the table, number by number, as docs/13-SENSES.md lists it.
+namespace senses_tests
+
+/// Waits until the channel rests, then compares its four numbers.
+priv fn rests_at(mut p: Phone, channel: u64, want: [f32; 4]) {
+    frames(mut p, 12.0)
+    let got = table(p)[channel]
+    for k in 0..4 {
+        if !close_to(got[k], want[k], 0.012) { assert (channel, k, got[k]) == (channel, k, want[k]) }
+    }
+}
+
+/// Only these channels may be anything but zero.
+priv fn only(p: Phone, channels: [u64]) {
+    let t = table(p)
+    for c in 0..24 {
+        let quiet = t[c][0] == 0.0 && t[c][1] == 0.0 && t[c][2] == 0.0 && t[c][3] == 0.0
+        let named = false
+        for n in channels { if n == c { named = true } }
+        assert (c, quiet) == (c, !named)
+    }
+}
+
+test "a phone that says nothing gives an empty table" {
+    let p = phone()
+    frames(mut p, 3.0)
+    only(p, [])
+    done(move p)
+}
+
+test "gyroscope" {
+    let p = phone()
+    say(mut p, "gyro", [3.0, -3.0, 0.0])
+    rests_at(mut p, 0, [0.7071, -0.7071, 0.0, 0.8165])
+    // Turning the phone is also liveliness.
+    only(p, [0, 11])
+    done(move p)
+}
+
+test "accelerometer, gravity and linear acceleration" {
+    let p = phone()
+    say(mut p, "gravity", [0.0, 9.80665, 0.0])
+    say(mut p, "accel", [0.0, 9.80665, 5.0])
+    say(mut p, "linear", [0.0, 0.0, 5.0])
+    rests_at(mut p, 1, [0.0, 0.5, 0.2549, 0.5613])
+    rests_at(mut p, 2, [0.0, 1.0, 0.0, 1.0])
+    rests_at(mut p, 3, [0.0, 0.0, 0.7071, 0.7071])
+    // Standing upright shows in the device channel too, and the bump counts as liveliness.
+    assert close_to(table(p)[14][1], 1.0, 0.01)
+    only(p, [1, 2, 3, 11, 14])
+    done(move p)
+}
+
+test "an accelerometer alone still gives gravity and movement" {
+    let p = phone()
+    for _ in 0..400 {
+        say(mut p, "accel", [0.0, 0.0, 9.80665])
+        frames(mut p, 0.02)
+    }
+    let t = table(p)
+    assert close_to(t[2][2], 1.0, 0.01) && close_to(t[3][3], 0.0, 0.01)
+    say(mut p, "accel", [6.0, 0.0, 9.80665])
+    frames(mut p, 0.3)
+    assert table(p)[3][0] > 0.3
+    done(move p)
+}
+
+test "magnetic field" {
+    let p = phone()
+    say(mut p, "magnet", [30.0, 0.0, -40.0])
+    rests_at(mut p, 4, [0.3, 0.0, -0.4, 0.5])
+    only(p, [4])
+    done(move p)
+}
+
+test "light, from darkness to full sun" {
+    let p = phone()
+    say(mut p, "light", [0.0])
+    rests_at(mut p, 9, [0.0, 0.0, 0.0, 1.0])
+    say(mut p, "light", [99.0])
+    rests_at(mut p, 9, [0.4, 0.0, 0.0, 1.0])
+    say(mut p, "light", [120000.0])
+    rests_at(mut p, 9, [1.0, 0.0, 0.0, 1.0])
+    done(move p)
+}
+
+test "a hand over the phone, without flicker at the edge" {
+    let p = phone()
+    say(mut p, "near", [5.0, 5.0])
+    rests_at(mut p, 10, [0.0, 0.0, 0.0, 1.0])
+    say(mut p, "near", [0.0, 5.0])
+    rests_at(mut p, 10, [1.0, 0.0, 0.0, 1.0])
+    say(mut p, "near", [2.8, 5.0])
+    rests_at(mut p, 10, [1.0, 0.0, 0.0, 1.0])
+    say(mut p, "near", [4.0, 5.0])
+    rests_at(mut p, 10, [0.0, 0.0, 0.0, 1.0])
+    say(mut p, "near", [2.8, 5.0])
+    rests_at(mut p, 10, [0.0, 0.0, 0.0, 1.0])
+    // Some phones answer in other units: 0 or 1.
+    say(mut p, "near", [0.0, 1.0])
+    rests_at(mut p, 10, [1.0, 0.0, 0.0, 1.0])
+    done(move p)
+}
+
+test "air pressure gives height, and stairs show" {
+    let p = phone()
+    say(mut p, "pressure", [1013.25])
+    rests_at(mut p, 7, [0.011, 0.0, 0.0, 1.0])
+    rests_at(mut p, 8, [0.8916, 0.0, 0.0, 1.0])
+    // Up two floors, six metres, in twelve seconds.
+    let fastest: f32 = 0.0
+    for i in 0..60 {
+        say(mut p, "pressure", [1013.25 - 0.72 * i.to_f32() / 60.0])
+        frames(mut p, 0.2)
+        fastest = std.f32.max(fastest, table(p)[7][2])
+    }
+    assert fastest > 0.2 && fastest < 0.5
+    let up = table(p)[7][1]
+    assert up > 0.25 && up < 0.45
+    // The top of a high mountain.
+    say(mut p, "pressure", [330.0])
+    frames(mut p, 12.0)
+    assert close_to(table(p)[7][0], 0.955, 0.02)
+    only(p, [7, 8])
+    done(move p)
+}
+
+test "without a barometer the last known place gives the height" {
+    let p = phone()
+    say(mut p, "height", [650.0])
+    rests_at(mut p, 7, [0.0824, 0.0, 0.0, 1.0])
+    only(p, [7])
+    say(mut p, "height", [2650.0])
+    frames(mut p, 6.0)
+    let t = table(p)[7]
+    assert close_to(t[0], 0.3022, 0.01) && t[1] > 0.95 && t[2] == 0.0
+    // With both, the place says how high above the sea and the air how much it changes.
+    say(mut p, "pressure", [740.0])
+    rests_at(mut p, 7, [0.3022, 0.0, 0.0, 1.0])
+    done(move p)
+}
+
+test "battery" {
+    let p = phone()
+    say(mut p, "battery", [0.62, 35.0, 1.0, 0.67])
+    rests_at(mut p, 12, [0.62, 0.5, 1.0, 0.67])
+    say(mut p, "battery", [0.0, 15.0, 0.0, 0.0])
+    rests_at(mut p, 12, [0.0, 0.0, 0.0, 0.0])
+    done(move p)
+}
+
+test "battery power, uptime, room and connection" {
+    let p = phone()
+    say(mut p, "power", [3.75, -2.0, 1.0])
+    say(mut p, "uptime", [604800.0, 0.3])
+    say(mut p, "room", [0.4, 1.0, 0.0])
+    say(mut p, "link", [0.67, 99.0, 0.5])
+    rests_at(mut p, 19, [0.5, -0.7071, 1.0, 1.0])
+    rests_at(mut p, 20, [0.6321, 0.3, 0.0, 1.0])
+    rests_at(mut p, 21, [0.4, 1.0, 0.0, 1.0])
+    rests_at(mut p, 23, [0.67, 0.5, 0.5, 1.0])
+    only(p, [19, 20, 21, 23])
+    done(move p)
+}
+
+test "sound" {
+    let p = phone()
+    say(mut p, "audio", [0.8, 0.5, 1.0])
+    rests_at(mut p, 15, [0.8, 0.5, 1.0, 1.0])
+    only(p, [15])
+    done(move p)
+}
+
+test "screen and how the phone stands" {
+    let p = phone()
+    say(mut p, "screen", [90.0, 1.0, 1.0])
+    say(mut p, "gravity", [0.0, 0.0, 9.8])
+    rests_at(mut p, 14, [0.25, 0.0, 1.0, 1.0])
+    say(mut p, "gravity", [0.0, 6.93, 6.93])
+    say(mut p, "screen", [0.0, 1.0, 0.0])
+    rests_at(mut p, 14, [0.0, 0.7071, 1.0, 0.0])
+    done(move p)
+}
+
+test "load, heat and memory" {
+    let p = phone()
+    say(mut p, "system", [0.3, 0.0, 0.4, 0.6])
+    rests_at(mut p, 16, [0.3, 0.4, 0.6, 1.0])
+    // The engine's own frame time says more than the share of a core.
+    say(mut p, "frame", [0.006, 0.008])
+    say(mut p, "system", [0.3, 3.0, 0.4, 0.6])
+    rests_at(mut p, 16, [0.75, 1.0, 0.6, 1.0])
+    only(p, [16])
+    done(move p)
+}
+
+test "the clock runs by itself and passes midnight" {
+    let p = phone()
+    // 23:59:50 on the last day of the year.
+    say(mut p, "clock", [1439.0, 50.0, 365.0, 365.0])
+    frames(mut p, 5.0)
+    let t = table(p)
+    assert apart(t[13][0], 55.0 / 60.0) < 0.01 && apart(t[13][1], 0.9986) < 0.001
+    assert apart(t[13][2], 0.9999) < 0.001 && apart(t[13][3], 1.0) < 0.001
+    // Midnight: the darkest hour in the round-the-clock channel.
+    assert close_to(t[18][2], -1.0, 0.001) && t[18][3] == 1.0
+    frames(mut p, 35.0)
+    let later = table(p)
+    assert apart(later[13][0], 0.5) < 0.01 && apart(later[13][2], 0.0003) < 0.001
+    only(p, [13, 18])
+    done(move p)
+}
+
+test "noon is the brightest hour" {
+    let p = phone()
+    say(mut p, "clock", [720.0, 15.0, 172.0, 365.0])
+    frames(mut p, 3.0)
+    let t = table(p)
+    assert close_to(t[18][2], 1.0, 0.001) && t[18][0] > 0.93
+    assert close_to(t[13][3], 0.47, 0.002)
+    done(move p)
+}
+
+test "sensors without a name are blended, each by its own size" {
+    let p = phone()
+    say(mut p, "other", [0.0, 400.0])
+    rests_at(mut p, 22, [1.0, 0.0, 0.0, 1.0])
+    say(mut p, "other", [0.0, 100.0])
+    rests_at(mut p, 22, [0.25, 0.0, 0.0, 1.0])
+    // Noise around zero stays small.
+    say(mut p, "other", [1.0, -0.002])
+    rests_at(mut p, 22, [0.125, -0.01, 0.0, 1.0])
+    say(mut p, "other", [1.0, -0.4])
+    rests_at(mut p, 22, [0.125, -0.5, 0.0, 1.0])
+    say(mut p, "other", [0.0])
+    rests_at(mut p, 22, [0.0, -1.0, 0.0, 1.0])
+    say(mut p, "other", [1.0])
+    frames(mut p, 3.0)
+    only(p, [])
+    done(move p)
+}
+
+test "a source that goes away fades out" {
+    let p = phone()
+    say(mut p, "light", [500.0])
+    frames(mut p, 5.0)
+    assert table(p)[9][3] == 1.0
+    say(mut p, "light", [])
+    frames(mut p, 0.6)
+    let half = table(p)[9]
+    assert half[3] > 0.2 && half[3] < 0.8
+    frames(mut p, 1.0)
+    only(p, [])
+    done(move p)
+}

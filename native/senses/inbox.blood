@@ -1,0 +1,114 @@
+/// Where readings wait between the sensor thread and the picture. Neither side ever waits for the
+/// other: the sensor thread writes the newest reading over the last one, and a frame that catches a
+/// reading half written keeps the one it had.
+namespace senses
+
+/// Everything the phone can tell, by the name Kotlin and the tests push it under.
+/// The numbers behind each name are listed in docs/13-SENSES.md.
+priv const NAMES: [str; 26] = [
+    "gyro", "accel", "gravity", "linear", "magnet", "rotvec", "gamerot", "northacc",
+    "pressure", "light", "near", "steps", "step", "nudge", "battery", "power",
+    "clock", "screen", "audio", "system", "frame", "uptime", "room", "link",
+    "height", "other",
+]
+
+priv const GYRO: u64 = 0
+priv const ACCEL: u64 = 1
+priv const GRAVITY: u64 = 2
+priv const LINEAR: u64 = 3
+priv const MAGNET: u64 = 4
+priv const ROTVEC: u64 = 5
+priv const GAMEROT: u64 = 6
+priv const NORTHACC: u64 = 7
+priv const PRESSURE: u64 = 8
+priv const LIGHT: u64 = 9
+priv const NEAR: u64 = 10
+priv const STEPS: u64 = 11
+priv const STEP: u64 = 12
+priv const NUDGE: u64 = 13
+priv const BATTERY: u64 = 14
+priv const POWER: u64 = 15
+priv const CLOCK: u64 = 16
+priv const SCREEN: u64 = 17
+priv const AUDIO: u64 = 18
+priv const SYSTEM: u64 = 19
+priv const FRAME: u64 = 20
+priv const UPTIME: u64 = 21
+priv const ROOM: u64 = 22
+priv const LINK: u64 = 23
+priv const HEIGHT: u64 = 24
+priv const OTHER: u64 = 25
+/// What the sensor side works out by itself: steps, steps a second, liveliness.
+priv const WALK: u64 = 26
+priv const SOURCES: u64 = 27
+
+/// The fewest numbers a reading of each name must bring. Fewer is a mistake and is refused.
+priv const LEAST: [u64; 26] = [3, 3, 3, 3, 3, 4, 4, 1, 1, 1, 2, 1, 0, 0, 4, 3, 4, 3, 3, 4, 2, 2, 3, 3, 1, 1]
+
+/// The most numbers one reading holds.
+priv const WIDTH: u64 = 5
+
+/// Each source has four words: a counter, then five numbers and how many of them count.
+/// The counter is odd while a reading is being written.
+priv const WORDS: u64 = 4
+
+priv struct Inbox { cells: Vec<std.sync.Atomic<u64>> }
+
+@derive(Copy)
+priv struct Reading { v: [f32; 5] = [0.0; 5], count: u64 = 0 }
+
+/// A name as one number: up to eight letters, the first in the lowest byte. Kotlin sends names this
+/// way, so a reading costs no text and no memory on its way in. Longer names give 0, which is none.
+priv fn key_of(name: str) -> u64 {
+    if name.len() > 8 { return 0 }
+    let key: u64 = 0
+    for i in 0..name.len() { key |= name.byte(i).to_u64() << (8 * i) }
+    key
+}
+
+priv const KEYS: [u64; 26] = keys_of_names()
+
+priv fn keys_of_names() -> [u64; 26] {
+    let keys: [u64; 26] = [0; 26]
+    for i in 0..26 { keys[i] = key_of(NAMES[i]) }
+    keys
+}
+
+priv fn source_of(key: u64) -> Option<u64> {
+    for i in 0..KEYS.len() {
+        if KEYS[i] == key { return .Some(i) }
+    }
+    .None
+}
+
+priv fn pack(a: f32, b: f32) -> u64 { a.to_bits().to_u64() | (b.to_bits().to_u64() << 32) }
+
+priv fn low(w: u64) -> f32 { std.f32.from_bits(w.to_u32()) }
+
+priv fn high(w: u64) -> f32 { std.f32.from_bits((w >> 32).to_u32()) }
+
+/// Only one thread writes at a time: `Pusher` lives in a box that one caller can hold.
+priv fn inbox_write(box: Inbox, source: u64, r: Reading) {
+    let at = source * WORDS
+    let turn = box.cells[at].load(.Relaxed)
+    box.cells[at].store(turn.wrapping_add(1), .Relaxed)
+    std.sync.fence(.Release)
+    box.cells[at + 1].store(pack(r.v[0], r.v[1]), .Relaxed)
+    box.cells[at + 2].store(pack(r.v[2], r.v[3]), .Relaxed)
+    box.cells[at + 3].store(r.v[4].to_bits().to_u64() | (r.count << 32), .Relaxed)
+    box.cells[at].store(turn.wrapping_add(2), .Release)
+}
+
+/// The reading behind `source` and its counter, or none when there is nothing newer than `seen`
+/// or the sensor thread is writing it right now.
+priv fn inbox_read(box: Inbox, source: u64, seen: u64) -> Option<(Reading, u64)> {
+    let at = source * WORDS
+    let turn = box.cells[at].load(.Acquire)
+    if turn == seen || (turn & 1) == 1 { return .None }
+    let a = box.cells[at + 1].load(.Relaxed)
+    let b = box.cells[at + 2].load(.Relaxed)
+    let c = box.cells[at + 3].load(.Relaxed)
+    std.sync.fence(.Acquire)
+    if box.cells[at].load(.Relaxed) != turn { return .None }
+    .Some((Reading { v: [low(a), high(a), low(b), high(b), low(c)], count: c >> 32 }, turn))
+}

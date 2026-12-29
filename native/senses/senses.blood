@@ -1,0 +1,238 @@
+/// Atelier's senses: what the phone feels, as the 24 smooth channels of `gSense`.
+///
+/// Blood has no global variables, so the senses live behind a number that [[senses_open]] gives.
+///
+///     let h = senses.senses_open()                       // once
+///     senses.senses_push(h, "light", [120.0], t)         // any thread, whenever the phone says something
+///     senses.senses_update(h, time)                      // once a frame, on the picture's thread
+///     senses.senses_fill(h, mut sense)                   // [f32; 96], channel i at 4 * i
+///
+/// Neither pushing nor a frame allocates memory. Behind the number are two boxes: the picture's side
+/// and the side of the readings. They share only atomic words. Kotlin asks once for the number of
+/// the second box ([[senses_inbox]]) and pushes there, so its thread and the picture's thread never
+/// touch the same box and never wait for each other.
+namespace senses
+
+/// How many sensors without a name of their own channel 22 can blend.
+priv const OTHERS: u64 = 16
+
+/// How often a second caller looks again while another thread holds a box for a moment.
+priv const PATIENCE: u64 = 20_000
+
+/// The picture's side.
+priv linear struct Senses { inbox: std.sync.Shared<Inbox>, pusher: u64, table: Table }
+
+/// The side of the readings.
+priv linear struct Pusher {
+    inbox: std.sync.Shared<Inbox>
+    last: [f64; 26]
+    gravity_known: bool
+    walk: Walk
+    others: [Other; 16]
+}
+
+/// `most` starts above the noise of a sensor that has nothing to say.
+@derive(Copy)
+priv struct Other { v: [f32; 3] = [0.0; 3], most: f32 = 0.1, known: bool = false }
+
+/// New senses that know nothing yet. 0 when there is no room for them.
+pub fn senses_open() -> u64 {
+    let inbox = Shared.new(Inbox { cells: Vec.zeroed_atomic_u64(SOURCES * WORDS) })
+    let pusher = Pusher {
+        inbox: inbox.share(),
+        last: [-1000000.0; 26],
+        gravity_known: false,
+        walk: Walk {},
+        others: [Other {}; 16],
+    }
+    let p = match move std.hot.try_box_new_shared<Pusher>(move pusher) {
+        .Ok(h) => h,
+        .Err(back) => { pusher_free(move back); 0 },
+    }
+    match move std.hot.try_box_new_shared<Senses>(Senses { inbox: move inbox, pusher: p, table: Table {} }) {
+        .Ok(h) => h,
+        .Err(back) => { senses_free(move back); 0 },
+    }
+}
+
+/// The number of the side that takes readings, for [[inbox_push]] and [[inbox_rate]].
+pub fn senses_inbox(h: u64) -> u64 { with_senses<u64>(h) { mut s => s.pusher } ?? 0 }
+
+/// Ends both sides. Later calls with either number do nothing.
+pub fn senses_close(h: u64) {
+    if h == 0 { return }
+    for _ in 0..PATIENCE {
+        if move std.hot.try_box_into_inner<Senses>(h) is .Some(s) {
+            senses_free(move s)
+            return
+        }
+    }
+}
+
+/// One reading from the phone, from any thread. `name` is one of the names in docs/13-SENSES.md.
+/// No values at all means the source is gone, and its channel fades out. Answers false, and changes
+/// nothing, for a name it does not know, too few values, a value that is not a number, or a reading
+/// older than the last one.
+pub fn senses_push(h: u64, name: str, values: [f32], timestamp_seconds: f64) -> bool {
+    inbox_push(senses_inbox(h), key_of(name), values, timestamp_seconds)
+}
+
+/// [[senses_push]] for Kotlin: straight to the inbox, with the name packed into a number.
+pub fn inbox_push(inbox: u64, key: u64, values: [f32], timestamp: f64) -> bool {
+    let .Some(source) = source_of(key) else { return false }
+    if values.len() != 0 && values.len() < LEAST[source] { return false }
+    if !std.f64.is_finite(timestamp) { return false }
+    let r = Reading {}
+    let n = std.num.min(values.len(), WIDTH)
+    for i in 0..n {
+        if !std.f32.is_finite(values[i]) { return false }
+        r.v[i] = values[i]
+    }
+    let event = source == STEP || source == NUDGE
+    r.count = if values.len() == 0 && !event { 0 } else { std.num.max(n, 1) }
+    with_pusher<bool>(inbox) { mut p => pusher_take(mut p, source, r, timestamp) } ?? false
+}
+
+/// [[inbox_push]] with the numbers one by one, as they come over from Kotlin. `count` of them count.
+pub fn inbox_take(inbox: u64, key: u64, count: i32, a: f32, b: f32, c: f32, d: f32, e: f32, timestamp: f64) -> bool {
+    let v: [f32; 5] = [a, b, c, d, e]
+    inbox_push(inbox, key, v[0..std.num.clamp(count, 0, 5).to_u64()], timestamp)
+}
+
+/// How many motion readings a second are worth having now: 50 while the phone moves and just after
+/// it woke, 12 once it has lain still for a quarter of a minute.
+pub fn inbox_rate(inbox: u64) -> i32 {
+    with_pusher<i32>(inbox) { mut p => if walk_rest(p.walk) > 15.0 { 12 } else { 50 } } ?? 50
+}
+
+/// One frame further. Call it once a frame, before [[senses_fill]]. `time` is the picture's own
+/// time in seconds; it may stand still, jump or start again without a jump in the channels.
+pub fn senses_update(h: u64, time: f64) {
+    if !std.f64.is_finite(time) { return }
+    let _ = with_senses<()>(h) { mut s =>
+        let inbox = s.inbox.share()
+        inbox.with { box => table_step(mut s.table, box, time) }
+        Shared.release(move inbox)
+    }
+}
+
+/// The 24 channels of this frame, four numbers each: channel i is at 4 * i.
+pub fn senses_fill(h: u64, mut out: [f32]) {
+    let now = with_senses<[[f32; 4]; 24]>(h) { mut s => s.table.out }
+    let .Some(table) = now else { return }
+    for i in 0..std.num.min(out.len(), CHANNELS * 4) { out[i] = table[i / 4][i % 4] }
+}
+
+/// The picture starts again from nothing: every channel is zero and fades in anew from the newest
+/// readings, which are kept. Many sensors speak only when something changes, and would not repeat
+/// themselves.
+pub fn senses_reset(h: u64) { let _ = with_senses<()>(h) { mut s => s.table = Table {} } }
+
+priv fn with_senses<R>(h: u64, f: (mut Senses) -> R) -> Option<R> {
+    if h == 0 { return .None }
+    for _ in 0..PATIENCE {
+        if std.hot.try_with_box_mut<Senses, R>(h, f) is .Some(r) { return .Some(r) }
+    }
+    .None
+}
+
+priv fn with_pusher<R>(h: u64, f: (mut Pusher) -> R) -> Option<R> {
+    if h == 0 { return .None }
+    for _ in 0..PATIENCE {
+        if std.hot.try_with_box_mut<Pusher, R>(h, f) is .Some(r) { return .Some(r) }
+    }
+    .None
+}
+
+priv fn senses_free(move s: Senses) {
+    let Senses { inbox, pusher, .. } = move s
+    Shared.release(move inbox)
+    if pusher == 0 { return }
+    for _ in 0..PATIENCE {
+        if move std.hot.try_box_into_inner<Pusher>(pusher) is .Some(p) {
+            pusher_free(move p)
+            return
+        }
+    }
+}
+
+priv fn pusher_free(move p: Pusher) {
+    let Pusher { inbox, .. } = move p
+    Shared.release(move inbox)
+}
+
+/// Takes one checked reading: works out steps and liveliness on the way, then leaves it for the
+/// picture.
+priv fn pusher_take(mut p: Pusher, source: u64, r: Reading, t: f64) -> bool {
+    // A batch may arrive twice or late. A clock that went back by more than that started again.
+    let late = p.last[source] - t
+    if late > 0.0 && late < 5.0 { return false }
+    p.last[source] = t
+
+    let there = r.count > 0
+    let v: [f32; 3] = [r.v[0], r.v[1], r.v[2]]
+    let walked = false
+    if source == OTHER {
+        pusher_other(mut p, r)
+        return true
+    }
+    if source == GRAVITY {
+        p.gravity_known = there
+        if there { walk_gravity(mut p.walk, v) }
+    }
+    if there {
+        walked = true
+        if source == LINEAR {
+            walk_linear(mut p.walk, v, t)
+        } else if source == ACCEL {
+            walk_accel(mut p.walk, v, t, p.gravity_known)
+        } else if source == GYRO {
+            walk_spin(mut p.walk, v, t)
+        } else if source == NUDGE {
+            walk_nudge(mut p.walk, t)
+        } else if source == STEP {
+            p.walk.phone_steps = true
+            walk_step(mut p.walk, t, 1)
+        } else {
+            walked = false
+        }
+    }
+    let walk = walk_reading(p.walk)
+    p.inbox.with { box =>
+        inbox_write(box, source, r)
+        if walked { inbox_write(box, WALK, walk) }
+    }
+    true
+}
+
+/// A sensor nobody gave a name: its place, then up to three numbers of unknown size. Each sensor is
+/// measured against the most it has shown so far, and all of them are blended into three numbers.
+/// The place alone means that sensor is gone.
+priv fn pusher_other(mut p: Pusher, r: Reading) {
+    let place = std.f32.to_u64(std.f32.max(r.v[0], 0.0))
+    if place >= OTHERS { return }
+    if r.count < 2 {
+        p.others[place] = Other {}
+    } else {
+        let o = p.others[place]
+        o.known = true
+        for i in 0..3 { o.most = std.f32.max(o.most, std.f32.abs(r.v[i + 1])) }
+        for i in 0..3 { o.v[i] = r.v[i + 1] / o.most }
+        p.others[place] = o
+    }
+    let sum: [f32; 3] = [0.0; 3]
+    let n: f32 = 0.0
+    for s in 0..OTHERS {
+        let o = p.others[s]
+        if !o.known { continue }
+        n += 1.0
+        // Many sensors use only their first number, so each starts on another axis.
+        for i in 0..3 { sum[(s + i) % 3] += o.v[i] }
+    }
+    let blend = if n > 0.0 {
+        Reading { v: [sum[0] / n, sum[1] / n, sum[2] / n, 0.0, 0.0], count: 3 }
+    } else {
+        Reading {}
+    }
+    p.inbox.with { box => inbox_write(box, OTHER, blend) }
+}

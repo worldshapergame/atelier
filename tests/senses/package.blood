@@ -1,0 +1,9 @@
+/// The tests of native/senses. They use only what the engine can use.
+Package {
+    name: "senses_tests"
+    caps: []
+    test_caps: [.Clock, .Scheduler]
+    deps: [
+        Dep { name: "senses", caps: [], allow_ffi: true }
+    ]
+}

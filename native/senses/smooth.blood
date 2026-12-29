@@ -1,0 +1,140 @@
+/// How a value moves: softly, never faster than its own limit, and the short way round a circle.
+namespace senses
+
+/// The longest time a slow frame may count for.
+priv const LONGEST_FRAME: f64 = 0.05
+
+/// Longer than this without a frame is a pause, not a slow frame (seconds).
+priv const PAUSE: f64 = 0.25
+
+/// How far one frame may move things when `passed` seconds went by. After a pause it is one
+/// ordinary frame: the picture glides on from where it was and never makes up for lost time.
+priv fn frame_time(passed: f64) -> f32 {
+    if passed > PAUSE { return 0.0083 }
+    std.f64.min(passed, LONGEST_FRAME).to_f32()
+}
+
+/// Seconds a channel takes to fade in when its sensor first speaks, and out when it falls silent.
+priv const FADE: f32 = 1.2
+
+/// How one number may move: `tau` is about how many seconds it lags, `rate` the most it may change
+/// in a second. `turns` marks a phase, where 1 and 0 are the same place.
+@derive(Copy)
+priv struct Pace { tau: f32, rate: f32, turns: bool = false }
+
+/// A number on its way: `near` follows the target and `out` follows `near`. Two soft steps in a
+/// row start and stop without a jerk.
+@derive(Copy)
+priv struct Ease { near: f32 = 0.0, out: f32 = 0.0 }
+
+priv fn ease_at(x: f32) -> Ease { Ease { near: x, out: x } }
+
+/// The part of the way to go in `dt` seconds.
+priv fn share_of_way(tau: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(-2.0 * dt / tau) }
+
+/// The short way round between two phases, -0.5 to 0.5.
+priv fn short_way(d: f32) -> f32 { d - std.f32.round(d) }
+
+priv fn ease_to(mut e: Ease, target: f32, pace: Pace, dt: f32) {
+    let k = share_of_way(pace.tau, dt)
+    let most = pace.rate * dt
+    if pace.turns {
+        e.near = std.f32.rem_euclid(e.near + short_way(target - e.near) * k, 1.0)
+        let step = std.f32.clamp(short_way(e.near - e.out) * k, -most, most)
+        e.out = std.f32.rem_euclid(e.out + step, 1.0)
+    } else {
+        e.near += (target - e.near) * k
+        e.out += std.f32.clamp((e.near - e.out) * k, -most, most)
+    }
+}
+
+/// Any number into -1..1, straight near zero and never past the ends.
+priv fn soft(x: f32) -> f32 { x / std.f32.sqrt(1.0 + x * x) }
+
+priv fn unit(x: f32) -> f32 { std.f32.clamp(x, 0.0, 1.0) }
+
+priv fn both(x: f32) -> f32 { std.f32.clamp(x, -1.0, 1.0) }
+
+priv fn length3(x: f32, y: f32, z: f32) -> f32 { std.f32.sqrt(x * x + y * y + z * z) }
+
+/// How the phone is turned, as a unit quaternion from phone to world.
+@derive(Copy)
+priv struct Turn { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0, w: f32 = 1.0 }
+
+@derive(Copy)
+priv struct TurnEase { near: Turn, out: Turn }
+
+priv fn turn_unit(q: Turn) -> Turn {
+    let n = std.f32.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    if n < 0.000001 { return Turn {} }
+    Turn { x: q.x / n, y: q.y / n, z: q.z / n, w: q.w / n }
+}
+
+/// One step from `a` toward `b`, at most `most` radians. `b` and `-b` are the same turn, so it
+/// takes the nearer one: the numbers never flip sign from one frame to the next.
+priv fn turn_step(a: Turn, b: Turn, k: f32, most: f32) -> Turn {
+    let dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    let side: f32 = if dot < 0.0 { -1.0 } else { 1.0 }
+    let angle = 2.0 * std.f32.acos(std.f32.min(dot * side, 1.0))
+    let t = if angle * k > most { most / angle } else { k }
+    let s = t * side
+    turn_unit(Turn {
+        x: a.x + (b.x - a.x * side) * s,
+        y: a.y + (b.y - a.y * side) * s,
+        z: a.z + (b.z - a.z * side) * s,
+        w: a.w + (b.w - a.w * side) * s,
+    })
+}
+
+priv fn turn_to(mut e: TurnEase, target: Turn, pace: Pace, dt: f32) {
+    let k = share_of_way(pace.tau, dt)
+    e.near = turn_step(e.near, target, k, std.f32.PI)
+    e.out = turn_step(e.out, e.near, k, pace.rate * dt)
+}
+
+/// The phone's axes against the world: how far each points east, north and up.
+@derive(Copy)
+priv struct Axes { east: [f32; 3], north: [f32; 3], up: [f32; 3] }
+
+priv fn axes_of(q: Turn) -> Axes {
+    Axes {
+        east: [1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y - q.w * q.z), 2.0 * (q.x * q.z + q.w * q.y)],
+        north: [2.0 * (q.x * q.y + q.w * q.z), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z - q.w * q.x)],
+        up: [2.0 * (q.x * q.z - q.w * q.y), 2.0 * (q.y * q.z + q.w * q.x), 1.0 - 2.0 * (q.x * q.x + q.y * q.y)],
+    }
+}
+
+priv fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// The axes from gravity and the magnetic field alone, for a phone without a rotation sensor.
+/// None in free fall, or when the field runs straight up or down.
+priv fn axes_from_field(gravity: [f32; 3], field: [f32; 3]) -> Option<Axes> {
+    let g = length3(gravity[0], gravity[1], gravity[2])
+    if g < 1.0 { return .None }
+    let up: [f32; 3] = [gravity[0] / g, gravity[1] / g, gravity[2] / g]
+    let e = cross(field, up)
+    let n = length3(e[0], e[1], e[2])
+    if n < 1.0 { return .None }
+    let east: [f32; 3] = [e[0] / n, e[1] / n, e[2] / n]
+    .Some(Axes { east, north: cross(up, east), up })
+}
+
+/// The same turn as a quaternion.
+priv fn turn_of(a: Axes) -> Turn {
+    let (m00, m01, m02) = (a.east[0], a.east[1], a.east[2])
+    let (m10, m11, m12) = (a.north[0], a.north[1], a.north[2])
+    let (m20, m21, m22) = (a.up[0], a.up[1], a.up[2])
+    let trace = m00 + m11 + m22
+    let q = if trace > 0.0 {
+        Turn { x: m21 - m12, y: m02 - m20, z: m10 - m01, w: 1.0 + trace }
+    } else if m00 > m11 && m00 > m22 {
+        Turn { x: 1.0 + m00 - m11 - m22, y: m01 + m10, z: m02 + m20, w: m21 - m12 }
+    } else if m11 > m22 {
+        Turn { x: m01 + m10, y: 1.0 + m11 - m00 - m22, z: m12 + m21, w: m02 - m20 }
+    } else {
+        Turn { x: m02 + m20, y: m12 + m21, z: 1.0 + m22 - m00 - m11, w: m10 - m01 }
+    }
+    turn_unit(q)
+}
