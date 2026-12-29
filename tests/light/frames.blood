@@ -1,6 +1,7 @@
 /// Draws frames with the light, on whatever Vulkan driver there is, and says what colours they hold.
 ///
 ///     run.sh frames still OUT WIDTH HEIGHT TIME...     a picture for each time, side by side in one PNG
+///         (LAID=1: one frame as it is, without the smoothing over time)
 ///     run.sh frames long WIDTH HEIGHT FRAMES STEP      many frames, STEP seconds apart: the balance over time
 ///
 /// SHAPES=file (192 numbers of 32 bits for each fractal, as B fills gFractal) takes the fractals from there.
@@ -99,7 +100,8 @@ priv fn go(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.U
         let w = width.to_u64() * 4
         let sheet: Vec<u8> = Vec.filled(picture.len() * many, 0)
         let sums: Vec<u32> = Vec.filled(picture.len(), 0)
-        let laid: u64 = 8
+        // LAID=1: one frame as it is, without the smoothing over time: noise shows
+        let laid = if std.sys.Env.var("LAID") is .Some(n) { std.num.parse_u64(n) catch { _ => fail Bad { why: "LAID is a number" } } } else { 8 }
         for i in 0..many {
             let time = number(args, i + 4)?
             let state = light.light_reset(seed.to_u32())
@@ -112,9 +114,9 @@ priv fn go(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.U
                 took += light_tests.vk.draw(vk, stage, bytes.view_of(), mut picture)?
                 for n in 0..sums.len() { sums[n] += picture[n].to_u32() }
             }
-            for n in 0..sums.len() { picture[n] = ((sums[n] + 4) / 8).to_u8() }
+            for n in 0..sums.len() { picture[n] = ((sums[n].to_u64() + laid / 2) / laid).to_u8() }
             for y in 0..height.to_u64() { for x in 0..w { sheet[y * w * many + i * w + x] = picture[y * w + x] } }
-            std.sys.Stdio.write_out("t ${args[i + 4]}: ${told(light_tests.measure.colours(picture, 1))} ${(took / 8.0).round().to_u64()} ms\n")?
+            std.sys.Stdio.write_out("t ${args[i + 4]}: ${told(light_tests.measure.colours(picture, 1))} ${(took / laid.to_f64()).round().to_u64()} ms\n")?
         }
         std.sys.Fs.write(args[1], light_tests.measure.png(sheet, width * many.to_u32(), height).into_vec())?
     }
