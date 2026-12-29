@@ -1,0 +1,183 @@
+/// One picture: waits for its turn, writes the numbers, tells the chip what to draw and shows it.
+namespace engine
+
+pub const GLOBALS: u64 = 1824           // bytes of `Globals` in shaders/engine/preamble.glsl
+pub const OWN_AT: u64 = 2048
+pub const OWN: u64 = 224                // bytes of `Eng`
+
+/// The numbers for one picture, in the form of the shaders.
+pub struct Numbers {
+    pub time: f32
+    pub step: f32
+    pub steps: f32
+    pub scale: f32                      // wanted size of the calculated picture, 1 = the whole window
+    pub dream: bool
+    pub place: (f32, f32)               // where in its pixel it is measured
+    pub detail: f32                     // finest detail, in calculated pixels
+    pub sharp: f32
+    pub sense: [f32; 96]
+    pub fractal: [f32; 192]
+    pub light: [f32; 160]
+    pub dreams: [f32; 32]
+}
+
+/// What the chip needed for one picture, in milliseconds.
+@derive(Copy, Show)
+pub struct Took { pub known: bool, pub march: f32, pub help: f32, pub last: f32, pub pixels: f32, pub window: f32, pub canvas: u64 }
+
+pub const NOT_READY: i32 = 1
+pub const TIMEOUT: i32 = 2
+pub const OUT_OF_DATE: i32 = -1000001004
+pub const SUBOPTIMAL: i32 = 1000001003
+
+priv fn write_many(at: u64, values: [f32]) needs { std.Unsafe } {
+    let to = std.ffi.MutPtr.from_raw<f32>(at)
+    for i in 0..values.len() { to.write_at(i, values[i]) }
+}
+
+/// How large the calculated picture is: `scale` of the window, both sides, and never more than there is memory for.
+pub fn inner_size(c: Canvas, scale: f32) -> (u32, u32) {
+    let w = std.num.min(std.num.max((c.width.to_f32() * scale + 0.5).to_u32(), 32), c.most_width)
+    let h = std.num.min(std.num.max((c.height.to_f32() * scale + 0.5).to_u32(), 32), c.most_height)
+    (w, h)
+}
+
+/// Waits until the chip is done with what it drew in this slot, and reads how long it took.
+priv fn Gpu.turn(mut g: Gpu) -> Took needs { std.Unsafe, VkCall } fails { GpuError } {
+    let nothing = Took { known: false, march: 0.0, help: 0.0, last: 0.0, pixels: 0.0, window: 0.0, canvas: 0 }
+    let s = g.slots[g.now]
+    if !s.busy { return nothing }
+    let fence = g.pad.put<u64>(s.done)
+    let r = VkCall.i_qdqdq(g.d.wait, g.device, 1, fence, 1, 2_000_000_000)
+    if r != 0 { fail GpuError { what: "the chip does not finish its picture", code: r } }
+    g.slots[g.now].busy = false
+    if s.stamped < 4 || g.stamp_bits == 0 { return nothing }
+    let to = g.pad.room(STAMPS * 8)
+    let q = VkCall.i_qqddqqqd(g.d.results, g.device, g.queries, (g.now * STAMPS).to_u32(), 4, 32, to, 8, 1)
+    if q != 0 { return nothing }
+    let mask = if g.stamp_bits >= 64 { 0xFFFF_FFFF_FFFF_FFFFu64 } else { (1u64 << g.stamp_bits) - 1 }
+    let one = g.stamp_step / 1.0e6
+    Took { known: true, march: between(to, 0, mask) * one, help: between(to, 1, mask) * one, last: between(to, 2, mask) * one, pixels: s.pixels, window: s.window, canvas: s.canvas }
+}
+
+/// Ticks from reading `i` to the next one.
+priv fn between(at: u64, i: u64, mask: u64) -> f32 needs { std.Unsafe } { (peek<u64>(at + i * 8 + 8).wrapping_sub(peek<u64>(at + i * 8)) & mask).to_f32() }
+
+priv fn Gpu.stamp(g: Gpu, i: u64) needs { std.Unsafe, VkCall } {
+    // 0x2000: when everything before is done
+    if g.stamp_bits > 0 { VkCall.v_qdqd(g.d.cmd_stamp, g.slots[g.now].commands, if i == 0 { 1 } else { 0x2000 }, g.queries, (g.now * STAMPS + i).to_u32()) }
+}
+
+priv fn Gpu.draw(mut g: Gpu, pass: u64, frame: u64, pipe: u64, full: (u32, u32), part: (u32, u32)) needs { std.Unsafe, VkCall } {
+    let commands = g.slots[g.now].commands
+    let begin = g.pad.put(VkBeginPass { pass, frame, width: part.0, height: part.1 })
+    let view = g.pad.put(VkViewport { width: part.0.to_f32(), height: part.1.to_f32() })
+    let cut = g.pad.put(VkRect { width: part.0, height: part.1 })
+    assert part.0 <= full.0 && part.1 <= full.1
+    VkCall.v_qqd(g.d.cmd_begin, commands, begin, 0)
+    VkCall.v_qdq(g.d.cmd_pipeline, commands, 0, pipe)
+    VkCall.v_qddq(g.d.cmd_viewport, commands, 0, 1, view)
+    VkCall.v_qddq(g.d.cmd_scissor, commands, 0, 1, cut)
+    VkCall.v_qdddd(g.d.cmd_draw, commands, 3, 1, 0, 0)
+    VkCall.v_q(g.d.cmd_end, commands)
+}
+
+/// Draws one picture on canvas `index`. Says what the chip needed for the picture that was in this slot before (two pictures ago).
+/// With `wait` it stays until the picture is finished (for files).
+pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, n: Numbers, wait: bool) -> Took needs { std.Unsafe, VkCall } fails { GpuError } {
+    g.pad.clear()
+    let took = g.turn()?
+    let shown = 0u64
+    let out = g.pad.room(8)
+    if c.window != 0 {
+        let r = VkCall.i_qqqqqq(g.d.acquire, g.device, c.chain, 100_000_000, c.ready[g.now], 0, out)
+        if r == NOT_READY || r == TIMEOUT { return took }
+        if r == OUT_OF_DATE { c.stale = true; return took }
+        if r != SUBOPTIMAL { ok(r, "a picture of the window")? }
+        shown = peek<u32>(out).to_u64()
+    }
+    let size = inner_size(c, n.scale)
+    let at = (g.now * SURFACES + index) * NUMBERS
+    g.write_numbers(c, n, size, g.numbers.at + at)
+
+    let slot = g.slots[g.now]
+    let begin = g.pad.put(VkBegin {})
+    ok(VkCall.i_qq(g.d.begin, slot.commands, begin), "commands")?
+    if g.stamp_bits > 0 { VkCall.v_qqdd(g.d.cmd_reset_queries, slot.commands, g.queries, (g.now * STAMPS).to_u32(), 4) }
+    let set = g.pad.put<u64>(c.sets[c.side])
+    let starts = g.pad.list([at.to_u32(), at.to_u32()])
+    VkCall.v_qdqddqdq(g.d.cmd_sets, slot.commands, 0, g.layout, 0, 1, set, 2, starts)
+    g.stamp(0)
+    let whole = (c.most_width, c.most_height)
+    if !n.dream { g.draw(g.passes.cone, c.f_cone, g.pipes.cone, (c.cone.width, c.cone.height), ((size.0 + 7) / 8, (size.1 + 7) / 8)) }
+    g.draw(g.passes.inner, c.f_inner, if n.dream { g.pipes.dream } else { g.pipes.fractal }, whole, size)
+    g.stamp(1)
+    g.draw(g.passes.stats, c.f_stats, g.pipes.stats, whole, size)
+    let grey = (c.guide[0].width, c.guide[0].height)
+    g.draw(g.passes.guide, c.f_guide[c.side], g.pipes.guide, grey, grey)
+    let field = (c.flow[0].width, c.flow[0].height)
+    g.draw(g.passes.flow, c.f_flow[c.side], g.pipes.flow, field, field)
+    g.stamp(2)
+    let all = (c.out_width, c.out_height)
+    g.draw(if c.window != 0 { g.passes.last_screen } else { g.passes.last_file }, c.f_last[c.side * SHOWN + shown], g.pipes.last, all, all)
+    g.stamp(3)
+    if c.window == 0 && wait {
+        let copy = g.pad.put(VkCopyOut { width: c.out_width, height: c.out_height })
+        VkCall.v_qqdqdq(g.d.cmd_copy_out, slot.commands, c.file.image, LAYOUT_COPY, c.to_file.buffer, 1, copy)
+    }
+    ok(VkCall.i_q(g.d.end, slot.commands), "commands")?
+
+    let fence = g.pad.put<u64>(slot.done)
+    ok(VkCall.i_qdq(g.d.reset, g.device, 1, fence), "fence")?
+    let commands = g.pad.put<u64>(slot.commands)
+    let ready = g.pad.put<u64>(c.ready[g.now])
+    let stage = g.pad.put<u32>(0x400)
+    let drawn = g.pad.put<u64>(c.drawn[shown])
+    let on = if c.window != 0 { 1u32 } else { 0 }
+    let submit = g.pad.put(VkSubmit { waits: on, wait: ready, wait_stage: stage, commands, signals: on, signal: drawn })
+    ok(VkCall.i_qdqq(g.d.submit, g.queue, 1, submit, slot.done), "drawing")?
+    g.slots[g.now].busy = true
+    g.slots[g.now].stamped = 4
+    g.slots[g.now].pixels = size.0.to_f32() * size.1.to_f32() / 1.0e6
+    g.slots[g.now].window = c.width.to_f32() * c.height.to_f32() / 1.0e6
+    g.slots[g.now].canvas = index
+    if c.window != 0 {
+        let chain = g.pad.put<u64>(c.chain)
+        let which = g.pad.put<u32>(shown.to_u32())
+        let present = g.pad.put(VkPresent { wait: drawn, chains: chain, images: which })
+        let r = VkCall.i_qq(g.d.present, g.queue, present)
+        if r == OUT_OF_DATE { c.stale = true } else if r != SUBOPTIMAL { ok(r, "showing")? }
+    } else if wait { g.idle() }
+    c.last_width = size.0.to_f32()
+    c.place = n.place
+    c.side = 1 - c.side
+    c.fresh = false
+    c.pictures += 1
+    g.now = (g.now + 1) % SLOTS
+    took
+}
+
+/// Writes `Globals` and `Eng` straight into the memory the chip reads.
+priv fn Gpu.write_numbers(g: Gpu, c: Canvas, n: Numbers, size: (u32, u32), at: u64) needs { std.Unsafe } {
+    let w = size.0.to_f32()
+    let h = size.1.to_f32()
+    let angle = VIEW / std.f32.max(w, h)
+    write_many(at, [w, h, angle, n.time, (c.pictures & 0xFF_FFFF).to_f32(), n.steps, n.scale, if n.dream { 0.0 } else { 1.0 }])
+    write_many(at + 32, n.sense)
+    write_many(at + 416, n.fractal)
+    write_many(at + 1184, n.light)
+    let ow = c.out_width.to_f32()
+    let oh = c.out_height.to_f32()
+    write_many(at + OWN_AT, [
+        w, h, 1.0 / c.most_width.to_f32(), 1.0 / c.most_height.to_f32()
+        ow, oh, 1.0 / ow, 1.0 / oh
+        n.place.0, n.place.1, c.place.0, c.place.1
+        n.step, if c.fresh { 1.0 } else { 0.0 }, n.detail, n.sharp
+        1.0 / c.cone.width.to_f32(), 1.0 / c.cone.height.to_f32(), angle * (8.0 * 0.70711 + 0.75), 8.0
+        c.guide[0].width.to_f32(), c.guide[0].height.to_f32(), c.flow[0].width.to_f32(), c.flow[0].height.to_f32()
+    ])
+    write_many(at + OWN_AT + 96, n.dreams)
+}
+
+/// The long side of the screen covers this much at distance 1.
+pub const VIEW: f32 = 1.2

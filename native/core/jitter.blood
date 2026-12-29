@@ -1,0 +1,10 @@
+/// Where in its pixel a picture is measured. Each picture takes another place, and together they fill the pixel evenly.
+namespace core
+
+/// The place for picture `i`, both between -0.5 and 0.5. An endless even sequence (R2), exact because it counts in whole numbers.
+pub fn jitter(i: u64) -> (f32, f32) {
+    let half = 9_223_372_036_854_775_808u64
+    let x = i.wrapping_mul(13925035116211875840).wrapping_add(half) >> 40
+    let y = i.wrapping_mul(10511698010929264640).wrapping_add(half) >> 40
+    (x.to_f32() / 16_777_216.0 - 0.5, y.to_f32() / 16_777_216.0 - 0.5)
+}

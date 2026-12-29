@@ -13,6 +13,7 @@ pub extern service VkCall {
     @indirect fn i_qqqqdq(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u32, f: u64) -> i32
     @indirect fn i_qqdqqq(fp: u64, a: u64, b: u64, c: u32, d: u64, e: u64, f: u64) -> i32
     @indirect fn i_qdqdq(fp: u64, a: u64, b: u32, c: u64, d: u32, e: u64) -> i32
+    @indirect fn i_qqdq(fp: u64, a: u64, b: u64, c: u32, d: u64) -> i32
     @indirect fn i_qdq(fp: u64, a: u64, b: u32, c: u64) -> i32
     @indirect fn i_qd(fp: u64, a: u64, b: u32) -> i32
     @indirect fn i_qqddqqqd(fp: u64, a: u64, b: u64, c: u32, d: u32, e: u64, f: u64, g: u64, h: u32) -> i32
@@ -48,14 +49,14 @@ pub struct OfDevice {
     pub view: u64, pub drop_view: u64, pub sampler: u64, pub drop_sampler: u64
     pub module: u64, pub drop_module: u64, pub pipelines: u64, pub drop_pipeline: u64
     pub layout: u64, pub drop_layout: u64, pub set_layout: u64, pub drop_set_layout: u64
-    pub pool: u64, pub drop_pool: u64, pub sets: u64, pub update_sets: u64
+    pub pool: u64, pub drop_pool: u64, pub sets: u64, pub free_sets: u64, pub update_sets: u64
     pub pass: u64, pub drop_pass: u64, pub frame: u64, pub drop_frame: u64
     pub commands: u64, pub drop_commands: u64, pub command_buffers: u64
     pub fence: u64, pub drop_fence: u64, pub wait: u64, pub reset: u64, pub semaphore: u64, pub drop_semaphore: u64
     pub queries: u64, pub drop_queries: u64, pub results: u64
     pub begin: u64, pub end: u64, pub submit: u64
     pub cmd_barrier: u64, pub cmd_begin: u64, pub cmd_end: u64, pub cmd_pipeline: u64, pub cmd_sets: u64, pub cmd_viewport: u64, pub cmd_scissor: u64, pub cmd_draw: u64
-    pub cmd_copy_out: u64, pub cmd_reset_queries: u64, pub cmd_stamp: u64
+    pub cmd_copy_out: u64, pub cmd_clear: u64, pub cmd_reset_queries: u64, pub cmd_stamp: u64
     // only with a window
     pub chain: u64, pub drop_chain: u64, pub chain_images: u64, pub acquire: u64, pub present: u64
     pub past: u64, pub cycle: u64

@@ -1,0 +1,123 @@
+namespace core
+
+/// A chip for the tests: `cost` ms for a million calculated pixels at full clock, `rest` ms for everything else.
+priv fn run(mut g: Governor, cost: f32, rest: f32, pictures: u64) -> f32 {
+    let window = 3.548f32
+    let last = 0.0f32
+    for _ in 0..pictures {
+        let pixels = window * g.scale * g.scale
+        last = cost * pixels + rest
+        g.learn(cost * pixels, rest, pixels, window, 8.333)
+    }
+    last
+}
+
+test "a chip with room to spare stays cool and does not waste pixels" {
+    let g = Governor.new(Limits {})
+    let ms = run(mut g, 3.0, 1.5, 4000)
+    assert g.scale == 0.5
+    assert ms < 5.1
+}
+
+test "a middle chip gives the good size a little more time, but stays inside a refresh" {
+    let g = Governor.new(Limits {})
+    let ms = run(mut g, 16.0, 1.5, 4000)
+    assert (g.scale - 0.30).abs() < 0.012
+    assert ms > 5.0 && ms < 7.2
+}
+
+test "a slow chip gets a smaller picture and still makes every refresh" {
+    let g = Governor.new(Limits {})
+    let ms = run(mut g, 40.0, 1.5, 4000)
+    assert g.scale < 0.21 && g.scale > 0.12
+    assert ms < 7.3
+}
+
+test "a sudden heavy shape is caught within a few pictures" {
+    let g = Governor.new(Limits {})
+    let _ = run(mut g, 12.0, 1.5, 4000)
+    let ms = run(mut g, 36.0, 1.5, 8)
+    assert ms < 7.6
+}
+
+test "a warm phone gets less work" {
+    let g = Governor.new(Limits {})
+    let cold = run(mut g, 14.0, 1.0, 4000)
+    g.warm = 1.0
+    let warm = run(mut g, 14.0, 1.0, 4000)
+    assert warm < cold * 0.8
+}
+
+test "the size does not swim when the measured time is noisy" {
+    let g = Governor.new(Limits {})
+    let _ = run(mut g, 20.0, 1.5, 4000)
+    let low = 9.0f32
+    let high = 0.0f32
+    for i in 0..2000 {
+        let noise = 1.0 + 0.04 * (jitter(i).0 * 2.0)
+        let pixels = 3.548 * g.scale * g.scale
+        g.learn(20.0 * noise * pixels, 1.5, pixels, 3.548, 8.333)
+        low = std.f32.min(low, g.scale)
+        high = std.f32.max(high, g.scale)
+    }
+    assert high / low < 1.05
+}
+
+test "a fixed size stays fixed" {
+    let g = Governor.new(Limits { fixed: 0.4 })
+    let _ = run(mut g, 90.0, 5.0, 100)
+    assert g.scale == 0.4
+}
+
+test "the clock follows the screen, stops in a pause and hides long holes" {
+    let c = Clock.new()
+    let now = 5_000_000_000i64
+    for _ in 0..240 { now += 8_333_333; let _ = c.tick(now) }
+    assert (c.seconds - 2.0).abs() < 0.001
+    assert (c.beat - 0.008333333).abs() < 1.0e-6
+    now += 16_666_666
+    assert c.tick(now)
+    assert (c.step - 0.016666666).abs() < 1.0e-6
+    let before = c.seconds
+    c.pause()
+    now += 3_600_000_000_000
+    assert !c.tick(now)
+    assert c.seconds - before < 0.01
+    now += 700_000_000
+    let _ = c.tick(now)
+    assert c.seconds - before < 0.02
+}
+
+test "the statistics know the middle and the slow ones" {
+    let s = Stats.new()
+    for i in 1..=1000 { s.add(i.to_f32()) }
+    let r = s.spread()
+    assert r.count == 1000 && r.worst == 1000.0
+    assert (r.half - 500.0).abs() < 2.0 && (r.p99 - 990.0).abs() < 2.0 && (r.mean - 500.5).abs() < 0.1
+    for _ in 0..5000 { s.add(7.0) }
+    assert s.spread().p99 == 7.0
+}
+
+test "the places inside a pixel are even: every 8 x 8 field gets its share" {
+    let fields: [u32; 64] = [0u32; 64]
+    for i in 0..1024 {
+        let p = jitter(i)
+        assert p.0 >= -0.5 && p.0 < 0.5 && p.1 >= -0.5 && p.1 < 0.5
+        fields[((p.1 + 0.5) * 8.0).to_u64() * 8 + ((p.0 + 0.5) * 8.0).to_u64()] += 1
+    }
+    for f in fields { assert f >= 13 && f <= 19 }
+}
+
+test "nothing of this takes memory while pictures are made" {
+    let g = Governor.new(Limits {})
+    let c = Clock.new()
+    let s = Stats.new()
+    let before = std.perf.heap_allocs()
+    for i in 0..1000 {
+        let _ = c.tick(i.to_i64() * 8_333_333)
+        g.learn(3.0, 1.0, 0.2, 3.548, 8.333)
+        s.add(c.step.to_f32())
+        let _ = jitter(i)
+    }
+    assert std.perf.heap_allocs() == before
+}

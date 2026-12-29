@@ -3,11 +3,11 @@ namespace engine
 
 pub const SLOTS: u64 = 2                // pictures that are on their way at the same time
 pub const STAMPS: u64 = 8               // clock readings in one picture
-pub const NUMBERS: u64 = 4096           // bytes for the numbers of one picture on one surface: Globals (1824), then the engine's own from 2048 on
+pub const NUMBERS: u64 = 4096           // bytes for the numbers of one picture on one canvas
 pub const SURFACES: u64 = 3             // home screen, lock screen and the preview may live at the same time
 pub const PAIRS: u64 = 2                // two of each remembered picture: the one before, and the new one
 
-@derive(Copy) pub struct Slot { pub commands: u64, pub done: u64, pub busy: bool, pub stamped: u64, pub pixels: f32, pub steps: f32 }
+@derive(Copy) pub struct Slot { pub commands: u64, pub done: u64, pub busy: bool, pub stamped: u64, pub pixels: f32, pub window: f32, pub canvas: u64 }
 @derive(Copy) pub struct Buffer { pub buffer: u64, pub memory: u64, pub at: u64, pub size: u64 }
 @derive(Copy) pub struct Image { pub image: u64, pub memory: u64, pub view: u64, pub width: u32, pub height: u32, pub format: u32, pub bytes: u64 }
 
@@ -69,7 +69,7 @@ pub fn Gpu.open(window: bool, checked: bool) -> Gpu needs { std.Unsafe, LibC, Vk
     let zero_i = OfInstance { proc: get, create_device: 0, chips: 0, about: 0, memory: 0, families: 0, extensions: 0, device_proc: 0, destroy: 0, destroy_surface: 0, can_show: 0, surface_about: 0, surface_formats: 0, android_surface: 0 }
     let g = Gpu {
         lib, i: zero_i, d: no_device(), instance: 0, chip: 0, device: 0, queue: 0, family: 0, name: "", software: false, stamp_bits: 0, stamp_step: 0.0, kinds: [0u32; 32], kind_count: 0, align: 256, has_past: false
-        pad: Pad.open(65536), commands: 0, queries: 0, slots: [Slot { commands: 0, done: 0, busy: false, stamped: 0, pixels: 0.0, steps: 0.0 }; 2], now: 0, set_layout: 0, layout: 0, pool: 0, sampler: 0, sharp: 0
+        pad: Pad.open(65536), commands: 0, queries: 0, slots: [Slot { commands: 0, done: 0, busy: false, stamped: 0, pixels: 0.0, window: 0.0, canvas: 0 }; 2], now: 0, set_layout: 0, layout: 0, pool: 0, sampler: 0, sharp: 0
         numbers: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }
         passes: Passes { cone: 0, inner: 0, stats: 0, guide: 0, flow: 0, last_screen: 0, last_file: 0 }
         pipes: Pipes { cone: 0, fractal: 0, dream: 0, stats: 0, guide: 0, flow: 0, last: 0 }
@@ -99,7 +99,7 @@ pub fn Gpu.open(window: bool, checked: bool) -> Gpu needs { std.Unsafe, LibC, Vk
     }
     g.choose_chip()?
     g.open_device(window)?
-    g.make_shared()?
+    g.make_shared(window)?
     g.pad.clear()
     g
 }
@@ -182,6 +182,7 @@ priv fn Gpu.open_device(mut g: Gpu, window: bool) needs { std.Unsafe, LibC, VkCa
         pool: of_device(g, c"vkCreateDescriptorPool", "vkCreateDescriptorPool")?
         drop_pool: of_device(g, c"vkDestroyDescriptorPool", "vkDestroyDescriptorPool")?
         sets: of_device(g, c"vkAllocateDescriptorSets", "vkAllocateDescriptorSets")?
+        free_sets: of_device(g, c"vkFreeDescriptorSets", "vkFreeDescriptorSets")?
         update_sets: of_device(g, c"vkUpdateDescriptorSets", "vkUpdateDescriptorSets")?
         pass: of_device(g, c"vkCreateRenderPass", "vkCreateRenderPass")?
         drop_pass: of_device(g, c"vkDestroyRenderPass", "vkDestroyRenderPass")?
@@ -211,6 +212,7 @@ priv fn Gpu.open_device(mut g: Gpu, window: bool) needs { std.Unsafe, LibC, VkCa
         cmd_scissor: of_device(g, c"vkCmdSetScissor", "vkCmdSetScissor")?
         cmd_draw: of_device(g, c"vkCmdDraw", "vkCmdDraw")?
         cmd_copy_out: of_device(g, c"vkCmdCopyImageToBuffer", "vkCmdCopyImageToBuffer")?
+        cmd_clear: of_device(g, c"vkCmdClearColorImage", "vkCmdClearColorImage")?
         cmd_reset_queries: of_device(g, c"vkCmdResetQueryPool", "vkCmdResetQueryPool")?
         cmd_stamp: of_device(g, c"vkCmdWriteTimestamp", "vkCmdWriteTimestamp")?
         chain: if window { of_device(g, c"vkCreateSwapchainKHR", "vkCreateSwapchainKHR")? } else { 0 }
@@ -228,9 +230,9 @@ priv fn Gpu.open_device(mut g: Gpu, window: bool) needs { std.Unsafe, LibC, VkCa
 priv fn no_device() -> OfDevice {
     OfDevice {
         destroy: 0, idle: 0, queue: 0, take: 0, give: 0, map: 0, buffer: 0, drop_buffer: 0, buffer_needs: 0, buffer_bind: 0, image: 0, drop_image: 0, image_needs: 0, image_bind: 0, view: 0, drop_view: 0, sampler: 0, drop_sampler: 0
-        module: 0, drop_module: 0, pipelines: 0, drop_pipeline: 0, layout: 0, drop_layout: 0, set_layout: 0, drop_set_layout: 0, pool: 0, drop_pool: 0, sets: 0, update_sets: 0, pass: 0, drop_pass: 0, frame: 0, drop_frame: 0
+        module: 0, drop_module: 0, pipelines: 0, drop_pipeline: 0, layout: 0, drop_layout: 0, set_layout: 0, drop_set_layout: 0, pool: 0, drop_pool: 0, sets: 0, free_sets: 0, update_sets: 0, pass: 0, drop_pass: 0, frame: 0, drop_frame: 0
         commands: 0, drop_commands: 0, command_buffers: 0, fence: 0, drop_fence: 0, wait: 0, reset: 0, semaphore: 0, drop_semaphore: 0, queries: 0, drop_queries: 0, results: 0, begin: 0, end: 0, submit: 0
-        cmd_barrier: 0, cmd_begin: 0, cmd_end: 0, cmd_pipeline: 0, cmd_sets: 0, cmd_viewport: 0, cmd_scissor: 0, cmd_draw: 0, cmd_copy_out: 0, cmd_reset_queries: 0, cmd_stamp: 0
+        cmd_barrier: 0, cmd_begin: 0, cmd_end: 0, cmd_pipeline: 0, cmd_sets: 0, cmd_viewport: 0, cmd_scissor: 0, cmd_draw: 0, cmd_copy_out: 0, cmd_clear: 0, cmd_reset_queries: 0, cmd_stamp: 0
         chain: 0, drop_chain: 0, chain_images: 0, acquire: 0, present: 0, past: 0, cycle: 0
     }
 }
@@ -320,7 +322,7 @@ priv fn Gpu.pass(mut g: Gpu, formats: [u32], after: [u32]) -> u64 needs { std.Un
 }
 
 /// Everything that exists once and that all surfaces use.
-priv fn Gpu.make_shared(mut g: Gpu) needs { std.Unsafe, VkCall } fails { GpuError } {
+priv fn Gpu.make_shared(mut g: Gpu, window: bool) needs { std.Unsafe, VkCall } fails { GpuError } {
     let smooth = g.pad.put(VkSampler {})
     g.sampler = g.make(g.d.sampler, smooth, "sampler")?
     let sharp = g.pad.put(VkSampler { mag: 0, min: 0 })
@@ -359,7 +361,7 @@ priv fn Gpu.make_shared(mut g: Gpu) needs { std.Unsafe, VkCall } fails { GpuErro
         stats: g.pass([RGB10A2, RGB10A2], [LAYOUT_READ, LAYOUT_READ])?
         guide: g.pass([R16F], [LAYOUT_READ])?
         flow: g.pass([RG16F], [LAYOUT_READ])?
-        last_screen: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, LAYOUT_SHOW])?
+        last_screen: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, if window { LAYOUT_SHOW } else { LAYOUT_COPY }])?
         last_file: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, LAYOUT_COPY])?
     }
     g.pad.clear()
@@ -410,4 +412,29 @@ pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
     VkCall.v_qq(g.d.destroy, g.device, 0)
     VkCall.v_qq(g.i.destroy, g.instance, 0)
     g.pad.close()
+}
+
+/// The finished shaders, in the order in which `Gpu.make_pipes` wants them.
+pub const SHADERS: [str; 8] = ["full", "cone", "fractal", "dream", "stats", "guide", "flow", "last"]
+
+/// Makes the picture shaders. `code` holds the SPIR-V in the order of `SHADERS`.
+pub fn Gpu.make_pipes(mut g: Gpu, code: Vec<Vec<u8>>) needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
+    let at: [(u64, u64); 8] = [(0u64, 0u64); 8]
+    for i in 0..8 {
+        let n = code[i].len()
+        let to = LibC.malloc(std.ffi.CSize.from_u64(n + 16))
+        let bytes = std.ffi.MutPtr.from_raw<u8>(to)
+        for k in 0..n { bytes.write_at(k, code[i][k]) }
+        at[i] = (to, n)
+    }
+    defer { for i in 0..8 { LibC.free(at[i].0) } }
+    g.pipes = Pipes {
+        cone: g.pipe(at[0], at[1], g.passes.cone, 1, "the shader for thick rays")?
+        fractal: g.pipe(at[0], at[2], g.passes.inner, 1, "the fractal shader")?
+        dream: g.pipe(at[0], at[3], g.passes.inner, 1, "the dream shader")?
+        stats: g.pipe(at[0], at[4], g.passes.stats, 2, "the shader for the surroundings")?
+        guide: g.pipe(at[0], at[5], g.passes.guide, 1, "the shader for the grey picture")?
+        flow: g.pipe(at[0], at[6], g.passes.flow, 1, "the shader for the movement")?
+        last: g.pipe(at[0], at[7], g.passes.last_file, 2, "the last shader")?
+    }
 }

@@ -1,0 +1,40 @@
+/// Dream mode, the part of the processor: slow waves that blend one dream into the next. The picture itself is shaders/engine/dream.frag.
+namespace engine
+
+pub struct Dream {
+    priv seed: f64
+    priv time: f64
+    priv lean: [f32; 4]
+}
+
+pub fn Dream.new(seed: u32) -> Dream { Dream { seed: (seed % 9973).to_f64() * 0.618034, time: 0.0, lean: [0.0f32; 4] } }
+
+pub fn Dream.go(mut d: Dream, time: f64, sense: [f32]) {
+    d.time = time
+    // the way the phone leans moves the dream a little
+    d.lean[0] = sense[8]
+    d.lean[1] = sense[9]
+    d.lean[2] = sense[7]
+}
+
+/// A slow wave between 0 and 1.
+priv fn Dream.wave(d: Dream, period: f64, k: f64) -> f32 { (0.5 + 0.5 * std.f64.sin(d.time * 6.283185307179586 / period + d.seed * (1.0 + k * 0.37) + k * 2.399963)).to_f32() }
+
+pub fn Dream.fill(d: Dream, mut out: [f32]) {
+    for i in 0..out.len() { out[i] = 0.0 }
+    // 0..7: two places in the endless land of dreams, and how much of each is seen. When one is not seen, it moves on.
+    let turn = d.time / 60.0 + d.seed
+    for k in 0..2 {
+        let t = turn + k.to_f64() * 0.5
+        let n = std.f64.floor(t)
+        let part = t - n
+        out[k * 4] = ((n * 7.13 + k.to_f64() * 3.7) % 61.0).to_f32()
+        out[k * 4 + 1] = ((n * 3.71 + k.to_f64() * 9.1) % 53.0).to_f32()
+        out[k * 4 + 2] = part.to_f32()
+        out[k * 4 + 3] = (0.5 - 0.5 * std.f64.cos(part * 6.283185307179586)).to_f32()
+    }
+    for k in 0..12 { out[8 + k] = d.wave(29.0 + 7.3 * k.to_f64(), k.to_f64()) }
+    out[20] = d.lean[0]
+    out[21] = d.lean[1]
+    out[22] = (d.time * 0.01 % 1000.0).to_f32()
+}

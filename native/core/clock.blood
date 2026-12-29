@@ -1,0 +1,46 @@
+/// Time for the picture: it follows the screen, not the processor, so the movement has no judder. It stands still while nobody looks.
+namespace core
+
+pub struct Clock {
+    pub seconds: f64                    // the time of the picture
+    pub step: f64                       // how much the last picture went forward
+    pub beat: f64                       // seconds between two refreshes of the screen, learned from the screen itself
+    priv last: i64                      // nanoseconds of the last picture, 0 after a pause
+    priv from: i64                      // the oldest time of the sample for `beat`
+    priv least: i64
+    priv seen: u32
+}
+
+pub fn Clock.new() -> Clock { Clock { seconds: 0.0, step: 0.0, beat: 1.0 / 120.0, last: 0, from: 0, least: 0, seen: 0 } }
+
+/// Nobody looks any more: the next picture goes on where this one ended.
+pub fn Clock.pause(mut c: Clock) { c.last = 0; c.seen = 0 }
+
+/// A new refresh of the screen at `now` nanoseconds. True if at least one refresh went by without a new picture.
+pub fn Clock.tick(mut c: Clock, now: i64) -> bool {
+    if c.last == 0 || now <= c.last {
+        c.last = now
+        c.step = c.beat
+        c.seconds += c.step
+        return false
+    }
+    let gap = now - c.last
+    c.last = now
+    c.learn(gap)
+    let gone = gap.to_f64() / 1.0e9
+    c.step = if gone > 0.1 { c.beat } else { gone }               // a long hole is not shown as a jump
+    c.seconds += c.step
+    gone > c.beat * 1.5
+}
+
+/// The shortest gap in 60 pictures is the refresh of the screen.
+priv fn Clock.learn(mut c: Clock, gap: i64) {
+    if gap < 3_000_000 { return }                                   // two calls for the same refresh
+    if c.seen == 0 || gap < c.least { c.least = gap }
+    c.seen += 1
+    if c.seen >= 60 {
+        let beat = c.least.to_f64() / 1.0e9
+        if beat < 0.05 { c.beat = beat }
+        c.seen = 0
+    }
+}

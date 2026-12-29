@@ -1,0 +1,239 @@
+/// One place to draw on: a window of Android, or a picture for a file. All its memory is taken when it opens; a frame takes nothing.
+namespace engine
+
+pub const SHOWN: u64 = 6                // most pictures the screen may keep in its row
+
+@derive(Copy)
+pub struct Canvas {
+    pub open: bool
+    pub window: u64                     // ANativeWindow, 0 for a file
+    pub surface: u64
+    pub chain: u64
+    pub width: u32                      // of the window
+    pub height: u32
+    pub out_width: u32                  // of the shown picture; the screen itself makes it as big as the window, for free
+    pub out_height: u32
+    pub most_width: u32                 // of the calculated picture
+    pub most_height: u32
+    pub cone: Image
+    pub inner: Image
+    pub mean: Image
+    pub sigma: Image
+    pub guide: [Image; 2]
+    pub flow: [Image; 2]
+    pub past: [Image; 2]
+    pub file: Image
+    pub to_file: Buffer
+    pub shown_views: [u64; 6]
+    pub shown_count: u64
+    pub ready: [u64; 2]                 // for each slot: the screen gave a picture
+    pub drawn: [u64; 6]                 // for each picture of the screen: it is finished
+    pub sets: [u64; 2]
+    pub f_cone: u64
+    pub f_inner: u64
+    pub f_stats: u64
+    pub f_guide: [u64; 2]
+    pub f_flow: [u64; 2]
+    pub f_last: [u64; 12]               // side * SHOWN + picture of the screen
+    pub side: u64                       // which of the two remembered pictures is written now
+    pub pictures: u64                   // since it opened
+    pub fresh: bool                     // nothing to remember yet
+    pub last_width: f32                 // of the calculated picture before
+    pub place: (f32, f32)               // jitter of the picture before
+    pub stale: bool                     // the window changed: open it again
+}
+
+pub fn no_canvas() -> Canvas {
+    Canvas {
+        open: false, window: 0, surface: 0, chain: 0, width: 0, height: 0, out_width: 0, out_height: 0, most_width: 0, most_height: 0
+        cone: NO_IMAGE, inner: NO_IMAGE, mean: NO_IMAGE, sigma: NO_IMAGE, guide: [NO_IMAGE; 2], flow: [NO_IMAGE; 2], past: [NO_IMAGE; 2], file: NO_IMAGE
+        to_file: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }
+        shown_views: [0u64; 6], shown_count: 0, ready: [0u64; 2], drawn: [0u64; 6], sets: [0u64; 2]
+        f_cone: 0, f_inner: 0, f_stats: 0, f_guide: [0u64; 2], f_flow: [0u64; 2], f_last: [0u64; 12]
+        side: 0, pictures: 0, fresh: true, last_width: 0.0, place: (0.0, 0.0), stale: false
+    }
+}
+
+/// Opens a window (or, with `window` 0, a picture for a file). `part`: size of the shown picture, 1 = the whole window. `most`: largest scale of the calculated one.
+pub fn Gpu.open_canvas(mut g: Gpu, window: u64, width: u32, height: u32, part: f32, most: f32) -> Canvas needs { std.Unsafe, VkCall } fails { GpuError } {
+    g.pad.clear()
+    let c = no_canvas()
+    c.window = window
+    c.width = width
+    c.height = height
+    if window != 0 { g.open_chain(mut c, part)? } else {
+        c.out_width = scaled(width, part)
+        c.out_height = scaled(height, part)
+        c.file = g.image(c.out_width, c.out_height, R8G8B8A8, 0x11)?
+        c.to_file = g.shared_buffer(c.out_width.to_u64() * c.out_height.to_u64() * 4, 2)?
+        c.shown_views[0] = c.file.view
+        c.shown_count = 1
+    }
+    c.most_width = scaled(width, most)
+    c.most_height = scaled(height, most)
+    let w = c.most_width
+    let h = c.most_height
+    // 0x10: drawn to, 4: read by shaders, 2: can be cleared
+    c.cone = g.image((w + 7) / 8, (h + 7) / 8, R32F, 0x16)?
+    c.inner = g.image(w, h, RGB10A2, 0x16)?
+    c.mean = g.image(w, h, RGB10A2, 0x16)?
+    c.sigma = g.image(w, h, RGB10A2, 0x16)?
+    let small = grey_size(width, height)
+    for i in 0..PAIRS {
+        c.guide[i] = g.image(small.0, small.1, R16F, 0x16)?
+        c.flow[i] = g.image((small.0 + 3) / 4, (small.1 + 3) / 4, RG16F, 0x16)?
+        c.past[i] = g.image(c.out_width, c.out_height, RGB10A2, 0x16)?
+        g.pad.clear()
+    }
+    c.f_cone = g.frame(g.passes.cone, [c.cone.view], c.cone.width, c.cone.height)?
+    c.f_inner = g.frame(g.passes.inner, [c.inner.view], w, h)?
+    c.f_stats = g.frame(g.passes.stats, [c.mean.view, c.sigma.view], w, h)?
+    let last = if window != 0 { g.passes.last_screen } else { g.passes.last_file }
+    for i in 0..PAIRS {
+        c.f_guide[i] = g.frame(g.passes.guide, [c.guide[i].view], small.0, small.1)?
+        c.f_flow[i] = g.frame(g.passes.flow, [c.flow[i].view], c.flow[i].width, c.flow[i].height)?
+        for k in 0..c.shown_count { c.f_last[i * SHOWN + k] = g.frame(last, [c.past[i].view, c.shown_views[k]], c.out_width, c.out_height)? }
+        g.pad.clear()
+    }
+    if window != 0 {
+        let info = g.pad.put(VkSemaphore {})
+        for i in 0..SLOTS { c.ready[i] = g.make(g.d.semaphore, info, "semaphore")? }
+        for k in 0..c.shown_count { c.drawn[k] = g.make(g.d.semaphore, info, "semaphore")? }
+    }
+    g.write_sets(mut c)?
+    g.wipe(c)?
+    g.pad.clear()
+    c.open = true
+    c
+}
+
+pub fn scaled(size: u32, part: f32) -> u32 { std.num.max((size.to_f32() * part + 0.5).to_u32(), 8) }
+
+/// The small grey picture: 160 on the short side, and whole fields of 4.
+pub fn grey_size(width: u32, height: u32) -> (u32, u32) {
+    let short = std.num.min(width, height)
+    ((width * 160 / short + 3) / 4 * 4, (height * 160 / short + 3) / 4 * 4)
+}
+
+priv fn Gpu.open_chain(mut g: Gpu, mut c: Canvas, part: f32) needs { std.Unsafe, VkCall } fails { GpuError } {
+    let info = g.pad.put(VkAndroidSurface { window: c.window })
+    let out = g.pad.room(16)
+    ok(VkCall.i_qqqq(g.i.android_surface, g.instance, info, 0, out), "opening the window")?
+    c.surface = peek<u64>(out)
+    ok(VkCall.i_qdqq(g.i.can_show, g.chip, g.family, c.surface, out), "showing in the window")?
+    if peek<u32>(out) == 0 { fail GpuError { what: "the chip cannot show in this window", code: -1005 } }
+    let at = g.pad.room(64)
+    ok(VkCall.i_qqq(g.i.surface_about, g.chip, c.surface, at), "asking the window")?
+    let about = peek<VkSurfaceAbout>(at)
+    if about.width != 0xFFFF_FFFF && about.width > 0 { c.width = about.width; c.height = about.height }
+    c.out_width = std.num.min(std.num.max(scaled(c.width, part), about.least_width), about.most_width)
+    c.out_height = std.num.min(std.num.max(scaled(c.height, part), about.least_height), about.most_height)
+    let count = g.pad.put<u32>(64)
+    let formats = g.pad.room(64 * 8)
+    let _ = VkCall.i_qqqq(g.i.surface_formats, g.chip, c.surface, count, formats)
+    let space = 0u32
+    let found = false
+    for i in 0..peek<u32>(count).to_u64() {
+        let f = peek<VkFormat>(formats + i * 8)
+        if f.format == R8G8B8A8 && !found { space = f.space; found = true }
+    }
+    if !found { fail GpuError { what: "the window has no 8 bit colours", code: -1006 } }
+    let least = std.num.max(about.least, 3)
+    let alpha = if about.alphas & 1 != 0 { 1u32 } else if about.alphas & 8 != 0 { 8 } else { about.alphas & (0 - about.alphas) }
+    let chain = g.pad.put(VkChain {
+        surface: c.surface, least: if about.most > 0 { std.num.min(least, about.most) } else { least }, format: R8G8B8A8, space, width: c.out_width, height: c.out_height
+        transform: if about.transforms & 1 != 0 { 1 } else { about.transform }, alpha
+    })
+    c.chain = g.make(g.d.chain, chain, "the row of pictures")?
+    let n = g.pad.put<u32>(SHOWN.to_u32())
+    let images = g.pad.room(SHOWN * 8)
+    ok(VkCall.i_qqqq(g.d.chain_images, g.device, c.chain, n, images), "the pictures of the window")?
+    c.shown_count = peek<u32>(n).to_u64()
+    for k in 0..c.shown_count { c.shown_views[k] = g.view(peek<u64>(images + k * 8), R8G8B8A8)? }
+}
+
+/// Two sets of readings: in set `side` the picture `side` is being written, and the other one is the past.
+priv fn Gpu.write_sets(mut g: Gpu, mut c: Canvas) needs { std.Unsafe, VkCall } fails { GpuError } {
+    for side in 0..PAIRS {
+        g.pad.clear()
+        let one = g.pad.put<u64>(g.set_layout)
+        let info = g.pad.put(VkSets { pool: g.pool, count: 1, layouts: one })
+        let out = g.pad.room(8)
+        ok(VkCall.i_qqq(g.d.sets, g.device, info, out), "descriptors")?
+        let set = peek<u64>(out)
+        c.sets[side] = set
+        let other = 1 - side
+        let shared = g.pad.put(VkBufferPlace { buffer: g.numbers.buffer, offset: 0, size: GLOBALS })
+        let own = g.pad.put(VkBufferPlace { buffer: g.numbers.buffer, offset: OWN_AT, size: OWN })
+        let s = g.sampler
+        let places = g.pad.list([
+            VkImagePlace { sampler: s, view: c.past[other].view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: g.sharp, view: c.cone.view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.inner.view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.mean.view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.sigma.view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.guide[side].view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.guide[other].view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.flow[side].view, layout: LAYOUT_READ }
+            VkImagePlace { sampler: s, view: c.flow[other].view, layout: LAYOUT_READ }
+        ])
+        let writes: [VkWrite; 11] = [VkWrite { set, at: 0, what: 8, buffer: shared }; 11]
+        writes[2] = VkWrite { set, at: 2, what: 8, buffer: own }
+        for k in 0..9 {
+            let at = if k == 0 { 1 } else { k + 2 }
+            writes[at] = VkWrite { set, at: at.to_u32(), what: 1, image: places + k * 24 }
+        }
+        let list = g.pad.list(writes)
+        VkCall.v_qdqdq(g.d.update_sets, g.device, 11, list, 0, 0)
+    }
+}
+
+/// Makes everything black once, so that no shader ever reads memory that nobody wrote.
+priv fn Gpu.wipe(mut g: Gpu, c: Canvas) needs { std.Unsafe, VkCall } fails { GpuError } {
+    g.idle()
+    for i in 0..SLOTS { g.slots[i].busy = false }
+    let slot = g.slots[g.now]
+    let begin = g.pad.put(VkBegin {})
+    ok(VkCall.i_qq(g.d.begin, slot.commands, begin), "commands")?
+    let black = g.pad.room(16)
+    let whole = g.pad.put(VkRange {})
+    for i in [c.cone, c.inner, c.mean, c.sigma, c.guide[0], c.guide[1], c.flow[0], c.flow[1], c.past[0], c.past[1]] {
+        let a = g.pad.put(VkImageBarrier { access_from: 0, access_to: 0x1000, before: 0, after: 7, image: i.image, range: VkRange {} })
+        VkCall.v_qddddqdqdq(g.d.cmd_barrier, slot.commands, 1, 0x1000, 0, 0, 0, 0, 0, 1, a)
+        VkCall.v_qqdqdq(g.d.cmd_clear, slot.commands, i.image, 7, black, 1, whole)
+        let b = g.pad.put(VkImageBarrier { access_from: 0x1000, access_to: 0x20, before: 7, after: LAYOUT_READ, image: i.image, range: VkRange {} })
+        VkCall.v_qddddqdqdq(g.d.cmd_barrier, slot.commands, 0x1000, 0x80, 0, 0, 0, 0, 0, 1, b)
+    }
+    ok(VkCall.i_q(g.d.end, slot.commands), "commands")?
+    let commands = g.pad.put<u64>(slot.commands)
+    let submit = g.pad.put(VkSubmit { waits: 0, wait: 0, wait_stage: 0, commands, signals: 0, signal: 0 })
+    ok(VkCall.i_qdqq(g.d.submit, g.queue, 1, submit, 0), "drawing")?
+    g.idle()
+}
+
+pub fn Gpu.close_canvas(mut g: Gpu, mut c: Canvas) needs { std.Unsafe, VkCall } {
+    g.idle()
+    for i in 0..SLOTS { g.slots[i].busy = false }
+    for f in [c.f_cone, c.f_inner, c.f_stats, c.f_guide[0], c.f_guide[1], c.f_flow[0], c.f_flow[1]] { if f != 0 { VkCall.v_qqq(g.d.drop_frame, g.device, f, 0) } }
+    for f in c.f_last { if f != 0 { VkCall.v_qqq(g.d.drop_frame, g.device, f, 0) } }
+    for s in c.ready { if s != 0 { VkCall.v_qqq(g.d.drop_semaphore, g.device, s, 0) } }
+    for s in c.drawn { if s != 0 { VkCall.v_qqq(g.d.drop_semaphore, g.device, s, 0) } }
+    for i in 0..PAIRS {
+        if c.sets[i] != 0 {
+            g.pad.clear()
+            let list = g.pad.put<u64>(c.sets[i])
+            let _ = VkCall.i_qqdq(g.d.free_sets, g.device, g.pool, 1, list)
+        }
+        g.drop_image(c.guide[i])
+        g.drop_image(c.flow[i])
+        g.drop_image(c.past[i])
+    }
+    for i in [c.cone, c.inner, c.mean, c.sigma, c.file] { g.drop_image(i) }
+    if c.to_file.buffer != 0 { g.drop_buffer(c.to_file) }
+    if c.window != 0 {
+        for v in c.shown_views { if v != 0 { VkCall.v_qqq(g.d.drop_view, g.device, v, 0) } }
+        if c.chain != 0 { VkCall.v_qqq(g.d.drop_chain, g.device, c.chain, 0) }
+        if c.surface != 0 { VkCall.v_qqq(g.i.destroy_surface, g.instance, c.surface, 0) }
+    }
+    c = no_canvas()
+}

@@ -1,0 +1,85 @@
+/// Decides how many pixels are calculated, so that the phone keeps its 120 pictures a second and stays cool. The movement never stops.
+///
+/// The chip tells after each picture how long the calculated part took (it grows with the pixels) and how long the rest took (it does not).
+/// So the number of pixels that fit is known after one picture, without trying.
+namespace core
+
+/// What may be changed for tests and pictures; the phone uses `Limits {}`.
+@derive(Copy)
+pub struct Limits {
+    pub cool: f32 = 0.60                // part of a refresh that the chip may work: 5 ms of 8.33
+    pub full: f32 = 0.86                // it may work so long before the picture gets smaller than `good`: 7.2 ms
+    pub least: f32 = 0.12               // scale of the sides, 1 = every pixel of the window
+    pub good: f32 = 0.30
+    pub most: f32 = 0.50
+    pub steps: f32 = 96.0
+    pub fixed: f32 = 0.0                // not 0: always this scale (for tests)
+}
+
+pub struct Governor {
+    pub scale: f32
+    pub steps: f32
+    pub limits: Limits
+    pub warm: f32                       // 0 cool .. 1 the phone starts to slow itself down
+    priv cost: f32                      // ms for one million calculated pixels
+    priv rest: f32                      // ms for everything else
+    priv known: bool
+    priv calm: u32                      // pictures since the last time it went down
+    priv grows: bool                    // on the way up to the wish
+}
+
+pub fn Governor.new(limits: Limits) -> Governor {
+    let start = if limits.fixed > 0.0 { limits.fixed } else { limits.least + (limits.good - limits.least) * 0.4 }
+    Governor { scale: start, steps: limits.steps, limits, warm: 0.0, cost: 0.0, rest: 0.0, known: false, calm: 0, grows: false }
+}
+
+/// One finished picture: milliseconds for the calculated part and for the rest, millions of pixels it calculated, and of the whole window.
+pub fn Governor.learn(mut g: Governor, work_ms: f32, rest_ms: f32, pixels: f32, window: f32, beat_ms: f32) {
+    if pixels <= 0.0 || window <= 0.0 || !(work_ms > 0.0) { return }
+    let cost = work_ms / pixels
+    if g.known {
+        // more expensive: believe it at once; cheaper: wait and see
+        g.cost += (cost - g.cost) * (if cost > g.cost { 0.5 } else { 0.06 })
+        g.rest += (rest_ms - g.rest) * (if rest_ms > g.rest { 0.3 } else { 0.06 })
+    } else {
+        g.cost = cost
+        g.rest = rest_ms
+        g.known = true
+    }
+    if g.limits.fixed > 0.0 { g.scale = g.limits.fixed; return }
+    let cooler = 1.0 - 0.45 * std.f32.clamp(g.warm, 0.0, 1.0)
+    let cool = g.fits(beat_ms * g.limits.cool * cooler, window)
+    let full = g.fits(beat_ms * g.limits.full * cooler, window)
+    let good = g.limits.good
+    let wish = if cool >= good { cool } else if full >= good { good } else { full }
+    g.go(std.f32.clamp(wish, g.limits.least, g.limits.most))
+    // Steps only fall when the picture is already as small as it may be.
+    let lack = std.f32.clamp(full / g.limits.least, 0.5, 1.0)
+    let steps = g.limits.steps * lack
+    g.steps += std.f32.clamp(steps - g.steps, -4.0, 0.5)
+}
+
+/// The scale that takes `ms` in total.
+priv fn Governor.fits(g: Governor, ms: f32, window: f32) -> f32 {
+    let left = std.f32.max(ms - g.rest, 0.05 * ms)
+    std.f32.sqrt(left / std.f32.max(g.cost, 1.0e-6) / window)
+}
+
+/// Down fast, up slowly, and not at all for a small difference: a picture that always changes its size swims.
+priv fn Governor.go(mut g: Governor, wish: f32) {
+    g.calm = std.num.min(g.calm + 1, 100_000)
+    if wish < g.scale * 0.985 {
+        g.scale = std.f32.max(wish, g.scale * 0.85)
+        g.calm = 0
+        g.grows = false
+    } else if wish > g.scale * (if g.grows { 1.0 } else { 1.04 }) && g.calm > 30 {
+        g.scale = std.f32.min(g.scale * 1.004, wish)
+        g.grows = true
+    } else { g.grows = false }
+}
+
+/// A refresh went by without a new picture although the chip was fast enough, or the chip has no clock: a little smaller.
+pub fn Governor.missed(mut g: Governor) {
+    if g.limits.fixed > 0.0 { return }
+    if !g.known { g.go(std.f32.max(g.scale * 0.93, g.limits.least)) }
+}

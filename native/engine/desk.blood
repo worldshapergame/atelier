@@ -1,0 +1,90 @@
+/// The same picture without a phone: draws into a PNG on a computer. For tests, and to look at the work.
+namespace engine
+
+priv struct Wish { spv: str, out: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64 }
+
+priv fn number(text: str) -> f64 { std.num.parse_f64(text) catch { _ => 0.0 } }
+
+priv fn wishes(a: Vec<str>) -> Wish {
+    let w = Wish { spv: "build/spv", out: "build/picture.png", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0 }
+    let i = 0u64
+    while i < a.len() {
+        let value = if i + 1 < a.len() { a[i + 1].clone() } else { "" }
+        let step = 2u64
+        match a[i] {
+            "--spv" => { w.spv = value }
+            "--out" => { w.out = value }
+            "--width" => { w.width = number(value).to_u32() }
+            "--height" => { w.height = number(value).to_u32() }
+            "--part" => { w.part = number(value).to_f32() }
+            "--scale" => { w.scale = number(value).to_f32() }
+            "--time" => { w.time = number(value) }
+            "--pictures" => { w.pictures = number(value).to_u64() }
+            "--every" => { w.every = number(value).to_u64() }
+            "--seed" => { w.seed = number(value).to_u32() }
+            "--steps" => { w.steps = number(value).to_f32() }
+            "--detail" => { w.detail = number(value).to_f32() }
+            "--sharp" => { w.sharp = number(value).to_f32() }
+            "--fps" => { w.fps = number(value) }
+            "--dream" => { w.dream = true; step = 1 }
+            "--hold" => { w.hold = true; step = 1 }
+            "--checked" => { w.checked = true; step = 1 }
+            _ => { step = 1 }
+        }
+        i += step
+    }
+    w
+}
+
+priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdio } fails { GpuError, std.sys.IoError, image.Error } {
+    let code: Vec<Vec<u8>> = []
+    for name in SHADERS { code.push(std.sys.Fs.read("${w.spv}/$name.spv")?) }
+    let limits = core.Limits { fixed: w.scale, most: std.f32.max(w.scale, 0.1), steps: w.steps }
+    let s = Studio.open(false, w.checked, w.seed, limits, w.part, code)?
+    s.numbers.dream = w.dream
+    s.numbers.detail = w.detail
+    s.numbers.sharp = w.sharp
+    s.canvases[0] = s.gpu.open_canvas(0, w.width, w.height, w.part, limits.most)?
+    let step = 1.0 / w.fps
+    let start = std.f64.max(w.time - step * w.pictures.to_f64(), 0.0)
+    // the parts remember things: let their time run there in larger steps
+    let t = 0.0f64
+    while t < start { s.clock.seconds = t; s.clock.step = 0.05; s.advance(); t += 0.05 }
+    let before = std.perf.now_ns()
+    for i in 0..w.pictures {
+        let last = i + 1 == w.pictures
+        s.clock.step = if w.hold { 0.0 } else { step }
+        s.clock.seconds = if w.hold { w.time } else { start + step * (i + 1).to_f64() }
+        s.advance()
+        let keep = last || (w.every > 0 && i % w.every == 0)
+        s.draw(0, keep)?
+        if keep { save(s.canvases[0], if last { w.out.clone() } else { "${w.out}-$i.png" })? }
+    }
+    let ms = (std.perf.now_ns() - before).to_f64() / 1.0e6 / w.pictures.to_f64()
+    let size = inner_size(s.canvases[0], w.scale)
+    let m = s.measured.march.spread()
+    std.sys.Stdio.write_out("${s.gpu.name}: calculated ${size.0} x ${size.1}, shown ${s.canvases[0].out_width} x ${s.canvases[0].out_height}, $ms ms for one picture (rays ${m.half}, help ${s.measured.help.spread().half}, last ${s.measured.last.spread().half}), ${s.gpu.taken / 1048576} MB of pictures\n")?
+    (move s).close()
+}
+
+priv fn save(c: Canvas, path: str) needs { std.Unsafe, std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let n = c.out_width.to_u64() * c.out_height.to_u64() * 4
+    let pixels: Vec<u8> = Vec.with_capacity(n)
+    let from = std.ffi.Ptr.from_raw<u8>(c.to_file.at)
+    for i in 0..n { pixels.push(from.read_at(i)) }
+    let picture = image.Image { w: c.out_width, h: c.out_height, pixels: move pixels }
+    std.sys.Fs.write(path, image.png_encode(picture)?)?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let w = wishes(std.os.args())
+        provide { std.Unsafe } { provide { LibC, VkCall } {
+            draw(w) catch {
+                GpuError { what, code } => { std.sys.Stdio.eprintln("$what: Vulkan says $code"); return 1 }
+                _ => { std.sys.Stdio.eprintln("a file could not be read or written: ${w.spv}, ${w.out}"); return 1 }
+            }
+        } }
+    }
+    0
+}

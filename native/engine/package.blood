@@ -1,7 +1,7 @@
 // The only package of the app that touches C: Vulkan, the window of Android and the entries for Kotlin. No C file, only declarations.
 Package {
     name: "engine"
-    entry: "engine.desk"
+    entry: "engine.main"
     deps: [
         Dep { name: "core" }, Dep { name: "fractal" }, Dep { name: "light" }, Dep { name: "senses" }
         Dep { name: "image", source: .Blood }
