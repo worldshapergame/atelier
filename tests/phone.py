@@ -3,6 +3,9 @@
 
   phone.py on                 starts the phone (needs Linux with /dev/kvm, 3 GB of memory, 3 GB in the temporary folder). It ends by itself 20 minutes after its last use
   phone.py try [folder]       installs the newest build/atelier-*.apk, opens it, changes the mode, copies the report, sets it as wallpaper, and takes pictures of all that
+  phone.py show [folder]      the same, but every picture is drawn as a phone draws it that manages 120 a second (slow motion): so sharp is it on a fast phone
+  phone.py morph [folder]     after `try` or `show`: four pictures of the home screen, 50 seconds apart
+  phone.py feel [folder]      after `try` or `show`: tilts, lights, covers and shakes the virtual phone, and takes a picture of the home screen each time
   phone.py live [rounds]      after `try`: screen off and on, app in front and away, again and again, and watches the memory
   phone.py off                ends the phone and deletes everything about it
 
@@ -270,34 +273,83 @@ def is_set(phone):
     return f'mWallpaperComponent=ComponentInfo{{{APP}/' in phone.shell('dumpsys wallpaper')
 
 
-def attempt(folder):
+def attempt(folder, fast=0):
+    """`fast`: pictures a second of the phone it plays, 0: as fast as it really is."""
     phone = device()
     folder.mkdir(parents=True, exist_ok=True)
+    wait = 50 if fast else 8            # in slow motion a sharp picture needs about 30 small ones
     calm()
+    phone.shell(f'setprop debug.atelier.fast {fast}')
     install(phone)
     calm()
     print(phone.shell(f'am start -W -n {APP}/.AtelierActivity | grep TotalTime').strip(), 'ms until the window is there')
     wait_for(phone, 'Mode: Fractal')
-    time.sleep(8)
+    time.sleep(wait)
     phone.shot(folder / 'window.png')
     press(phone, 'Mode: Fractal', then='Mode: Dream')
-    time.sleep(8)
+    time.sleep(wait)
     phone.shot(folder / 'window-dream.png')
     press(phone, 'Mode: Dream', then='Mode: Fractal')
     press(phone, 'Copy report')
     time.sleep(1)
     print(phone.shell('logcat -d -s atelier-report:I -v raw'))
     press(phone, 'Set as wallpaper', then='Set wallpaper')
+    time.sleep(wait + 4)
+    phone.shot(folder / 'preview.png')
     press(phone, 'Set wallpaper', then='Home screen and lock screen')
     press(phone, 'Home screen and lock screen')
     time.sleep(5)
     phone.shell('input keyevent HOME')
-    time.sleep(8)
+    time.sleep(wait)
     phone.shot(folder / 'home.png')
     well(phone)
     if not is_set(phone):
         sys.exit('FAILED: it is not the wallpaper')
     print('it is the wallpaper of the home screen and the lock screen; memory (all, native) MB', phone.memory())
+
+
+# what the virtual phone feels: (name, what its console is told)
+FEELINGS = [
+    ('lies still in a dim room', ['acceleration 0:0:9.80665', 'gyroscope 0:0:0', 'magnetic-field 0:22:-42', 'light 80', 'proximity 10', 'pressure 1013.25']),
+    ('tilted', ['acceleration 5.5:7.5:3', 'magnetic-field -22:10:-35']),
+    ('in the sun', ['acceleration 0:0:9.80665', 'magnetic-field 0:22:-42', 'light 40000']),
+    ('covered', ['light 0', 'proximity 0']),
+]
+
+
+def morph(folder):
+    phone = device()
+    if not is_set(phone):
+        sys.exit('first: phone.py try')
+    folder.mkdir(parents=True, exist_ok=True)
+    phone.shell('input keyevent HOME')
+    for i in range(4):
+        time.sleep(50 if i else 5)
+        phone.shot(folder / f'morph-{i + 1}.png')
+        print(f'picture {i + 1}', flush=True)
+    well(phone)
+
+
+def feel(folder):
+    phone = device()
+    if not is_set(phone):
+        sys.exit('first: phone.py try')
+    folder.mkdir(parents=True, exist_ok=True)
+    phone.shell('input keyevent HOME')
+    for i, (name, orders) in enumerate(FEELINGS):
+        for o in orders:
+            phone.adb('emu', 'sensor', 'set', *o.split())
+        time.sleep(12)
+        phone.shot(folder / f'feel-{i + 1}.png')
+        print(name, flush=True)
+    for o in FEELINGS[0][1]:
+        phone.adb('emu', 'sensor', 'set', *o.split())
+    well(phone)
+    phone.shell(f'am start -W -n {APP}/.AtelierActivity >/dev/null; logcat -c')
+    press(phone, 'Copy report')
+    time.sleep(1)
+    print(phone.shell('logcat -d -s atelier-report:I -v raw'))
+    phone.shell('input keyevent HOME')
 
 
 def live(rounds):
@@ -330,6 +382,12 @@ if __name__ == '__main__':
         switch_off()
     elif args[:1] == ['try']:
         attempt(Path(args[1] if len(args) > 1 else BUILD / 'phone'))
+    elif args[:1] == ['show']:
+        attempt(Path(args[1] if len(args) > 1 else BUILD / 'phone-fast'), 120)
+    elif args[:1] == ['morph']:
+        morph(Path(args[1] if len(args) > 1 else BUILD / 'phone'))
+    elif args[:1] == ['feel']:
+        feel(Path(args[1] if len(args) > 1 else BUILD / 'phone'))
     elif args[:1] == ['live']:
         live(int(args[1]) if len(args) > 1 else 5)
     else:

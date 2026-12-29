@@ -34,7 +34,11 @@ void main() {
       vec3 old = clamp(engOld(from), mean - wide, mean + wide);
       // a point listens to what was measured within 0.8 pixels; if the measured points lie very far apart, a little further, or a grid would show
       float wideness = max(0.79, 0.21 * engOut.x / engIn.x), near = exp(-0.5 * dot(far, far) / (wideness * wideness));
-      c = mix(old, now, 0.25 * near * engTime.w);
+      // Where pictures come slowly, the old one is of another moment: the new one counts more. Then, and where the measured points lie very far apart,
+      // it is spread softly between them, or they would show as a grid of dots.
+      float late = clamp((engTime.x - 0.034) * 8.0, 0.0, 0.75);
+      vec3 fresh = mix(now, soft, max(late, (1.0 - near) * smoothstep(3.0, 6.0, engOut.x / engIn.x)));
+      c = mix(old, fresh, max(0.25 * near * engTime.w, late * 0.7));
     }
   }
   engKeep = vec4(c, 1.0);

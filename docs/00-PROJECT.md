@@ -1,0 +1,105 @@
+# Atelier: the whole project in one document
+
+Read this first. It says what Atelier is, what is where, how the parts work together, how to build and test, what was measured and what is open.
+
+**Atelier** is a live wallpaper for Android, package `com.brainiac.atelier`, by Philipi Cenataro (developer name Brainiac). It has two modes:
+
+- **Fractal:** an endless smooth change through fractals that nobody listed anywhere. The app invents them. White light is taken apart into its colours on them. Everything the phone can feel changes the shape and the colours.
+- **Dream:** slow soft masses in which people see faces and animals.
+
+The first phone is a Xiaomi 2510ERA8BG: Android 16, Adreno 810, 1280 x 2772, 120 pictures a second.
+
+## The documents
+
+| Document | What is in it |
+|---|---|
+| `00-PROJECT.md` | this overview, and how the fractals are invented (part B has no document of its own) |
+| `DESIGN.md` | what Philipi ordered, in his words, with all changes of order, and the contract between the parts |
+| `10-ENGINE.md` | part A: the app, how a picture is drawn, the governor, the Dream mode, the build, what was measured |
+| `12-LIGHT.md` | part C: the light and the colours |
+| `13-SENSES.md` | part D: the 24 channels, sensor by sensor |
+
+The same documents are in every APK, in `assets/docs/`. The source is `github.com/worldshapergame/atelier`.
+
+**Order of the orders:** later lines in `DESIGN.md` change earlier ones. What counts today: everything in the programming language Blood (blood-lang.org), a thin shell in Kotlin, the shaders in GLSL. Blood is only a language here: no blood in the picture, no red theme.
+
+## What is where
+
+| Folder | Part | What it is |
+|---|---|---|
+| `android/app` | A (`Senses.kt`: D) | the thin shell in Kotlin: the wallpaper service, the window with the buttons, the thread for the pictures, the listeners for the sensors |
+| `native/core` | A | clock, governor, statistics. No Vulkan, no Android |
+| `native/engine` | A | Vulkan, one picture, the entries for Kotlin, the report |
+| `native/fractal`, `shaders/fractal` | B | invents fractals, plans the way from one to the next, and the one formula that draws them all |
+| `native/light`, `shaders/light` | C | lamps, film, caustics, and the balance of the colours |
+| `native/senses` | D | takes the raw readings from any thread and makes 24 calm channels of them |
+| `shaders/engine` | A | the frame around the shaders of B and C, putting small pictures together to a large one, the Dream |
+| `tests/` | all | the tests of B, C and D, and the virtual phone (`tests/phone.py`). The tests of A stand beside its code (`*_tests.blood`) |
+| `tools/build` | A | the build tool, in Blood |
+| `scripts` | A | downloads the pinned tools |
+| `images` | all | pictures of checks. The newest has the highest number; `light-*` are those of part C |
+
+Nobody edits the files of another part.
+
+## From the phone to the picture
+
+```
+sensors, battery, clock, sound …         Senses.kt: raw numbers, with a name
+        ↓  any thread
+native/senses                            24 channels of 4 numbers, smooth, never a jump            gSense
+        ↓  once a picture
+native/fractal        native/light       where the journey is now, what is felt → numbers          gFractal, gLight
+        ↓                   ↓
+native/engine                            all numbers into one block for the graphics chip          Globals
+        ↓
+shaders: thick rays → rays (shape of B, light of C) → surroundings → movement → the large picture
+        ↓
+the window                               and back: time of the chip → governor; mean colour → light; load → senses
+```
+
+**No part draws alone.** B gives a distance (`mapFractal`: how far is the nearest surface?), C gives the light at a place (`shadeSurface`, `shadeBackground`), A follows the rays, D decides nothing about the picture. A test turns each of the 24 channels alone and checks that both the shape and the light answer (`native/engine/contract_tests.blood`). Channel 17, the microphone, stays zero: it would need a permission.
+
+## How the fractals are invented (part B)
+
+There is no list of fractals. There is one machine (`shaders/fractal/fractal.glsl`), and the same in Blood for the processor (`native/fractal/machine.blood`).
+
+- **The machine** repeats levels. Each level folds space and makes it larger: box fold, one mirror, one special operation (square, bulb, endless mirrored rooms, waves, a fold in a pipe, one more mirror), sphere fold, then turn, scale and shift. Two kinds of levels take turns. For every operation there are numbers at which it does nothing, so any fractal can slide into any other without a cut. It stops as soon as what is left is smaller than a pixel.
+- **The dreamer** (`dream.blood`) makes up the numbers from a random stream. The same seed gives the same journey. Two fractals in a row never use the same way of growing.
+- **The judge** (`judge.blood`) looks at each dreamt fractal through a very small picture before anybody sees it: does it fill the picture, does it have forms and fine detail, is it grain or mud, can its distances be believed, do rays get lost?
+- **The planner** (`plan.blood`) also walks the whole way to the next fractal and keeps it only if every part of the way is worth seeing. It works a few rays with each picture, two fractals ahead. If nothing good is found in time, the journey goes back the way it came and looks from there.
+- **The morph** (`morph.blood`) goes through the sizes like a wave: only one level changes at a time, so the picture is a whole fractal at every moment. One way takes about 200 seconds, longer where much changes. The pace is measured, so the change looks equally fast everywhere.
+- **What the phone feels** (`feel.blood`) changes a few of the numbers of the machine, each channel in its own way. Beside it runs a slow inner life, so the picture never stands still.
+
+## Build, look, test
+
+Linux, about 4 GB of memory. The tools are pinned and are downloaded once into the temporary folder.
+
+```
+. scripts/env.sh                          # the tools
+blood test native/engine native/core      # part A, and the contract with the real parts
+tests/fractal/run.sh                      # part B   (also needs glslangValidator)
+tests/light/run.sh                        # part C   (also needs glslangValidator and spirv-opt)
+tests/senses/run.sh                       # part D
+blood run build.main -- desk              # build/desk: the same picture on a computer, into a PNG
+build/desk --out a.png --seed 7 --time 200 --feel light=40000 --feel gravity=5.5,7.5,3
+blood run build.main -- phone             # build/atelier-<version>-a.apk, signed and checked
+python3 tests/phone.py on|try|feel|live|off    # Android 16 on a virtual phone
+```
+
+For a new version: `native/core/version.txt` **and** `native/core/core.blood`, documents, tests, APK, virtual phone, pictures into `images/`.
+
+Rules of Philipi for everyone who works here: documents always up to date and inside the APK; the version rises with each APK and the old one goes; always run what was built and read its log; look at every picture without mercy; report to him in a short list without technical words.
+
+## Where it stands: version 0.3.0
+
+| | |
+|---|---|
+| Parts | all four are in, nothing is a stand-in any more |
+| Branches | everything is on `atelier/engine`. `main` still holds only the plan; the final merge waits for Philipi's word, then comes 1.0.0 |
+| Checked | all tests of the four parts, the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
+| **Not known** | how fast, how warm and how sharp it is on the real phone. No computer here has such a chip. "Copy report" in the app answers it |
+
+Waits for a decision of Philipi:
+
+1. The final merge into `main`.
+2. Three senses need a question to the owner of the phone: the place (for the height; his phone has no air pressure sensor), the counting of steps, the microphone (Android then always shows a green dot). Without them these channels stay silent and nothing else suffers.

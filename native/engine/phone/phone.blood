@@ -55,9 +55,16 @@ pub fn begin(env: u64, assets: u64, folder: u64, seed: u32) -> u64 needs { std.U
     let file = "${text_of(env, folder)}/shaders.kept"
     let none: Vec<u8> = []
     let kept = std.sys.Fs.read(file) catch { _ => none }
+    // for the virtual phone: `adb shell setprop debug.atelier.fast 120` draws as large and with as small steps in time as a phone that manages 120 pictures a second
+    let fast = std.num.parse_f64(droid.about(mut pad, c"debug.atelier.fast")) catch { _ => 0.0 }
+    let limits = core.Limits { fixed: if fast > 0.0 { 0.30 } else { 0.0 } }
     let started = std.perf.now_ns()
-    let studio = Studio.open(true, false, seed, core.Limits {}, 0.75, code, kept) catch {
+    let studio = Studio.open(true, false, seed, limits, 0.75, code, kept) catch {
         GpuError { what, code } => { droid.say(mut pad, "no picture: $what (Vulkan says $code)"); return 0 }
+    }
+    if fast > 0.0 {
+        studio.clock.always = 1.0 / fast
+        droid.say(mut pad, "test: every picture is drawn as if there were $fast of them a second")
     }
     let ready = (std.perf.now_ns() - started) / 1_000_000
     let now = studio.gpu.kept()

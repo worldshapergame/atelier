@@ -9,9 +9,10 @@ pub struct Clock {
     priv least: i64
     priv seen: u32
     priv slow: bool                     // the gap before was a long one too
+    pub always: f64                     // not 0: every picture goes forward by this, however long it took. For tests: a slow computer then draws what a fast phone shows
 }
 
-pub fn Clock.new() -> Clock { Clock { seconds: 0.0, step: 0.0, beat: 1.0 / 120.0, last: 0, least: 0, seen: 0, slow: false } }
+pub fn Clock.new() -> Clock { Clock { seconds: 0.0, step: 0.0, beat: 1.0 / 120.0, last: 0, least: 0, seen: 0, slow: false, always: 0.0 } }
 
 /// Nobody looks any more: the next picture goes on where this one ended.
 pub fn Clock.pause(mut c: Clock) { c.last = 0; c.seen = 0; c.slow = false }
@@ -20,7 +21,7 @@ pub fn Clock.pause(mut c: Clock) { c.last = 0; c.seen = 0; c.slow = false }
 pub fn Clock.tick(mut c: Clock, now: i64) -> bool {
     if c.last == 0 || now <= c.last {
         c.last = now
-        c.step = c.beat
+        c.step = if c.always > 0.0 { c.always } else { c.beat }
         c.seconds += c.step
         return false
     }
@@ -31,6 +32,7 @@ pub fn Clock.tick(mut c: Clock, now: i64) -> bool {
     // one long hole is not shown as a jump; but where every gap is long, the movement keeps its speed
     c.step = if gone <= 0.1 { gone } else if c.slow { std.f64.min(gone, 0.5) } else { c.beat }
     c.slow = gone > 0.1
+    if c.always > 0.0 { c.step = c.always }
     c.seconds += c.step
     gone > c.beat * 1.5
 }

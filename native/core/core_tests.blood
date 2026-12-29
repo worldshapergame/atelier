@@ -95,6 +95,13 @@ test "the clock follows the screen, stops in a pause and hides long holes" {
     assert c.seconds - before < 0.02
 }
 
+test "a slow computer can draw what a fast phone shows" {
+    let c = Clock.new()
+    c.always = 1.0 / 120.0
+    for i in 1..121i64 { let _ = c.tick(i * 700_000_000) }
+    assert (c.seconds - 1.0).abs() < 1.0e-6
+}
+
 test "the statistics know the middle and the slow ones" {
     let s = Stats.new()
     for i in 1..=1000 { s.add(i.to_f32()) }
