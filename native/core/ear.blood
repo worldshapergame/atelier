@@ -1,0 +1,42 @@
+/// How loud the room is, for channel 17. Kotlin only gives the strength of the last tenth of a second (0..1, the root of the mean square); the sound itself never comes here.
+namespace core
+
+@derive(Copy)
+pub struct Ear {
+    priv there: bool
+    priv loud: f32                      // the newest loudness, 0..1
+    priv now: Spring
+    priv slow: f32                      // the usual loudness of this room
+    priv sure: f32                      // 0..1: is the microphone on
+}
+
+pub fn Ear.new() -> Ear { Ear { there: false, loud: 0.0, now: REST, slow: 0.0, sure: 0.0 } }
+
+/// Strength as loudness: -62 dB, a quiet room, is 0; -12 dB, loud music beside the phone, is 1.
+pub fn loudness(strength: f32) -> f32 {
+    if !(strength > 0.0) || !strength.is_finite() { return 0.0 }
+    std.f32.clamp((20.0 * std.f32.log10(strength) + 62.0) / 50.0, 0.0, 1.0)
+}
+
+/// Less than 0: the microphone is off.
+pub fn Ear.hear(mut e: Ear, strength: f32) {
+    e.there = strength >= 0.0
+    e.loud = loudness(strength)
+}
+
+pub fn Ear.go(mut e: Ear, step: f32) {
+    let time = std.f32.clamp(step, 0.0, 0.5)
+    e.sure += ((if e.there { 1.0 } else { 0.0 }) - e.sure) * (1.0 - std.f32.exp(-time / 0.8))
+    if !e.there && e.sure < 0.004 { e.sure = 0.0; e.now = REST; e.slow = 0.0; return }
+    let n = (time / 0.008).to_u32() + 1
+    for _ in 0..n { e.now.go(if e.there { e.loud } else { 0.0 }, 11.0, 1.0, time / n.to_f32()) }
+    e.slow += (e.now.at - e.slow) * (1.0 - std.f32.exp(-time / 6.0))
+}
+
+/// Channel 17: how loud it is, how much louder than usual, the usual, and whether the microphone is on.
+pub fn Ear.fill(e: Ear, mut sense: [f32; 96]) {
+    sense[68] = std.f32.clamp(e.now.at, 0.0, 1.0) * e.sure
+    sense[69] = soft(3.0 * (e.now.at - e.slow)) * e.sure
+    sense[70] = std.f32.clamp(e.slow, 0.0, 1.0) * e.sure
+    sense[71] = e.sure
+}

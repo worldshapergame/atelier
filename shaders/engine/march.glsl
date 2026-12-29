@@ -4,7 +4,7 @@ vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot);
 vec3 shadeBackground(vec3 rd);
 
 vec3 engRay(vec2 px) {
-  vec2 q = (px - 0.5 * gRes.xy) * gRes.z;
+  vec2 q = engBend((px - 0.5 * gRes.xy) * gRes.z, 0);
   return normalize(vec3(q.x, -q.y, 1.0));
 }
 
@@ -13,9 +13,11 @@ vec3 engRay(vec2 px) {
 layout(location = 0) out float engFree;
 void main() {
   vec3 rd = engRay(gl_FragCoord.xy * engCone.w);
-  float t = 0.0;
+  float t = 0.0, side = engCone.z;
+  // bent rays go farther apart, or closer together: never more than this (the steepest place of each of the bends in engBend, added)
+  for (int f = 0; f < 2; f++) side += engCone.z * (0.21 * engTouch[2 * f].z + 1.45 * abs(engTouch[2 * f].w) + 2.6 * length(engTouch[2 * f + 1].xy) + 0.46 * dot(engTouch[2 * f + 1].zw, engTouch[2 * f + 1].zw));
   for (int i = 0; i < 40; i++) {
-    float r = max(t * engCone.z, 1e-5);
+    float r = max(t * side, 1e-5);
     float d = mapFractal(rd * t, r);
     if (d < r * 1.25) break;
     t += (d - r) * 0.985;
@@ -67,7 +69,12 @@ void main() {
   float wall = 0.0;
   if (engTime.y < 0.5) {
     // (never beyond the right and the lower edge: there lies the rest of an older, larger picture, or nothing)
-    vec2 at = min(gl_FragCoord.xy / gRes.xy * engBefore.xy, engBefore.xy - 1.51 * engIn.zw);
+    vec2 was = gl_FragCoord.xy;
+    if (engTouch[4].w + engTouch[9].w != 0.0) {         // a finger bends the rays: this ray was at another place of the picture before
+      vec2 q = (was - 0.5 * gRes.xy) * gRes.z;
+      was = clamp(engUnbend(engBend(q, 0), q) / gRes.z + 0.5 * gRes.xy, vec2(0.5), gRes.xy - 0.5);
+    }
+    vec2 at = min(was / gRes.xy * engBefore.xy, engBefore.xy - 1.51 * engIn.zw);
     vec4 a = textureGatherOffset(engDepthPrev, at, ivec2(-1, -1)), b = textureGatherOffset(engDepthPrev, at, ivec2(1, -1));
     vec4 c = textureGatherOffset(engDepthPrev, at, ivec2(-1, 1)), d = textureGatherOffset(engDepthPrev, at, ivec2(1, 1));
     a = min(min(a, b), min(c, d));
@@ -96,7 +103,7 @@ void main() {
     c = shadeSurface(p, dot(n, rd) > 0.0 ? normalize(n - 1.02 * dot(n, rd) * rd) : n, rd, foot);
   } else c = shadeBackground(rd);
   c = mix(vec3(0.0), min(c, vec3(1e4)), equal(c, c));               // a number that is none becomes black, not a hole that spreads
-  engColour = vec4(engEncode(engShown(c)), 1.0);
+  engColour = vec4(engEncode(engShown(engTouched(c, (gl_FragCoord.xy + engJit.xy - 0.5 * gRes.xy) * gRes.z))), 1.0);
   engFar = t;
 }
 #endif

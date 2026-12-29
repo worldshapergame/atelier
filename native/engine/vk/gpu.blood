@@ -3,7 +3,7 @@ namespace engine
 
 pub const SLOTS: u64 = 2                // pictures that are on their way at the same time
 pub const STAMPS: u64 = 8               // clock readings in one picture
-pub const NUMBERS: u64 = 4096           // bytes for the numbers of one picture on one canvas
+pub const NUMBERS: u64 = 4352           // bytes for the numbers of one picture on one canvas
 pub const SURFACES: u64 = 4             // home screen, lock screen, the preview of Android and our own window may live at the same time
 pub const PAIRS: u64 = 2                // two of each remembered picture: the one before, and the new one
 

@@ -68,7 +68,8 @@ DreamLand dreamLand(vec2 p, vec2 land, float along) {
 vec3 dreamPaint(float x) { vec3 c = 0.5 + 0.5 * cos(6.28318 * (x + vec3(0.0, 0.33333, 0.66667))); return c * 0.5 / (dot(c, vec3(0.29, 0.44, 0.27)) + 0.05); }
 
 void main() {
-  vec2 p = (gl_FragCoord.xy + engJit.xy - 0.5 * engIn.xy) / min(engIn.x, engIn.y) * 1.45 + 0.03 * engDream[5].xy;
+  vec2 place = (gl_FragCoord.xy + engJit.xy - 0.5 * engIn.xy) * gRes.z;
+  vec2 p = engBend(place, 0) / gRes.z / min(engIn.x, engIn.y) * 1.45 + 0.03 * engDream[5].xy;
   // the brush: strokes that run along slow streams; the forms are a little torn by them, the colours more
   vec3 sx = dreamNoise(p * 1.3 + 31.0), sy = dreamNoise(p * 1.3 + 57.0), brush = dreamNoise(vec2(dot(p, vec2(4.8, 3.6)), dot(p, vec2(-12.6, 16.8))) + 5.0 * vec2(sx.x, sy.x));
   vec2 dbrush = brush.y * (vec2(4.8, 3.6) + 6.5 * sx.yz) + brush.z * (vec2(-12.6, 16.8) + 6.5 * sy.yz), q = p + 0.007 * brush.x;
@@ -88,6 +89,6 @@ void main() {
   c *= 1.0 - 0.85 * clamp(dark, 0.0, 1.0);
   vec2 rim = gl_FragCoord.xy / engIn.xy - 0.5;
   c *= 1.0 - 0.7 * dot(rim, rim);
-  engColour = vec4(engEncode(engShown(c)), 1.0);
+  engColour = vec4(engEncode(engShown(engTouched(c, place))), 1.0);
   engFar = 1000.0;
 }

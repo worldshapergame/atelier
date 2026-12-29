@@ -1,0 +1,204 @@
+/// A finger on the screen, turned into calm numbers: where it is, how it pulls, stretches and spins the picture, and how softly all of that settles when it lifts.
+///
+/// Lengths are parts of the long side of the picture, (0, 0) is its middle, x goes right and y goes down. The shaders bend the rays with these numbers
+/// (`engBend` in shaders/engine/preamble.glsl), and the shape and the light feel them as if the phone itself were turned and pushed (`Touch.into`).
+namespace core
+
+/// A number on a soft spring.
+@derive(Copy)
+pub struct Spring { pub at: f32, pub speed: f32 }
+
+pub const REST: Spring = Spring { at: 0.0, speed: 0.0 }
+
+/// Goes towards `to`. `quick`: how fast, `calm`: 1 = never beyond it, less = it swings a little. `h` must be short (at most 0.01 s).
+pub fn Spring.go(mut s: Spring, to: f32, quick: f32, calm: f32, h: f32) {
+    s.speed += (quick * quick * (to - s.at) - 2.0 * calm * quick * s.speed) * h
+    s.at += s.speed * h
+}
+
+/// Straight near zero, never past 1.
+pub fn soft(x: f32) -> f32 { x / std.f32.sqrt(1.0 + x * x) }
+
+/// Two numbers, together never longer than 1, in the same direction.
+priv fn soft2(x: f32, y: f32) -> (f32, f32) {
+    let k = 1.0 / std.f32.sqrt(1.0 + x * x + y * y)
+    (x * k, y * k)
+}
+
+@derive(Copy)
+priv struct Finger {
+    down: bool
+    id: i32
+    stay: f32                           // a tap is over before anybody sees it: it counts for at least this many seconds more
+    at: (f32, f32)
+    way: (f32, f32)                     // what is still to go of the way of the finger. Counts as movement
+    leap: (f32, f32)                    // to where another touch began. Does not count as movement
+    speed: (f32, f32)                   // long sides in a second
+    slow: (f32, f32)                    // the same, a moment later: the difference is the acceleration
+    hold: Spring                        // 0..1
+    pull: [Spring; 2]
+    stretch: [Spring; 2]
+    swirl: Spring
+}
+
+priv const NO_FINGER: Finger = Finger { down: false, id: -1, stay: 0.0, at: (0.0, 0.0), way: (0.0, 0.0), leap: (0.0, 0.0), speed: (0.0, 0.0), slow: (0.0, 0.0), hold: REST, pull: [REST; 2], stretch: [REST; 2], swirl: REST }
+
+pub const FINGERS: u64 = 2
+pub const TOUCHED: u64 = 20             // numbers for the shaders
+
+@derive(Copy)
+pub struct Touch {
+    priv fingers: [Finger; 2]
+    priv roll: Spring                   // the whole picture turns, in rad
+    priv wave: f32                      // 0..tau: where the rings of colour are
+    pub count: u64                      // touches so far, for the report. Nothing else is remembered
+}
+
+pub fn Touch.new() -> Touch { Touch { fingers: [NO_FINGER; 2], roll: REST, wave: 0.0, count: 0 } }
+
+/// A finger comes down. While the first touch still settles, the next one uses the other place, so nothing jumps.
+pub fn Touch.down(mut t: Touch, id: i32, x: f32, y: f32) {
+    if !(x.is_finite() && y.is_finite()) { return }
+    let best = 0u64
+    let least = 9.0f32
+    for i in 0..FINGERS {
+        let f = t.fingers[i]
+        let busy = if f.down { 4.0 } else { f.hold.at.abs() }
+        if busy < least { least = busy; best = i }
+    }
+    if least > 3.0 { return }
+    let f = t.fingers[best]
+    if least < 0.03 { f.at = (x, y); f.leap = (0.0, 0.0) } else { f.leap = (x - f.at.0, y - f.at.1) }
+    f.way = (0.0, 0.0)
+    f.down = true
+    f.id = id
+    f.stay = 0.16
+    t.fingers[best] = f
+    t.count += 1
+}
+
+pub fn Touch.move_to(mut t: Touch, id: i32, x: f32, y: f32) {
+    if !(x.is_finite() && y.is_finite()) { return }
+    for i in 0..FINGERS {
+        let f = t.fingers[i]
+        if !f.down || f.id != id { continue }
+        f.way = (x - f.at.0 - f.leap.0, y - f.at.1 - f.leap.1)
+        t.fingers[i] = f
+    }
+}
+
+/// The finger lifts. -1: all of them.
+pub fn Touch.up(mut t: Touch, id: i32) {
+    for i in 0..FINGERS { if id == -1 || t.fingers[i].id == id { t.fingers[i].down = false } }
+}
+
+/// Lets `step` seconds go by, in small steps, so that a slow phone swings the same way as a fast one.
+pub fn Touch.go(mut t: Touch, step: f32) {
+    let time = std.f32.clamp(step, 0.0, 0.5)
+    let n = (time / 0.008).to_u32() + 1
+    let h = time / n.to_f32()
+    if h <= 0.0 || !t.moving() { return }
+    let part = 1.0 - std.f32.exp(-h / 0.035)
+    let leaping = 1.0 - std.f32.exp(-h / 0.08)
+    let after = 1.0 - std.f32.exp(-h / 0.03)
+    let late = 1.0 - std.f32.exp(-h / 0.16)
+    for _ in 0..n {
+        let round = 0.0f32
+        let quick = 0.0f32
+        for i in 0..FINGERS {
+            let f = t.fingers[i]
+            let dx = f.way.0 * part
+            let dy = f.way.1 * part
+            let jx = f.leap.0 * leaping
+            let jy = f.leap.1 * leaping
+            f.way = (f.way.0 - dx, f.way.1 - dy)
+            f.leap = (f.leap.0 - jx, f.leap.1 - jy)
+            f.at = (f.at.0 + dx + jx, f.at.1 + dy + jy)
+            f.speed = (f.speed.0 + (dx / h - f.speed.0) * after, f.speed.1 + (dy / h - f.speed.1) * after)
+            f.slow = (f.slow.0 + (f.speed.0 - f.slow.0) * late, f.slow.1 + (f.speed.1 - f.slow.1) * late)
+            let along = soft2(0.8 * f.speed.0, 0.8 * f.speed.1)
+            f.stretch[0].go(along.0, 20.0, 1.0, h)
+            f.stretch[1].go(along.1, 20.0, 1.0, h)
+            let on = f.down || f.stay > 0.0
+            f.stay = std.f32.max(f.stay - h, 0.0)
+            f.hold.go(if on { 1.0 } else { 0.0 }, if on { 16.0 } else { 4.2 }, 1.0, h)
+            // what the finger drags along stays with it, and swings back when it lets go
+            f.pull[0].at += dx
+            f.pull[1].at += dy
+            f.pull[0].go(0.0, if f.down { 0.9 } else { 5.0 }, if f.down { 1.0 } else { 0.55 }, h)
+            f.pull[1].go(0.0, if f.down { 0.9 } else { 5.0 }, if f.down { 1.0 } else { 0.55 }, h)
+            // a finger that goes round a corner or speeds up sideways makes a whirl
+            let ax = f.speed.0 - f.slow.0
+            let ay = f.speed.1 - f.slow.1
+            f.swirl.go(soft(1.6 * (f.slow.0 * f.speed.1 - f.slow.1 * f.speed.0) + 0.55 * (ax - ay)), 7.0, 0.7, h)
+            round += f.at.0 * (f.speed.1 + 0.8 * ay) - f.at.1 * (f.speed.0 + 0.8 * ax)
+            quick += std.f32.sqrt(f.speed.0 * f.speed.0 + f.speed.1 * f.speed.1)
+            t.fingers[i] = f
+        }
+        // a stroke past the middle turns the whole, as if one gave a wheel a push
+        t.roll.go(0.30 * soft(1.5 * round), 4.5, 0.6, h)
+        t.wave = (t.wave + (1.2 + 5.0 * soft(quick)) * h) % std.f32.TAU
+    }
+}
+
+/// Is there anything to see of a touch?
+pub fn Touch.moving(t: Touch) -> bool {
+    if t.roll.at.abs() > 1.0e-4 || t.roll.speed.abs() > 1.0e-3 { return true }
+    for f in t.fingers {
+        if f.down || f.stay > 0.0 || f.hold.at.abs() > 1.0e-3 || f.pull[0].at.abs() + f.pull[1].at.abs() > 2.0e-4 || f.pull[0].speed.abs() + f.pull[1].speed.abs() > 1.0e-3 { return true }
+    }
+    false
+}
+
+/// The numbers for the shaders. Each finger: place x y, hold, whirl in rad; pull x y, stretch x y. Then: turn of the whole in rad, place of the rings of colour,
+/// strength of the movement 0..1, and 1 if anything is touched at all. `view`: how wide the long side is at distance 1.
+pub fn Touch.fill(t: Touch, view: f32, mut out: [f32; 20]) {
+    for i in 0..TOUCHED { out[i] = 0.0 }
+    if !t.moving() { return }
+    let strong = 0.0f32
+    for i in 0..FINGERS {
+        let f = t.fingers[i]
+        let k = i * 8
+        out[k] = f.at.0 * view
+        out[k + 1] = f.at.1 * view
+        out[k + 2] = std.f32.clamp(f.hold.at, 0.0, 1.0)
+        out[k + 3] = 0.75 * f.swirl.at
+        let p = soft2(f.pull[0].at / 0.11, f.pull[1].at / 0.11)
+        out[k + 4] = p.0 * 0.11 * view
+        out[k + 5] = p.1 * 0.11 * view
+        let s = (f.stretch[0].at, f.stretch[1].at)
+        out[k + 6] = 0.55 * s.0
+        out[k + 7] = 0.55 * s.1
+        strong = std.f32.max(strong, std.f32.min(std.f32.sqrt(s.0 * s.0 + s.1 * s.1), 1.0))
+    }
+    out[16] = t.roll.at
+    out[17] = t.wave
+    out[18] = strong
+    out[19] = 1.0
+}
+
+/// The whole shape and the light feel the finger too: as if the phone were turned towards it (channel 0) and pushed along (channel 3).
+/// So every part answers in its own way, softly, and nothing leaves the bounds of the contract (-1..1).
+pub fn Touch.into(t: Touch, mut sense: [f32; 96]) {
+    if !t.moving() { return }
+    let add: [f32; 6] = [0.0; 6]
+    for f in t.fingers {
+        let h = std.f32.clamp(f.hold.at, 0.0, 1.0)
+        add[0] += 1.5 * h * f.at.1 + 0.9 * f.speed.1
+        add[1] += 1.5 * h * f.at.0 + 0.9 * f.speed.0
+        add[2] += 0.35 * h + 0.8 * f.swirl.at
+        add[3] += 1.3 * (f.speed.0 - f.slow.0) + 1.5 * f.pull[0].at
+        add[4] -= 1.3 * (f.speed.1 - f.slow.1) + 1.5 * f.pull[1].at
+        add[5] += 0.5 * h
+    }
+    add[2] += 0.6 * t.roll.speed
+    for c in 0..2 {
+        let long = 0.0f32
+        for k in 0..3 {
+            let i = c * 12 + k
+            sense[i] = std.f32.clamp(sense[i] + soft(add[c * 3 + k]), -1.0, 1.0)
+            long += sense[i] * sense[i]
+        }
+        sense[c * 12 + 3] = std.f32.clamp(std.f32.sqrt(long), std.f32.max(sense[c * 12 + 3], 0.01), 1.0)
+    }
+}

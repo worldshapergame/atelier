@@ -17,11 +17,19 @@ priv fn times(name: str, s: core.Spread) -> str {
 
 priv const CHANNELS: [str; 24] = ["gyroscope", "accelerometer", "gravity", "movement", "magnetic field", "turn", "compass", "height", "air pressure", "light", "near", "steps", "battery", "time", "device", "sound", "system", "microphone", "clock", "power", "uptime", "room", "other sensors", "connection"]
 
+/// These come from what its owner allowed, or tell about the owner: height, air pressure, steps, loudness. The report says whether they are there, never what they say,
+/// because a report is made to be sent to somebody.
+priv const SILENT: [u64; 4] = [7, 8, 11, 17]
+
 /// What the picture feels right now: the 24 channels, as the shape and the light get them.
 priv fn feelings(sense: [f32; 96]) -> str {
     let out = "What the picture feels (docs/13-SENSES.md):\n"
     for c in 0..24 {
         out.push(" $c ${CHANNELS[c]}:")
+        if SILENT[0] == c || SILENT[1] == c || SILENT[2] == c || SILENT[3] == c {
+            out.push(if sense[c * 4 + 3] > 0.0 { " felt (its numbers stay in the phone)\n" } else { " nothing\n" })
+            continue
+        }
         for k in 0..4 {
             let x = sense[c * 4 + k]
             out.push(if x <= -0.005 { " -${round(0.0 - x, 2)}" } else { " ${round(x, 2)}" })
@@ -71,7 +79,8 @@ pub fn Phone.report(p: Phone) -> str needs { std.sys.Fs } {
     out.push(if p.hurry.session != 0 { "Asking for speed: ${p.hurry.told} times, ${p.hurry.refused} refused\n" } else { "Asking for speed: not possible on this phone\n" })
     out.push("Shaders ready after ${p.ready} ms${if p.knew { " (kept from the last time)" } else { " (made anew)" }}\n")
     out.push("Seed: ${s.seed}, time ${round(s.clock.seconds.to_f32(), 0)} s\n")
-    out.push(feelings(s.numbers.sense))
+    out.push("Touches felt: ${s.touch.count}\n")
+    out.push(feelings(s.plain))
     if p.failed != "" { out.push("Problem: ${p.failed}\n") }
     out
 }

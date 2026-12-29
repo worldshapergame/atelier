@@ -51,7 +51,7 @@ test "each of the 24 channels changes the shape and the light" {
     let still: [f32; 96] = [0.0; 96]
     let (shape, colour) = felt(still)
     for c in 0..24 {
-        if c == 17 { continue }             // the microphone: always nothing (docs/13-SENSES.md)
+        if c == 17 { continue }             // the microphone is a matter of part A: the test below
         let sense: [f32; 96] = [0.0; 96]
         sense[c * 4] = 0.7
         sense[c * 4 + 1] = 0.4
@@ -95,4 +95,30 @@ test "what the phone says reaches the numbers of the picture, by its name" {
     let (a, b) = felt(sense)
     assert apart(a, shape) > 0.01
     assert apart(b, colour) > 0.01
+}
+
+test "a finger changes the numbers of the shape and of the light, and what the phone itself feels stays as it was" {
+    let still: [f32; 96] = [0.0; 96]
+    let (shape, colour) = felt(still)
+    let t = core.Touch.new()
+    let sense: [f32; 96] = [0.0; 96]
+    t.down(0, -0.1, 0.2)
+    for i in 0..30 { t.move_to(0, -0.1 + i.to_f32() * 0.01, 0.2 - i.to_f32() * 0.01); t.go(0.0083) }
+    t.into(mut sense)
+    for i in 0..96 { if i >= 4 && i < 12 || i >= 16 { assert sense[i] == 0.0 } }
+    let (a, b) = felt(sense)
+    assert apart(a, shape) > 0.01
+    assert apart(b, colour) > 0.01
+}
+
+test "the loudness of the room rocks the shape" {
+    let still: [f32; 96] = [0.0; 96]
+    let (shape, _) = felt(still)
+    let e = core.Ear.new()
+    let sense: [f32; 96] = [0.0; 96]
+    e.hear(0.1)
+    for _ in 0..200 { e.go(0.01) }
+    e.fill(mut sense)
+    let (a, _) = felt(sense)
+    assert apart(a, shape) > 0.01
 }

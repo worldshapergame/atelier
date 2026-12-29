@@ -61,6 +61,27 @@ pub fn native_feel(env: u64, class: u64, h: u64, senses: u64) -> i32 {
     1
 }
 
+/// A finger on the window in this place. `what`: 0 it lifts, 1 it comes down, 2 it moves. `x`, `y`: parts of the width and the height.
+@export("Java_com_brainiac_atelier_Native_touch")
+pub fn native_touch(env: u64, class: u64, h: u64, place: i32, finger: i32, what: i32, x: f32, y: f32) -> i32 {
+    let _ = env + class
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
+    p.studio.finger(std.num.min(place.to_u64(), engine.SURFACES - 1), finger, what, x, y)
+    let _ = std.hot.try_box_put(h, move p)
+    1
+}
+
+/// What the senses say that need the owner's yes (Asked.kt). `what`: 0 the height in metres, 1 how strong the sound of the last tenth of a second was (0..1).
+/// `known` 0: this sense is off, what it said is forgotten. `seconds`: the clock of Android.
+@export("Java_com_brainiac_atelier_Native_tell")
+pub fn native_tell(env: u64, class: u64, h: u64, what: i32, known: u8, value: f32, seconds: f64) -> i32 {
+    let _ = env + class
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
+    p.studio.tell(what, known != 0, value, seconds)
+    let _ = std.hot.try_box_put(h, move p)
+    1
+}
+
 /// One refresh of the screen, at `now` nanoseconds.
 @export("Java_com_brainiac_atelier_Native_frame")
 pub fn native_frame(env: u64, class: u64, h: u64, now: i64) -> i32 {

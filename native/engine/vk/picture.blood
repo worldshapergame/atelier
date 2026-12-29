@@ -4,7 +4,7 @@ namespace engine
 pub const BLOCK: u64 = 456              // numbers of the contract
 pub const GLOBALS: u64 = 3648           // bytes of `Globals` in shaders/engine/preamble.glsl: the numbers of this picture, then those of the one before
 pub const OWN_AT: u64 = 3840
-pub const OWN: u64 = 240                // bytes of `Eng`
+pub const OWN: u64 = 400                // bytes of `Eng`
 
 /// The numbers for one picture, in the form of the shaders.
 pub struct Numbers {
@@ -22,6 +22,9 @@ pub struct Numbers {
     pub fractal: [f32; 192]
     pub light: [f32; 160]
     pub dreams: [f32; 32]
+    pub touch: [f32; 20]                // the fingers (native/core/touch.blood)
+    pub touched: u64                    // the canvas they are on
+    pub touch_before: [f32; 20]
     pub block: [f32; 456]               // `Globals`, for this picture
     pub before: [f32; 456]              // and for the one before
     pub before_on: u64                  // the canvas it was on
@@ -60,7 +63,7 @@ priv fn Gpu.turn(mut g: Gpu) -> Took needs { std.Unsafe, VkCall } fails { GpuErr
     let s = g.slots[g.now]
     if !s.busy { return took }
     let fence = g.pad.put<u64>(s.done)
-    let r = VkCall.i_qdqdq(g.d.wait, g.device, 1, fence, 1, 5_000_000_000)
+    let r = VkCall.i_qdqdq(g.d.wait, g.device, 1, fence, 1, if g.software { 30_000_000_000 } else { 5_000_000_000 })     // (a chip made of software first has to translate the shaders)
     if r != 0 { fail GpuError { what: "the chip does not finish its picture", code: r } }
     g.slots[g.now].busy = false
     if s.looks > 0 {
@@ -225,7 +228,9 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     let fine = std.f32.min(w / ow, 1.0)
     n.block[LIGHT_SPARKLE] *= fine * fine + (1.0 - fine * fine) * n.late
     let detail = n.detail * std.f32.max(w, h) / std.f32.max(ow, oh)
-    if c.fresh || n.before_on != index { n.before = n.block }
+    let none: [f32; 20] = [0.0; 20]
+    let fingers = if n.touched == index { n.touch } else { none }
+    if c.fresh || n.before_on != index { n.before = n.block; n.touch_before = fingers }
     // only the shape is asked about the past, and for the same pixels
     for i in 0..3 { n.before[i] = n.block[i] }
     write_many(at, n.block)
@@ -242,6 +247,9 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
         c.last.0 / c.most_width.to_f32(), c.last.1 / c.most_height.to_f32(), 1.0 - std.f32.min(0.004 + 0.5 * n.step, 0.5), n.late
     ])
     write_many(at + OWN_AT + 112, n.dreams)
+    write_many(at + OWN_AT + 240, fingers)
+    write_many(at + OWN_AT + 320, n.touch_before)
+    n.touch_before = fingers
 }
 
 /// Place in `Globals` of gLight[35].w: how much of what differs between neighbours is noise (docs/12-LIGHT.md).

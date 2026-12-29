@@ -43,5 +43,15 @@ void main() {
   }
   engKeep = vec4(c, 1.0);
   float grain = engHash(uvec2(gl_FragCoord.xy) + uvec2(gMeta.x) * uvec2(37u, 17u)) - 0.5;
+  // around a finger red and blue part. Only in what is shown, never in what is remembered, or they would run away from each other
+  if (engTouch[4].w != 0.0) {
+    vec2 side = engIn.xy * gRes.z, edge = min(uv, 1.0 - uv), d = clamp(engSplit((uv - 0.5) * side) / side, -edge, edge);      // never from outside the picture
+    float much = smoothstep(0.2, 1.2, length(d * engOut.xy));
+    vec2 a = uv + d, b = uv - d, wasA = a - texture(engFlowNow, a).xy, wasB = b - texture(engFlowNow, b).xy;
+    bvec2 anew = bvec2(engTime.y > 0.5 || any(greaterThan(abs(wasA - 0.5), vec2(0.5))), engTime.y > 0.5 || any(greaterThan(abs(wasB - 0.5), vec2(0.5))));
+    vec2 ia = clamp(a * engIn.xy - engJit.xy, vec2(0.5), engIn.xy - 0.5) * engIn.zw, ib = clamp(b * engIn.xy - engJit.xy, vec2(0.5), engIn.xy - 0.5) * engIn.zw;
+    c.r = mix(c.r, mix(texture(gPrev, wasA).r, texture(engInner, ia).r, anew.x ? 1.0 : engBefore.w), much);
+    c.b = mix(c.b, mix(texture(gPrev, wasB).b, texture(engInner, ib).b, anew.y ? 1.0 : engBefore.w), much);
+  }
   engShow = vec4(c + grain / 255.0, 1.0);
 }

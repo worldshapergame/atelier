@@ -1,0 +1,152 @@
+namespace core
+
+/// Lets `seconds` go by, `fps` pictures a second. The last numbers for the shaders, and the largest change between two pictures.
+priv fn after(mut t: Touch, seconds: f32, fps: f32, mut out: [f32; 20]) -> f32 {
+    let most = 0.0f32
+    for _ in 0..(seconds * fps + 0.5).to_u32() {
+        let was = out
+        t.go(1.0 / fps)
+        t.fill(1.2, mut out)
+        for i in 0..20 { if i != 17 && i != 19 && was[19] > 0.5 && out[19] > 0.5 { most = std.f32.max(most, (out[i] - was[i]).abs()) } }
+    }
+    most
+}
+
+/// A finger from one place to another in so many seconds, `fps` pictures a second.
+priv fn swipe(mut t: Touch, from: (f32, f32), to: (f32, f32), seconds: f32, fps: f32, mut out: [f32; 20]) -> f32 {
+    let n = (seconds * fps + 0.5).to_u32()
+    let most = 0.0f32
+    t.down(0, from.0, from.1)
+    for i in 1..n + 1 {
+        let k = i.to_f32() / n.to_f32()
+        t.move_to(0, from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k)
+        most = std.f32.max(most, after(mut t, 1.0 / fps, fps, mut out))
+    }
+    most
+}
+
+test "nobody touches: nothing is bent and nothing is felt" {
+    let t = Touch.new()
+    let out: [f32; 20] = [0.5; 20]
+    let sense: [f32; 96] = [0.25; 96]
+    t.go(0.1)
+    t.fill(1.2, mut out)
+    t.into(mut sense)
+    for x in out { assert x == 0.0 }
+    for x in sense { assert x == 0.25 }
+}
+
+test "a finger that stays presses where it is, and all settles softly when it lifts" {
+    let t = Touch.new()
+    let out: [f32; 20] = [0.0; 20]
+    t.down(3, 0.1, -0.2)
+    let jump = after(mut t, 0.6, 120.0, mut out)
+    assert (out[0] - 0.12).abs() < 0.001 && (out[1] + 0.24).abs() < 0.001 && out[2] > 0.99 && out[19] == 1.0
+    assert out[4].abs() + out[5].abs() + out[6].abs() + out[7].abs() + out[16].abs() < 0.001
+    t.up(3)
+    jump = std.f32.max(jump, after(mut t, 0.25, 120.0, mut out))
+    assert out[2] > 0.5                                     // softly, not at once
+    jump = std.f32.max(jump, after(mut t, 4.0, 120.0, mut out))
+    assert out[19] == 0.0 && !t.moving()
+    assert jump < 0.06
+    assert t.count == 1
+}
+
+test "even the shortest tap is seen" {
+    for fps in [5.0f32, 30.0, 120.0] {
+        let t = Touch.new()
+        let out: [f32; 20] = [0.0; 20]
+        t.down(0, 0.0, 0.0)
+        t.up(0)
+        let _ = after(mut t, 0.2, fps, mut out)
+        assert out[2] > 0.5
+    }
+}
+
+test "the faster the finger, the more it stretches, and it pulls the picture its way" {
+    let slow = Touch.new()
+    let fast = Touch.new()
+    let a: [f32; 20] = [0.0; 20]
+    let b: [f32; 20] = [0.0; 20]
+    let _ = swipe(mut slow, (-0.1, 0.0), (0.1, 0.0), 1.0, 120.0, mut a)
+    let _ = swipe(mut fast, (-0.1, 0.0), (0.1, 0.0), 0.12, 120.0, mut b)
+    assert a[4] > 0.03 && b[4] > 0.05 && a[5].abs() < 0.001
+    assert a[6] > 0.05 && b[6] > 2.0 * a[6] && b[18] > 2.0 * a[18]
+}
+
+test "a stroke beside the middle turns the whole, the other way on the other side" {
+    let right = Touch.new()
+    let left = Touch.new()
+    let a: [f32; 20] = [0.0; 20]
+    let b: [f32; 20] = [0.0; 20]
+    let _ = swipe(mut right, (0.2, -0.3), (0.2, 0.3), 0.3, 60.0, mut a)
+    let _ = swipe(mut left, (-0.2, -0.3), (-0.2, 0.3), 0.3, 60.0, mut b)
+    assert a[16] > 0.03 && b[16] < -0.03
+}
+
+test "the numbers never leave their bounds and never jump, however wild the fingers are" {
+    let t = Touch.new()
+    let out: [f32; 20] = [0.0; 20]
+    let x = 12345u32
+    let most = 0.0f32
+    let at = (0.0f32, 0.0f32)
+    for i in 0..4000 {
+        x = x.wrapping_mul(1664525).wrapping_add(1013904223)
+        let a = (x >> 8).to_f32() / 16777216.0
+        x = x.wrapping_mul(1664525).wrapping_add(1013904223)
+        let b = (x >> 8).to_f32() / 16777216.0
+        let id = (i / 7 % 3).to_i32()
+        // first fingers as quick as fingers can be (7 long sides in a second, another way in every picture), then readings that are plain nonsense
+        let tame = i < 3000
+        if tame { at = (std.f32.clamp(at.0 + 0.12 * (a - 0.5), -0.23, 0.23), std.f32.clamp(at.1 + 0.12 * (b - 0.5), -0.5, 0.5)) } else { at = (a * 0.46 - 0.23, b - 0.5) }
+        if i % 7 == 0 { t.down(id, at.0, at.1) } else if i % 7 == 6 { t.up(id) } else { t.move_to(id, at.0, at.1) }
+        let was = out
+        t.go(1.0 / 120.0)
+        t.fill(1.2, mut out)
+        for k in 0..20 {
+            assert out[k].is_finite() && out[k].abs() < 6.2832
+            if tame && k != 17 && k != 19 && was[19] > 0.5 { most = std.f32.max(most, (out[k] - was[k]).abs()) }
+        }
+        for f in 0..2 { assert std.f32.sqrt(out[f * 8 + 4] * out[f * 8 + 4] + out[f * 8 + 5] * out[f * 8 + 5]) < 0.133 && out[f * 8 + 3].abs() < 0.76 }
+        assert out[16].abs() < 0.32
+        let sense: [f32; 96] = [0.9; 96]
+        t.into(mut sense)
+        for s in sense { assert s.abs() <= 1.0 }
+    }
+    assert most < 0.2
+    t.down(1, std.f32.NAN, 0.0)
+    t.move_to(1, std.f32.INFINITY, 0.0)
+    t.up(-1)
+    let _ = after(mut t, 6.0, 60.0, mut out)
+    assert !t.moving()
+}
+
+test "a slow phone swings the same way as a fast one" {
+    let a: [f32; 20] = [0.0; 20]
+    let b: [f32; 20] = [0.0; 20]
+    let fast = Touch.new()
+    let slow = Touch.new()
+    let _ = swipe(mut fast, (0.1, -0.2), (0.15, 0.2), 0.4, 120.0, mut a)
+    let _ = swipe(mut slow, (0.1, -0.2), (0.15, 0.2), 0.4, 10.0, mut b)
+    let _ = after(mut fast, 0.5, 120.0, mut a)
+    let _ = after(mut slow, 0.5, 10.0, mut b)
+    for i in 0..17 { assert (a[i] - b[i]).abs() < 0.05 }
+}
+
+test "the loudness of the room: silence, talking, music, and the microphone off" {
+    assert loudness(0.0) == 0.0 && loudness(0.0005) == 0.0 && loudness(1.0) == 1.0 && loudness(std.f32.NAN) == 0.0
+    assert loudness(0.02) > 0.4 && loudness(0.02) < 0.7
+    let e = Ear.new()
+    let sense: [f32; 96] = [0.0; 96]
+    e.go(0.01)
+    e.fill(mut sense)
+    for x in sense { assert x == 0.0 }                      // never asked for: nothing at all
+    let last = 0.0f32
+    e.hear(0.2)
+    for _ in 0..240 { e.go(1.0 / 120.0); e.fill(mut sense); assert (sense[68] - last).abs() < 0.05; last = sense[68] }
+    assert sense[68] > 0.8 && sense[69] > 0.2 && sense[71] > 0.9
+    e.hear(-1.0)
+    for _ in 0..1200 { e.go(1.0 / 120.0) }
+    e.fill(mut sense)
+    for x in sense { assert x == 0.0 }
+}

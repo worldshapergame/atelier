@@ -4,12 +4,12 @@
 /// `--then light=40000 --after 4`: the same journey, but 4 seconds before the picture this changes
 namespace engine
 
-priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64, feels: Vec<str>, then: Vec<str>, after: f64 }
+priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64, feels: Vec<str>, then: Vec<str>, after: f64, finger: Vec<str>, loud: f32 }
 
 priv fn number(text: str) -> f64 { std.num.parse_f64(text) catch { _ => 0.0 } }
 
 priv fn wishes(a: Vec<str>) -> Wish {
-    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0, feels: [], then: [], after: 4.0 }
+    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0, feels: [], then: [], after: 4.0, finger: [], loud: -1.0 }
     let i = 0u64
     while i < a.len() {
         let value = if i + 1 < a.len() { a[i + 1].clone() } else { "" }
@@ -32,6 +32,8 @@ priv fn wishes(a: Vec<str>) -> Wish {
             "--fps" => { w.fps = number(value) }
             "--feel" => { w.feels.push(value) }
             "--then" => { w.then.push(value) }
+            "--finger" => { w.finger.push(value) }
+            "--loud" => { w.loud = number(value).to_f32() }
             "--after" => { w.after = number(value) }
             "--dream" => { w.dream = true; step = 1 }
             "--hold" => { w.hold = true; step = 1 }
@@ -41,6 +43,25 @@ priv fn wishes(a: Vec<str>) -> Wish {
         i += step
     }
     w
+}
+
+/// The way of a finger: `--finger 0.6,0.3,0.4 --finger 0.1,0.7,0.5` = 0.6 s before the picture it came down at 0.3 of the width and 0.4 of the height, 0.1 s before the
+/// picture it was at 0.7, 0.5 and lifted there. A last one with 0 is still down in the picture.
+priv fn finger(mut s: Studio, way: Vec<str>, before: f64, step: f64) {
+    let last = (9.0e9f64, 0.0f64, 0.0f64)
+    for i in 0..way.len() {
+        let n: Vec<f64> = []
+        for x in way[i].split(",") { n.push(number(x)) }
+        if n.len() < 3 { continue }
+        let now = (n[0], n[1], n[2])
+        if i == 0 && before <= now.0 && before + step > now.0 { s.finger(0, 0, TOUCH_DOWN, now.1.to_f32(), now.2.to_f32()) }
+        if i > 0 && before < last.0 && before >= now.0 - step {
+            let k = std.f64.clamp((last.0 - before) / std.f64.max(last.0 - now.0, 1.0e-6), 0.0, 1.0)
+            s.finger(0, 0, TOUCH_MOVE, (last.1 + (now.1 - last.1) * k).to_f32(), (last.2 + (now.2 - last.2) * k).to_f32())
+        }
+        if i > 0 && i + 1 == way.len() && now.0 > 0.0 && before < now.0 { s.finger(0, 0, TOUCH_UP, 0.0, 0.0) }
+        last = now
+    }
 }
 
 /// Readings as text, like `light=320`, to the senses.
@@ -73,6 +94,7 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
     let h = if w.feels.len() + w.then.len() > 0 { senses.senses_open() } else { 0 }
     push(h, w.feels, 0.0)
     s.feel(h)
+    if w.loud >= 0.0 { s.ear.hear(w.loud) }
     let step = 1.0 / w.fps
     let start = std.f64.max(w.time - step * w.pictures.to_f64(), 0.0)
     // the parts remember things: let their time run there in larger steps
@@ -82,6 +104,7 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
         if !changed && t >= w.time - w.after { push(h, w.then, t); changed = true }
         s.clock.seconds = t
         s.clock.step = 0.05
+        if w.finger.len() > 0 { finger(mut s, w.finger, w.time - t, 0.05) }
         s.advance()
         t += 0.05
     }
@@ -93,6 +116,7 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
         let last = i + 1 == w.pictures
         s.clock.step = if w.hold { 0.0 } else { step }
         s.clock.seconds = if w.hold { w.time } else { start + step * (i + 1).to_f64() }
+        if w.finger.len() > 0 { finger(mut s, w.finger, step * (w.pictures - 1 - i).to_f64(), step) }
         s.advance()
         let keep = last || (w.every > 0 && i % w.every == 0)
         s.draw(0, keep)?
