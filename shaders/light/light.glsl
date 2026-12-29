@@ -164,45 +164,22 @@ vec3 shadeBackground(vec3 rd) {
 
 vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
     float t = max(length(p), 1e-4);
-    // Two looks at the fractal around this place, with thick and therefore cheap rays: how open it is here and which way the
-    // broad form faces (that takes four places, the corners of a tetrahedron), and how freely the first lamp shines on it.
-    // Four pixels that lie in a square share what they find: each takes one corner, and one distance towards the lamp.
-    float near = gLight[35].x * t, far = gLight[35].y * t, reach = 0.7 * near;
-    vec2 even = 1.0 - 2.0 * vec2(ivec2(gl_FragCoord.xy) & 1);
-    vec3 nx = dFdxFine(n), ny = dFdyFine(n), mean = n + 0.5 * even.x * nx;
-    mean = normalize(mean + 0.5 * even.y * dFdyFine(mean));
-    vec3 corner = vec3(even, even.x * even.y);
-    // (seen from a little towards the eye: from along the normal, neighbours on rough ground would look from anywhere)
-    vec3 from = normalize(mean * 0.35 - rd);
-    vec4 found = vec4(mapFractal(p + from * near + corner * reach, 0.7 * near), 1.0, t, 0.0);
-    if (gLight[35].z > 0.0) {
-        float away = far * (1.1 + 0.5 * even.x + 0.25 * even.y);
-        found.y = smoothstep(0.02, 0.7, mapFractal(p + normalize(gLight[27].xyz + from * 0.6) * away, 0.4 * away) / away);
-    }
-    found.w = found.x + 0.37 * found.y + 0.73 * t;
-    vec4 besides = found + even.x * dFdxFine(found), below = found + even.y * dFdyFine(found), across = besides + even.y * dFdyFine(besides);
-    // At an edge of the fractal a neighbour may be somewhere else, or may never have looked and hold any number at all. The
-    // sum in w gives that away; then this pixel looks everywhere by itself.
-    vec3 when = vec3(besides.z, below.z, across.z);
-    vec3 wrong = abs(vec3(besides.x, below.x, across.x) + 0.37 * vec3(besides.y, below.y, across.y) + 0.73 * when - vec3(besides.w, below.w, across.w));
-    vec4 d;
-    float lit;
-    if (all(lessThan(wrong, vec3(1e-4 * t))) && all(lessThan(abs(when - t), vec3(0.5 * near)))) {
-        d = vec4(found.x, besides.x, below.x, across.x);
-        lit = 0.25 * (found.y + besides.y + below.y + across.y);
-    } else {
-        vec3 m = p + normalize(n * 0.35 - rd) * near;
-        d = vec4(mapFractal(m + corner * reach, 0.7 * near), mapFractal(m + corner * vec3(-reach, reach, -reach), 0.7 * near),
-            mapFractal(m + corner * vec3(reach, -reach, -reach), 0.7 * near), mapFractal(m + corner * vec3(-reach, -reach, reach), 0.7 * near));
-        lit = gLight[35].z > 0.0
-            ? smoothstep(0.02, 0.7, mapFractal(p + normalize(gLight[27].xyz + normalize(n * 0.35 - rd) * 0.6) * far, 0.4 * far) / far) : 1.0;
-    }
-    lit = mix(1.0, lit, gLight[35].z);
-    float open = clamp((d.x + d.y + d.z + d.w) * 0.25 / near, 0.0, 1.0);
-    vec3 broad = normalize(corner * vec3(d.x - d.y + d.z - d.w, d.x + d.y - d.z - d.w, d.x - d.y - d.z + d.w) - rd * near * 0.1);
+    // Looks at the fractal around this place, with thick and therefore cheap rays: how open it is here and which way the
+    // broad form faces, and how freely the first lamp shines on it. A direction takes four places, but one of them is known:
+    // here the distance is nought. The other three lie round a place a little towards the eye. (Round one along the normal,
+    // neighbours on rough ground would look from anywhere. Four neighbours that share their looks show as steps.)
+    float near = gLight[35].x * t, far = gLight[35].y * t, reach = 0.8 * near;
+    vec3 from = normalize(n * 0.25 - rd), u = normalize(vec3(-from.z, 0.0, from.x)), v = cross(from, u), m = p + from * near;
+    vec3 d = vec3(mapFractal(m + u * reach, 0.7 * near), mapFractal(m + (0.866 * v - 0.5 * u) * reach, 0.7 * near),
+        mapFractal(m - (0.866 * v + 0.5 * u) * reach, 0.7 * near));
+    float mean = (d.x + d.y + d.z) / 3.0, open = clamp(mean / near, 0.0, 1.0), lit = 1.0;
+    vec3 broad = normalize(u * (d.x - mean) + v * (0.57735 * (d.y - d.z)) + from * max((mean - 0.15 * near) * reach / near, 0.05 * near));
+    if (gLight[35].z > 0.0)
+        lit = mix(1.0, smoothstep(0.02, 0.7, mapFractal(p + normalize(gLight[27].xyz + from * 0.6) * far, 0.4 * far) / far), gLight[35].z);
     // (what is seen of rough ground seen flat are the sides that face the eye)
     broad = normalize(broad - rd * max(dot(broad, rd) + 0.25, 0.0));
     // a normal that turns inside the pixel spreads what it mirrors (Tokuyoshi and Kaplanyan 2019), so detail does not sparkle
+    vec3 nx = dFdx(n), ny = dFdy(n);
     float turn = 0.25 * (dot(nx, nx) + dot(ny, ny)) * gLight[35].w;
     turn = turn < 1.0 ? turn : 1.0; // (whatever a neighbour that never looked holds)
     float rough = min(turn, 0.3);
