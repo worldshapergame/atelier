@@ -56,9 +56,10 @@ vec3 engTone(vec3 c) {
 // A phone that gets too hot does the same as a dark room: a darker picture takes less power on a screen whose pixels shine by themselves.
 // By the mean of red, green and blue, so no colour gains on the others.
 vec3 engMood(vec3 c) {
-  float day = clamp(gSense[9].w, 0.0, 1.0) * (clamp(gSense[9].x, 0.0, 1.0) - 0.42) - 0.4 * clamp(gSense[16].w, 0.0, 1.0) * smoothstep(0.8, 1.0, gSense[16].y);
+  float day = clamp(gSense[9].w, 0.0, 1.0) * (clamp(gSense[9].x, 0.0, 1.0) - 0.42) - 0.3 * clamp(gSense[16].w, 0.0, 1.0) * smoothstep(0.85, 1.0, gSense[16].y);
+  day = max(day, -0.36);          // dark and hot at once is not twice as dark: the colours must still glow
   float deep = engDream[7].w;
-  return c * exp2((day < 0.0 ? 1.6 : 0.9) * day - 1.3 * deep) * pow(max(c.r + c.g + c.b, 0.003) / 0.6, 0.55 * (max(day, -0.25 * day) + deep));
+  return c * exp2((day < 0.0 ? 1.4 : 0.9) * day - 1.3 * deep) * pow(max(c.r + c.g + c.b, 0.003) / 0.6, 0.55 * (max(day, -0.25 * day) + deep));
 }
 vec3 engShown(vec3 c) { return engTone(engMood(max(c, vec3(0.0)))); }
 vec3 engEncode(vec3 c) { return mix(1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThan(c, vec3(0.0031308))); }
