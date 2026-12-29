@@ -4,7 +4,7 @@ namespace engine
 pub const BLOCK: u64 = 456              // numbers of the contract
 pub const GLOBALS: u64 = 3648           // bytes of `Globals` in shaders/engine/preamble.glsl: the numbers of this picture, then those of the one before
 pub const OWN_AT: u64 = 3840
-pub const OWN: u64 = 224                // bytes of `Eng`
+pub const OWN: u64 = 240                // bytes of `Eng`
 
 /// The numbers for one picture, in the form of the shaders.
 pub struct Numbers {
@@ -114,7 +114,7 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
     g.stamp(0)
     let whole = (c.most_width, c.most_height)
     if !n.dream { g.draw(g.passes.cone, c.f_cone, g.pipes.cone, (c.cone.width, c.cone.height), ((size.0 + 7) / 8, (size.1 + 7) / 8)) }
-    g.draw(g.passes.inner, c.f_inner, if n.dream { g.pipes.dream } else { g.pipes.fractal }, whole, size)
+    g.draw(g.passes.inner, c.f_inner[c.side], if n.dream { g.pipes.dream } else { g.pipes.fractal }, whole, size)
     g.stamp(1)
     g.draw(g.passes.stats, c.f_stats, g.pipes.stats, whole, size)
     if !n.dream { g.draw(g.passes.points, c.f_points, g.pipes.points, (c.points.width, c.points.height), ((size.0 + 1) / 2, (size.1 + 1) / 2)) }
@@ -151,7 +151,7 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
         let r = VkCall.i_qq(g.d.present, g.queue, present)
         if r == OUT_OF_DATE { c.stale = true } else if r != SUBOPTIMAL { ok(r, "showing")? }
     } else if wait { g.idle() }
-    c.last_width = size.0.to_f32()
+    c.last = (size.0.to_f32(), size.1.to_f32())
     c.place = n.place
     c.side = 1 - c.side
     c.fresh = false
@@ -186,8 +186,9 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
         n.step, if c.fresh { 1.0 } else { 0.0 }, n.detail * std.f32.max(w, h) / std.f32.max(ow, oh), n.sharp
         1.0 / c.cone.width.to_f32(), 1.0 / c.cone.height.to_f32(), angle * (8.0 * 0.70711 + 0.75), 8.0
         ((size.0 + 1) / 2).to_f32(), ((size.1 + 1) / 2).to_f32(), c.flow[0].width.to_f32(), c.flow[0].height.to_f32()
+        c.last.0 / c.most_width.to_f32(), c.last.1 / c.most_height.to_f32(), 1.0 - std.f32.min(0.004 + 0.5 * n.step, 0.5), 0.0
     ])
-    write_many(at + OWN_AT + 96, n.dreams)
+    write_many(at + OWN_AT + 112, n.dreams)
 }
 
 /// The long side of the screen covers this much at distance 1.

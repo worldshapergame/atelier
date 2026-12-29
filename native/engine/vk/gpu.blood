@@ -328,16 +328,16 @@ priv fn Gpu.make_shared(mut g: Gpu, window: bool) needs { std.Unsafe, VkCall } f
     let sharp = g.pad.put(VkSampler { mag: 0, min: 0 })
     g.sharp = g.make(g.d.sampler, sharp, "sampler")?
     // 8: numbers with a moving start (dynamic uniform buffer), 1: a picture with its sampler. The places are those of shaders/engine/globals.glsl
-    let places: [VkPlace; 11] = [VkPlace { at: 0, what: 1 }; 11]
-    for i in 0..11 { places[i] = VkPlace { at: i.to_u32(), what: if i == 0 || i == 2 { 8 } else { 1 } } }
+    let places: [VkPlace; 12] = [VkPlace { at: 0, what: 1 }; 12]
+    for i in 0..12 { places[i] = VkPlace { at: i.to_u32(), what: if i == 0 || i == 2 { 8 } else { 1 } } }
     let list = g.pad.list(places)
-    let set = g.pad.put(VkSetLayout { count: 11, places: list })
+    let set = g.pad.put(VkSetLayout { count: 12, places: list })
     g.set_layout = g.make(g.d.set_layout, set, "layout")?
     let one = g.pad.put<u64>(g.set_layout)
     let layout = g.pad.put(VkLayout { set: one })
     g.layout = g.make(g.d.layout, layout, "layout")?
     let sets = (SURFACES * PAIRS).to_u32()
-    let sizes = g.pad.list([VkPoolSize { what: 8, count: 2 * sets }, VkPoolSize { what: 1, count: 9 * sets }])
+    let sizes = g.pad.list([VkPoolSize { what: 8, count: 2 * sets }, VkPoolSize { what: 1, count: 10 * sets }])
     let pool = g.pad.put(VkPool { flags: 1, sets, count: 2, sizes })
     g.pool = g.make(g.d.pool, pool, "descriptors")?
     g.numbers = g.shared_buffer(NUMBERS * SLOTS * SURFACES, 16)?

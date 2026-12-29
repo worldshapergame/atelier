@@ -32,8 +32,8 @@ void main() {
     else {
       vec3 mean = texture(engMean, at).rgb, wide = texture(engSigma, at).rgb * 0.5 * 2.0 + 0.004;
       vec3 old = clamp(engOld(from), mean - wide, mean + wide);
-      float near = exp(-1.3 * dot(far, far));
-      c = mix(old, now, 0.4 * near * engTime.w);
+      float near = exp(-0.8 * dot(far, far));
+      c = mix(old, now, 0.25 * near * engTime.w);
     }
   }
   engKeep = vec4(c, 1.0);

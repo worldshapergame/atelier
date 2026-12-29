@@ -23,6 +23,7 @@ layout(set = 0, binding = 2) uniform Eng {
   vec4 engTime;      // x = seconds since the picture before, y = 1 for the first picture, z = finest detail in calculated pixels, w = how sharp
   vec4 engCone;      // xy = 1 / size of the memory of the thick rays, z = how far a thick ray reaches to the side at distance 1, w = pixels of a thick ray
   vec4 engField;     // xy = size of the field of points, zw = size of the field of movement
+  vec4 engBefore;    // xy = size of the calculated picture before, in parts of the memory it lies in; z = how much nearer the shape may have come since then
   vec4 engDream[8];
 };
 layout(set = 0, binding = 3) uniform sampler2D engConeMap;
@@ -33,7 +34,11 @@ layout(set = 0, binding = 7) uniform sampler2D engDepth;
 layout(set = 0, binding = 8) uniform sampler2D engPoints;
 layout(set = 0, binding = 9) uniform sampler2D engFlowNow;
 layout(set = 0, binding = 10) uniform sampler2D engFlowPrev;
+layout(set = 0, binding = 11) uniform sampler2D engDepthPrev;
 
+// For part C (`#ifdef gFine`): how wide a pixel of the screen is, in pixels of the calculated picture. Each point is measured many times at different places,
+// so what differs from pixel to pixel is not noise to be made soft, it is detail that will be seen: differences between neighbours count with gFine.
+#define gFine (engIn.x / engOut.x)
 const float ENG_FAR = 40.0;
 
 // Bright light becomes white softly and evenly in red, green and blue. Below 0.76 nothing changes, so no colour gets a tint. (Khronos "PBR neutral")

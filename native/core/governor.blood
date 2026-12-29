@@ -9,7 +9,7 @@ namespace core
 pub struct Limits {
     pub cool: f32 = 0.60                // part of a refresh that the chip may work: 5 ms of 8.33
     pub full: f32 = 0.86                // it may work so long before the picture gets smaller than `good`: 7.2 ms
-    pub least: f32 = 0.12               // scale of the sides, 1 = every pixel of the window
+    pub least: f32 = 0.10               // scale of the sides, 1 = every pixel of the window
     pub good: f32 = 0.30
     pub most: f32 = 0.50
     pub steps: f32 = 96.0
