@@ -12,8 +12,23 @@ place.
 | `native/light/spectral.blood`, `optics.blood` | wavelengths and exact optics, ported from Specter (MIT) |
 | `tests/light/` | 16 tests, and a program that draws frames on a computer and measures their colours |
 
-Pinned to **Blood 0.0.26** (sha256 of the Linux download `48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6`).
-**No C, no C++, no Rust, no glue of any kind**: the offscreen Vulkan of the tests is Blood too. Only the shader is GLSL.
+## What is Blood, and what is not
+
+- **Blood 0.0.26**, pinned as in the rest of the app (sha256 of the Linux download
+  `48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6`).
+- **In Blood:** the whole state, the senses, the balance, the optics, the mirror of the shader, all tests, and the program that
+  draws frames: also its Vulkan and its PNG writer.
+- **In GLSL:** `light.glsl`, as the contract says, and small GLSL files for the tests.
+- **C, C++, Rust: none.** No glue was needed. `run.sh` is 35 lines of shell that call `glslangValidator`, `spirv-opt` and `blood`.
+
+What Blood blocked, and the way round it inside Blood:
+
+| Blocked | Way round |
+|---|---|
+| No variable outlives a call, so `light_reset(seed)` cannot keep anything | It answers a `LightState`; the caller keeps it and hands it back (part A's contract) |
+| Vulkan's functions are only known when the program runs | `dlopen` and `dlsym` declared in Blood, and Blood's `@indirect` calls through the address |
+| Functions that touch memory outside Blood need `std.Unsafe`, which only `main` and tests may grant | Only the test programs have it. `native/light` has `caps: []`: it can touch nothing |
+| A named constant cannot be the length of an array | The number is written out (`[f32; 80]`) |
 
 ## What the engine does with it
 
@@ -29,13 +44,24 @@ light.light_observe(mut s, mean, dt)                   // optional, and what mak
   `dFdx` of `n`, so it must be called in a fragment shader.
 - When `render_scale` falls below 0.2, the look for the soft shadow fades out; at 0.12 it is gone.
 
-**`light_observe` (please, part A):** give it the mean red, green and blue of the picture as shown (sRGB numbers, 0 to 1), a
-frame or more late, and the seconds since the last time. Any small copy of the picture that the CPU can read will do, a few
-times a second is enough. Not in the dream mode. Without it the light only knows what a picture usually holds; with it, it
-knows what *this* picture held.
+**`light_observe` is connected** (part A, version 0.3.0): 64 points of the picture as shown, about ten times a second, two pictures
+late. It wants their mean red, green and blue (sRGB numbers, 0 to 1) and the seconds since the last time. Nothing breaks
+without it, but the balance is much steadier with it (numbers below).
+
+**`gFine`, and `gLight[35].w`.** The shader uses `gFine` itself and no longer reads `gLight[35].w`. So what the engine does with
+that number (`LIGHT_SPARKLE` in `picture.blood`, times `(I/S)²`) has no effect any more and can be taken out. Why not the
+square: it is right by the book, but it made coloured sand of rough ground. Measured in finished pictures (seed 31, 36 small
+ones each; seed 13, 14 each), in steps of 255:
+
+| | without | **`gFine`** | `gFine²` |
+|---|---|---|---|
+| sand on rough ground (detail of one pixel) | 3.7 | **4.8** | 6.6 |
+| relief of rock (detail of 4 to 16 pixels) | 9.5 | **10.6** | 11.4 |
 
 ## How one pixel gets its light
 
+0. **The place.** The patterns of film and caustics have the same size on the screen however near the fractal is, for one flies
+   into it without end. Nearness only shifts them, by the same for each doubling, so relief of every size bends them.
 1. **The form.** Three thick looks round the place, and the place itself (distance nought), give the way the *broad* form
    faces and how open it is. Colour follows the broad form, brightness the fine one. If both followed the finest detail, a
    thousand small colours would lie side by side, and that is grey.
@@ -54,7 +80,8 @@ knows what *this* picture held.
 The background is a dark mist with the lamps' rainbows and the same caustics as fine filaments.
 
 **Against noise:** where a normal turns inside a pixel, mirrors get wider and dimmer, and the normal goes over into that of
-the broad form. *Tried and dropped:* four neighbours sharing their looks. Two looks cheaper, but the forms showed steps.
+the broad form. Part A puts the shown picture together from many small ones, so its `gFine` says how much of that turning one pixel
+of the screen sees (`#ifdef gFine`; without it the light works too). *Tried and dropped:* four neighbours sharing their looks. Two looks cheaper, but the forms showed steps.
 
 ## Neutral over time, vivid at every moment
 
@@ -64,21 +91,30 @@ the broad form. *Tried and dropped:* four neighbours sharing their looks. Two lo
 - Shorter wavelengths fold more often in caustics. Each gets the share that brings its mean back to that of the others.
 - `light_observe` closes the circle with the real picture, over about half a minute.
 
-Measured on drawn frames, with part B's real generator. "Apart" is the largest of the three means less the smallest, as a share
-of their mean. Chroma is CIE Lab: 0 is grey, 20 plainly coloured.
+Measured on drawn frames, with part B's newest generator (480015f). "Apart" is the largest of the three means less the smallest, as a share
+of their mean. Chroma is CIE Lab: 0 is grey, 20 plainly coloured. Two journeys of 32 minutes (seeds 7 and 58), 640 frames each:
 
 | | by itself | with `light_observe` |
 |---|---|---|
-| **32 minutes of B's journey**, 960 frames: mean R G B (of 100) | 35.8 35.9 35.5 | 35.8 35.8 35.8 |
-| apart | **1.0 %** | **0.1 %** |
-| any 10 minutes of it, worst | 4.8 % | 2.2 % |
-| any 5 minutes of it, worst (mean) | 14.4 % (4.5 %) | 6.3 % (1.7 %) |
-| mean chroma, and of the palest frame | 39.7 · 24.1 | 40.0 · 22.2 |
-| share of the picture above chroma 20 | 85 % | 85 % |
+| mean R G B (of 100), seed 7 | 35.9 35.7 35.9 | 35.7 35.7 35.7 |
+| mean R G B (of 100), seed 58 | 35.6 34.9 34.6 | 35.2 34.9 34.9 |
+| **32 minutes, apart** | **0.7 % · 2.8 %** | **0.1 % · 0.7 %** |
+| any 10 minutes, worst (mean) | 12.9 % (4.5 %) · 9.9 % (4.1 %) | 2.0 % (0.8 %) · 2.4 % (1.0 %) |
+| any 5 minutes, worst (mean) | 22.7 % (6.7 %) · 11.7 % (5.4 %) | 3.7 % (1.7 %) · 4.5 % (2.3 %) |
+| any single minute, worst (mean) | 35 % (12 %) · 22 % (12 %) | 25 % (10 %) · 20 % (10 %) |
+| mean chroma, and of the palest frame | 40.6, 27.6 · 39.4, 24.8 | 40.7, 27.8 · 39.6, 24.1 |
+| share of the picture above chroma 20 | 89 % · 86 % | 89 % · 86 % |
 | pixels blown out | 0.0 % | 0.0 % |
-| one fractal held for 10 minutes, three of them (before the last change of the shader) | 4 to 11 % | 0.3 to 1.5 % |
 
-The balance is of the numbers a screen is given. Added up as *light*, the same frames are 12 to 13 % apart (green a little
+Single minutes may lean: that is what makes them vivid.
+
+**Finished pictures, judged one by one:** eleven at the phone's numbers (384 x 832 calculated, 24 to 36 put together) from part A's
+engine 0.3.0 with part B's newest generator, ten seeds, 45 seconds to 15 minutes in. Nine pass as they are: each holds 10 to 12
+of 12 hues, no hue has more than 24 % of it, 0.4 to 3.7 % is grey or muddy, at most 0.5 % is clipped, and the chroma of what is
+lit is 34 to 47. No bands: a soft patch of mist of 480 x 400 pixels holds 45 000 colours. Two do not pass, and neither because
+of the light (see "Known"): without those faults, the same two moments have 7 and 12 hues, 1.1 and 3.5 % grey, chroma 41 and 29.
+
+The balance is of the numbers a screen is given. Added up as *light*, the same frames are 14 to 17 % apart (green a little
 low), because red and blue have the brighter peaks. Both cannot be nought at once.
 
 ## What the senses do
@@ -115,7 +151,8 @@ a second, as fast as part D lets them, and looks for a jump between two frames (
 
 - **Sums:** about 1700 for a pixel on the fractal (a third of them may be done with 16 bits, which phones do twice as fast),
   about 400 for one in the mist. And four thick looks at the fractal.
-- **On this computer** (a software driver): the light with its looks is 8 to 24 % of all the work for a picture.
+- **On this computer** (a software driver): the light with its looks is 20 to 26 % of the work for a picture, in part A's engine
+  with part B's shapes.
 - **On the phone: not measured.** By Kontinuum's figures for the Adreno 810 (1.0 to 3.6 billion sums in 8.33 ms), the sums
   of 384 x 832 pixels take between 0.8 and 2.7 ms. The looks come on top. Part A's report on the phone will tell.
 - If it must be cheaper: `LIGHT_LAMPS` 5 to 4 saves about 190 sums a pixel.
@@ -144,7 +181,7 @@ a second, as fast as part D lets them, and looks for a jump between two frames (
 | 32 | body: least | rest | purity of its colours | fullness of pale colours |
 | 33 | mist: width of rings | their brightness | grey | where haze begins |
 | 34 | mist: rainbow width | ring | haze | how far filaments part |
-| 35 | near look | far look | shadow on | anti-sparkle |
+| 35 | near look | far look | shadow on | – |
 | 36–39 | fair share of each wavelength: surfaces, then mist | | | |
 
 ## Try it
@@ -167,21 +204,23 @@ Blood (1 %) · the same with 16-bit numbers · 300 drawn frames.
 ## Known, and what is left
 
 - Not yet seen on the phone: the cost above, and how the 16-bit numbers behave on the Adreno.
-- `light_observe` waits for the engine.
-- In part A's engine with part B's fractals, some places show **blocks of 8 x 8 pixels** (seed 11 at 60 s). They are not from the
-  light: they are there with plain grey shading, and gone when the thick rays of `ENG_CONE` are switched off. A thick
-  ray jumps through thin walls there.
+- **Blocks of 8 x 8 pixels, for part A.** Still there in 0.3.0, and strong: `desk --seed 31 --time 60`. They are gone when the thick rays
+  are off (`engFree = 0.0` at the end of `cone.frag`), and more steps change nothing after that. So a thick ray goes too far
+  there, through walls. (Last picture below, left pair.)
+- **A moment that races, for part B.** `desk --seed 58 --time 610`: a tenth of a second later the view is another one, so the pictures
+  put together smear into scribbles. With the time held (`--hold`) the same moment is crisp. It also costs 3 to 20 times as much
+  as the nine others. (Right pair.)
 
 ## Pictures
 
-In `images/`, newest first. All from part A's engine at the phone's numbers (384 x 832 calculated, shown larger) with part B's
-live generator.
+In `images/`. All from part A's engine 0.3.0 at the phone's numbers with part B's newest generator, made smaller for this page.
 
 | Picture | What it checks |
 |---|---|
-| ![](../images/light-flowing-rainbow-over-scales.webp) | The film and the layers follow the form: one rainbow runs over hundreds of scales (seed 5, 90 s) |
-| ![](../images/light-silk-and-mother-of-pearl.webp) | Smooth folds: no steps, no bands (seed 8, 45 s) |
-| ![](../images/light-rainbow-filaments-in-the-mist.webp) | The mist: thin bright lines with a clean spectrum at their edges, black between them (seed 3, 25 s) |
-| ![](../images/light-glass-facets-and-caustics.webp) | Facets like cut glass, light folded inside them. Also the 8 x 8 blocks described above (seed 11, 60 s) |
-| ![](../images/light-internal-refraction-on-strands.webp) | Fine strands without glitter (seed 7, 40 s) |
-| ![](../images/light-dark-frame-still-colourful.webp) | The darkest of the six still has every colour (seed 21, 30 s) |
+| ![](../images/light-2-terraces-and-caustic-spots.webp) | The brightest: fine relief without glitter, caustics as coloured spots, 0.5 % clipped (seed 13, 200 s) |
+| ![](../images/light-2-feathers-and-prisms.webp) | Dispersion: the whole spectrum across one fold, facets below (seed 77, 150 s) |
+| ![](../images/light-2-one-rainbow-over-many-strands.webp) | Colour follows the broad form: one rainbow over hundreds of strands (seed 350, 55 s) |
+| ![](../images/light-2-silk-with-pearl-lines.webp) | Iridescence on a smooth sheet, no steps, no bands (seed 5, 90 s) |
+| ![](../images/light-2-filaments-in-the-mist.webp) | The mist: thin lines with a clean spectrum at their edges, black between them (seed 500, 900 s) |
+| ![](../images/light-2-glass-and-hollows.webp) | Hollows and openness turn the colour, so relief shows (seed 201, 420 s) |
+| ![](../images/light-2-two-faults-that-are-not-light.webp) | Two faults that are not of the light: with and without thick rays (seed 31, 60 s); moving and held (seed 58, 610 s) |
