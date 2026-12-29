@@ -97,8 +97,13 @@ pub fn cost(gpu: Gpu, seed: u64, n: u64, per: u64) needs { Vk, std.Unsafe, std.s
         let .Some(way) = plan.take() else { break }
         let line = "${way.to.name()}:"
         for k in 0..per {
-            way.write((k.to_f32() + 0.5) / per.to_f32(), fractal.UNTOUCHED, mut g)
+            let u = (k.to_f32() + 0.5) / per.to_f32()
+            way.write(u, fractal.life(((plan.age - 1).to_f64() + u.to_f64()) * fractal.SPAN.to_f64()), mut g)
             let (a, b) = (see(gpu, g, 64, 140, 1.0, 400.0)?, see(gpu, g, 64, 140, 0.5, 400.0)?)
+            if b.steps > 60.0 {
+                let v = fractal.sight(g, 7, 15, 0.0)
+                line.push(" [steps ${v.steps} cost ${v.cost} cover ${v.cover} trust ${g[12]} seen cover ${b.cover} gave up ${b.gave_up} stone ${g[16]} ${g[17]} ${g[18]} round ${g[19]} kinds ${g[15]} level ${g[14]}]")
+            }
             let c = (n * per).to_f32()
             all[0] += a.steps / c
             all[1] += a.levels / c

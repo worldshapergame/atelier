@@ -182,7 +182,7 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
             for i in 0..8u64 { if plan.lost[i] > was[i] { by[plan.lead.to_u64() * 8 + i] += 1 } }
             if (plan.lost[6] > was[6] || plan.lost[7] > was[7]) && (plan.lead == 4 || plan.last.endless()) {
                 let v = plan.hint
-                told.push("${if plan.lost[7] > was[7] { "\n  between" } else { "\n  at" }} ${plan.last.name()} to ${plan.tried()}: stop ${plan.at()} best ${plan.best} trust ${plan.g[12]} [${v.score} c${v.cover} b${v.busy} o${v.open} w${v.wrong} x${v.close} n${v.ways} r${v.relief} cost ${v.cost}]")
+                told.push("${if plan.lost[7] > was[7] { "\n  pace" } else { "\n  at" }} ${plan.last.name()} to ${plan.tried()}: stop ${plan.at()} best ${plan.best} trust ${plan.g[12]} [${v.score} c${v.cover} b${v.busy} o${v.open} w${v.wrong} x${v.close} n${v.ways} r${v.relief} cost ${v.cost}]")
             }
         }
         if plan.take() is .Some(way) { 
@@ -194,6 +194,7 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
         most = std.num.max(most, rays)
         all += rays
     }
+    told.push("\n${plan.returns} times back")
     told.push("\nseed $seed: rays each ${all / n}, most $most, dreams ${plan.number}, lost at each stage:")
     for x in plan.lost { told.push(" $x") }
     for lead in [1u64, 2, 4, 8, 16] {
