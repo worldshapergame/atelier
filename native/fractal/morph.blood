@@ -9,7 +9,7 @@ pub struct Way.Plan {
     pub from: Genome
     pub to: Genome
     pub large_first: bool   // the wave starts at the largest shapes, or at the finest
-    pub stand: [View; 9]    // where the eye is at each eighth of the way. The ends are the views of the two fractals
+    pub stand: [View; 17]   // where the eye is at each 16th of the way. The ends are the views of the two fractals
     pub trust: [f32; 9]     // how far distances may be believed at each eighth of the way, measured
     pub pace: [f32; 33]     // how slow it goes at each 32nd of the way: where the picture changes much, it takes more time. The mean is 1
     pub long: f32           // how long all of it takes, in `SPAN`
@@ -17,11 +17,11 @@ pub struct Way.Plan {
 
 /// A way that nobody has looked at yet: the eye goes around the middle, as near to it as at the two ends.
 pub fn Way.Plan.new(from: Genome, to: Genome, large_first: bool) -> Way.Plan {
-    let p = Way.Plan { from, to, large_first, stand: [from.view; 9], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 33], long: 1.0 }
-    p.stand[8] = to.view
-    p.stand[4] = halfway(from.view, to.view)
-    p.fill(0, 4)
-    p.fill(4, 4)
+    let p = Way.Plan { from, to, large_first, stand: [from.view; 17], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 33], long: 1.0 }
+    p.stand[16] = to.view
+    p.stand[8] = halfway(from.view, to.view)
+    p.fill(0, 8)
+    p.fill(8, 8)
     p
 }
 
@@ -42,6 +42,18 @@ pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 33]) {
         all += p.pace[i] * (if i == 0 || i == 32 { 0.5 } else { 1.0 }) / 32.0
     }
     for i in 0..33u64 { p.pace[i] /= all }
+}
+
+/// The same way back. It was good once, so it is good now.
+pub fn Way.Plan.back(p: Way.Plan) -> Way.Plan {
+    let r = p
+    r.from = p.to
+    r.to = p.from
+    r.large_first = !p.large_first
+    for i in 0..17u64 { r.stand[i] = p.stand[16 - i] }
+    for i in 0..9u64 { r.trust[i] = p.trust[8 - i] }
+    for i in 0..33u64 { r.pace[i] = p.pace[32 - i] }
+    r
 }
 
 /// Where on the way it is after this part of its time. Between the 32nds the pace changes evenly, so nothing jerks.
@@ -80,7 +92,7 @@ priv fn stay(i: u32, reach: f32, rooms: bool) -> f32 {
     let seen = (reach + 1.0 - i.to_f32()).max(0.0).min(1.0)
     (if rooms && i > 2 { LATE } else { (1.0 / (1.0 + x * x)).max(0.09) }) * seen.max(0.004)
 }
-priv const LATE: f32 = 0.1
+priv const LATE: f32 = 0.06
 
 /// Which level changes at part u of the way, and how far it is.
 @derive(Copy)
@@ -108,8 +120,8 @@ pub fn Way.Plan.front(p: Way.Plan, u: f32) -> Front {
 
 /// Where the eye is on the way: a smooth curve through the places where it stands. It starts and ends at rest.
 pub fn Way.Plan.view(p: Way.Plan, u: f32) -> View {
-    let x = u.max(0.0).min(1.0) * 8.0
-    let k = std.num.min(x.to_u64(), 7)
+    let x = u.max(0.0).min(1.0) * 16.0
+    let k = std.num.min(x.to_u64(), 15)
     let t = x - k.to_f32()
     let (t2, t3) = (t * t, t * t * t)
     let (h0, h1) = (2.0 * t3 - 3.0 * t2 + 1.0, 3.0 * t2 - 2.0 * t3)
@@ -117,8 +129,8 @@ pub fn Way.Plan.view(p: Way.Plan, u: f32) -> View {
     let (a, b) = (p.stand[k], p.stand[k + 1])
     // from the places before and after comes how fast it passes each
     let before = if k > 0 { p.stand[k - 1] } else { a }
-    let after = if k < 7 { p.stand[k + 2] } else { b }
-    let (go0, go1): (f32, f32) = (if k > 0 { 0.5 } else { 0.0 }, if k < 7 { 0.5 } else { 0.0 })
+    let after = if k < 15 { p.stand[k + 2] } else { b }
+    let (go0, go1): (f32, f32) = (if k > 0 { 0.5 } else { 0.0 }, if k < 15 { 0.5 } else { 0.0 })
     let eye = a.eye.scale(h0).add(b.eye.scale(h1)).add(b.eye.sub(before.eye).scale(m0 * go0)).add(after.eye.sub(a.eye).scale(m1 * go1))
     // the same for the turn. q and -q are the same turn, so all are first brought to the same side
     let qb = b.turn.beside(a.turn)

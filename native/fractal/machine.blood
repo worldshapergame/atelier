@@ -46,6 +46,7 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
     let (x0, y0, z0, dr0) = (x, y, z, 1.0f32)     // the starting place, and how much larger things are there
     let dr: f32 = 1.0
     let (bend, bend_was): (f32, f32) = (0.0, 0.0)
+    let (thrown, room) = (false, false)       // a room threw it far out for a moment. The next one brings it back, so nothing can be said there
     let (was_x, was_y, was_z, dr_was) = (x, y, z, 1.0f32)
     let r2 = x * x + y * y + z * z
     let levels: u32 = 0
@@ -56,6 +57,7 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
         let o = HEAD + STEP * k
         levels += 1
         was_x = x
+        thrown = room && r2 > 9.0
         was_y = y
         was_z = z
         dr_was = dr
@@ -133,7 +135,8 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
             dr0 = mix(dr0, dr, w)
         }
         r2 = x * x + y * y + z * z
-        if r2 > bail || dr > enough { break }
+        room = kind == 3
+        if r2 > bail || dr > enough && !(room && r2 > 9.0) { break }
         i += 1
     }
     let away = r2 > bail
@@ -149,8 +152,7 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
         let e = stone(g, was_x, was_y, was_z)
         e = e / (dr_was + bend_was * e.max(0.0) * curl)
         if dr > enough {
-            // what is left is near, at most about a room away, also if the last fold threw the place far out for a moment
-            d = mix(e.min(3.0 / dr_was), d.min(3.0 / dr), (std.f32.log2(enough / dr_was) / std.f32.log2(dr / dr_was)).max(0.0).min(1.0))
+            if !thrown { d = mix(e, d, (std.f32.log2(enough / dr_was) / std.f32.log2(dr / dr_was)).max(0.0).min(1.0)) }
         } else {
             d = mix(e, d, g[13] - (most.to_f32() - 1.0)) - g[22] * 20.0 / dr
         }
