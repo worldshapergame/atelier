@@ -1,0 +1,7 @@
+/// The phone's senses: raw readings in, the 24 smooth channels of `gSense` out.
+/// It touches nothing outside itself (`caps: []`). `ffi` only names the functions Kotlin calls.
+Package {
+    name: "senses"
+    caps: []
+    ffi: Ffi { symbols: ["Java_com_brainiac_atelier_Senses_*"] }
+}
