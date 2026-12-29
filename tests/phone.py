@@ -450,7 +450,7 @@ def touch(folder):
         shot(name, 'home-2-after')
         run.wait()
     time.sleep(6)
-    phone.shell(f'input keyevent HOME; logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
+    phone.shell(f'input keyevent HOME; logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null; sleep 2; input tap {wide // 2} {high // 4}')      # shows the buttons again
     press(phone, 'Copy report')
     time.sleep(1)
     said = phone.shell('logcat -d -s atelier-report:I -v raw')

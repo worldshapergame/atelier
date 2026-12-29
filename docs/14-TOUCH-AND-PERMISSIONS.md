@@ -16,7 +16,7 @@ Part A, since version 1.0.0. Philipi's order of 2026-12-29: both the shape and i
 2. **Off until you turn it on.** Each of the three has a switch in the app ("More senses"). Android asks in the moment the switch is turned on, never before.
 3. **Off means off.** Turning a switch off ends the listening at once and gives the permission back to Android (Android 13 and newer). Android takes it when the app ends the next time; until then its settings still show it as allowed, but Atelier does not use it.
 4. **Only while the picture can be seen.** When the screen is off or another app covers it, all of it stops. The app does not ask for the location in the background, and it has no service that could listen in the background.
-5. **You see it.** While the loudness is on, Android shows its green dot, and names Atelier when you tap on it. Nothing hides that.
+5. **You see it.** While the loudness is on, Android shows its green dot, and names Atelier when you tap on it. Nothing hides that. (Checked on Android 16: dot shown while on, gone after switching off. Screenshots leave the dot out.)
 6. **Nothing is kept.** The only things the app writes are: the mode (Fractal or Dream), the three switches, and the finished shaders for a quicker start. Android's backup is off.
 7. **"Copy report" does not tell.** A report is made to be sent to somebody. For height, air pressure, steps and loudness it only says whether they are felt, never the numbers.
 8. **Refused is fine.** Then the switch goes back to off, that sense stays quiet, and all else goes on.

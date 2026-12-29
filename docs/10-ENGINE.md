@@ -129,8 +129,11 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 
 | What | Result |
 |---|---|
-| Tests in the merged whole | part A 20, B 17, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
-| Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
+| Tests in the merged whole (1.0.0) | part A 30, B 17, C 17, D 40: all passed. They include: each of the 24 channels changes the shape, and 23 of them the light of part C; the loudness turns the colours in part A |
+| A finger, at the same second of the same journey with and without it (picture 20): which part of the picture is clearly another | held still 80 %, a quick stroke 75 %, a stroke along the right side 91 %, 0.2 seconds after lifting 76 % |
+| Virtual phone, Android 16 (1.0.0) | opens in 3 to 4 seconds, about 5 pictures a second without a graphics chip; both modes; Android's own preview; wallpaper of home and lock screen; tilting, light and covering change the home screen; 9 touches sent, 9 felt, in the window and on the home screen (picture 21); 55 MB, the same process while the screen went off and on; the app never ended badly |
+| Permissions on the virtual phone (1.0.0) | Android lists only the five of `14-TOUCH-AND-PERMISSIONS.md`, no `INTERNET`. Refused: nothing is allowed, nobody listens, the picture goes on. Allowed: height and microphone work in the window and as wallpaper without a foreground service. Microphone on: Android's dot is shown; off: gone (read from Android's own state, because screenshots leave the dot out). Screen off: nobody listens. Switches off: nobody listens, and after the process ended Android had taken the permissions back |
+| Not checked, because the virtual phone cannot do it | real steps (it has no step counter), real sound (it has no microphone behind it), the speed of a real graphics chip |
 | Memory (0.3.0) while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
 | Android takes a window away while a picture hangs for 12 seconds (0.3.0, a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
 | The right and the lower edge of the picture (0.3.0) | before: thin layers broke off in the last 2 calculated pixels, because the rays there looked for the wall of the picture before beyond its edge. Now they stay inside; everywhere else the picture is the same (0.02 % of the points differ) |
@@ -145,7 +148,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Does each ray find the right wall? Compared with rays of tiny steps, 8 moments | right in 99 % of the picture and more in six of them. In two (seed 350 at 55 s, seed 64 at 20 s) 6 and 8 % were wrong, with stairs; then 5 and 6 %, without stairs (picture 13). Measured with part B at 5a56917 |
 | Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
 | Looks at the shape for one ray (measured with 0.2.0 and an earlier part B) | 20 before, 9 now |
-| Size | APK 0.7 MB, engine in it 0.55 MB |
+| Size | APK 0.8 MB, engine in it 0.6 MB |
 
 Still open, because only the real phone can answer it: speed, warmth, how much battery it takes, and how much of the start the kept shaders save.
 
