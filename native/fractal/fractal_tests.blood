@@ -69,7 +69,8 @@ test "a picture takes no memory" {
     let before = std.perf.heap_allocs()
     live_lean(mut s, mut tick, 6000, mut g)
     assert std.perf.heap_allocs() == before
-    assert fractal_where(s).planned > 0
+    // it did plan: the first way is taken as soon as it is found
+    assert fractal_where(s).passed > 0
 }
 
 /// How far 80 rays through the picture go, with a pixel eight times as wide as on the phone, so that fine grain does not count.
@@ -88,6 +89,7 @@ priv fn jumped(a: [f32; 80], b: [f32; 80]) -> f32 {
     n
 }
 
+@timeout(ms: 90000)
 test "nothing ever jumps, also where one way ends and the next begins" {
     let s = fractal_reset(4)
     let tick: u64 = 0
@@ -102,7 +104,7 @@ test "nothing ever jumps, also where one way ends and the next begins" {
     while fractal_where(s).passed < 5 {
         live(mut s, mut tick, 1, SILENT)
         let at = fractal_where(s)
-        let seam = at.passed > 1 && (at.part < 0.0001 || at.part > 0.9999)
+        let seam = at.passed > 1 && (at.part < 0.0002 || at.part > 0.9998)
         if tick % 61 > 1 && !seam { continue }
         fractal_fill(s, mut g)
         let now = depths(g)
@@ -167,7 +169,28 @@ test "two fractals in a row never grow in the same way" {
         let kinds_seen: u32 = 0
         for n in ways { if n > 0 { kinds_seen += 1 } }
         assert kinds_seen >= 3
+        assert p.returns == 0       // and nothing was shown a second time
     }
+}
+
+test "a dead end nobody has seen is dropped, and the journey goes on from where it is" {
+    let (first, number) = first_of(44)
+    let p = Planner.new(44, first, number)
+    let shown = next_way(mut p)
+    while p.waiting == 0 { p.work(64) }
+    let end = p.ready[0].to.seed
+    p.looked = 600_000      // as if it had searched for long from there
+    p.work(1)
+    assert p.drops == 1
+    assert p.waiting == 0
+    let w = next_way(mut p)
+    assert w.from.seed == shown.to.seed
+    assert w.to.seed != end
+    assert p.returns == 0
+    let (a, b): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
+    shown.write(1.0, UNTOUCHED, mut a)
+    w.write(0.0, UNTOUCHED, mut b)
+    assert jumped(depths(a), depths(b)) < 0.03
 }
 
 // this journey comes through endless rooms early

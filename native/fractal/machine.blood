@@ -180,6 +180,41 @@ pub struct Ray { pub t: f32, pub hit: bool, pub steps: u32, pub levels: u32, pub
 
 pub const FAR: f32 = 40.0
 
+/// How far a ray gets the way part A follows it: at most 96 steps, each 1.35 times as far as is free, as long as the free balls touch.
+/// Below 0: it did not come to its end. Part A draws it where it stopped. A few of them are nothing, many of them are a wrong picture.
+pub fn stride(g: [f32; 192], rd: V3, spread: f32) -> f32 {
+    let (t, before, went, more): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 1.35)
+    for _ in 0..96u32 {
+        let foot = t.max(0.001) * spread
+        let d = look(g, rd.scale(t), foot).d
+        if went > 0.0 && d + before < went {
+            t += before - went
+            went = 0.0
+            more = 1.0
+            continue
+        }
+        if d < 0.5 * foot { return t }
+        before = d
+        went = d * more
+        t += went
+        if t > FAR { return FAR }
+    }
+    -1.0
+}
+
+/// Is there something on the ray before `until`? In steps so small that it does not leap through thin edges, where a distance may be several times too long.
+pub fn leapt(g: [f32; 192], rd: V3, spread: f32, until: f32) -> bool {
+    let t: f32 = 0.0
+    for _ in 0..400u32 {
+        let foot = t.max(0.001) * spread
+        let d = look(g, rd.scale(t), foot).d
+        if d < 0.5 * foot { return true }
+        t += (0.3 * d).max(0.25 * foot)
+        if t > until { return false }
+    }
+    false
+}
+
 /// Follows a ray from the eye along `rd`. `spread`: the angle of a pixel.
 pub fn march(g: [f32; 192], rd: V3, spread: f32, most: u32) -> Ray {
     let t: f32 = 0.0

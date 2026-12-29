@@ -63,6 +63,7 @@ pub fn main() fails { std.sys.IoError, GpuError } {
                 if job == "frames" { frames(gpu, num(args, 2, 1), num(args, 3, 0), num(args, 4, 8), num(args, 5, 1), num(args, 6, 260), num(args, 7, 0) == 1, args[1])? }
                 if job == "moment" { moment(gpu, num(args, 1, 1), num(args, 2, 0), num(args, 3, 4))? }
                 if job == "planned" { planned(gpu, num(args, 2, 1), num(args, 3, 9), num(args, 4, 5), num(args, 5, 210), num(args, 6, 0).to_u32(), args[1])? }
+                if job == "ticks" { ticks(num(args, 1, 1), num(args, 2, 600)) }
                 if job == "plans" { plans(num(args, 1, 1), num(args, 2, 12), num(args, 3, 0).to_u32()) }
                 if job == "finds" { finds(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 0).to_u32(), args[1])? }
                 if job == "cost" { cost(gpu, num(args, 1, 1), num(args, 2, 6), num(args, 3, 8))? }
@@ -292,6 +293,10 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
         }
         if plan.take() is .Some(way) { 
             told.push("\n>> ${way.to.name()} $rays")
+            // how much changes along it: the usual is 45, more than 400 is another picture at once
+            let (rush, wild, mean): (u32, u32, f32) = (0, 0, 0.0)
+            for c in plan.change { mean += c / 65.0; if c > 120.0 { rush += 1 }; if c > 250.0 { wild += 1 } }
+            told.push(" (${way.from.name()} long ${way.long} change ${mean} rush $rush wild $wild)")
             let mean: f32 = 0.0
             for c in plan.change { mean += c / 65.0 }
             let same = way.from.alike(way.to)
@@ -302,7 +307,7 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
         most = std.num.max(most, rays)
         all += rays
     }
-    told.push("\n${plan.returns} times back, ${plan.olds} old ones asked; two in a row share ${shared} of their surface, at most ${most_shared}")
+    told.push("\n${plan.returns} times back, ${plan.drops} dropped, ${plan.olds} old ones asked; two in a row share ${shared} of their surface, at most ${most_shared}")
     told.push("\nseed $seed: rays each ${all / n}, most $most, dreams ${plan.number}, lost at each stage:")
     for x in plan.lost { told.push(" $x") }
     for lead in [1u64, 2, 4, 8, 16] {
@@ -316,6 +321,30 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
 }
 
 /// Looks closely at one second of a journey: lost rays with all that touches the shape, seen by the processor and by the graphics driver.
+/// How long the processor takes for a picture, and for the start.
+priv fn ticks(seed: u64, seconds: u64) needs { std.sys.Stdio } {
+    let begin = std.perf.now_ns().to_i64()
+    let s = fractal.fractal_reset(seed.to_u32())
+    let start = std.perf.now_ns().to_i64() - begin
+    let g: [f32; 192] = [0.0; 192]
+    let took: Vec<i64> = []
+    let first: i64 = 0          // the first way is ready after so many pictures
+    for tick in 0..seconds * 120 {
+        let time = tick.to_f64() / 120.0
+        let sense = fractal.in_the_hand(time)
+        let a = std.perf.now_ns().to_i64()
+        fractal.fractal_update(mut s, fractal.FractalInputs { time, sense, pixel_angle: 0.0009, seed: seed.to_u32() })
+        fractal.fractal_fill(s, mut g)
+        took.push(std.perf.now_ns().to_i64() - a)
+        if first == 0 && fractal.fractal_where(s).passed > 0 { first = tick.to_i64() }
+    }
+    took.sort()
+    let n = took.len()
+    let sum: i64 = 0
+    for t in took { sum += t }
+    std.sys.Stdio.eprintln("seed $seed: start ${start / 1_000_000} ms, first way after ${first / 120} s. A picture, in microseconds: mean ${sum / n.to_i64() / 1000}, half below ${took[n / 2] / 1000}, 99 of 100 below ${took[n * 99 / 100] / 1000}, 999 of 1000 below ${took[n * 999 / 1000] / 1000}, slowest ${took[n - 1] / 1000}")
+}
+
 priv fn moment(gpu: Gpu, seed: u64, second: u64, n: u64) needs { Vk, std.Unsafe, std.sys.Stdio } fails { GpuError } {
     let s = fractal.fractal_reset(seed.to_u32())
     let sense: [f32; 96] = [0.0; 96]

@@ -18,8 +18,14 @@ pub const PHONE: f32 = 2772.0
 
 /// `scale`: how much smaller than the phone's screen the picture is that is calculated.
 pub fn see(gpu: Gpu, g: [f32; 192], w: u64, h: u64, scale: f32, budget: f32) -> Seen needs { Vk, std.Unsafe } fails { GpuError } {
+    see_striding(gpu, g, w, h, scale, budget, 1.0)?
+}
+
+/// `stride`: how much further than the free ball a ray goes. Part A: 1.35, and at most 96 steps.
+pub fn see_striding(gpu: Gpu, g: [f32; 192], w: u64, h: u64, scale: f32, budget: f32, stride: f32) -> Seen needs { Vk, std.Unsafe } fails { GpuError } {
     let all = globals(g, w, h, budget, 1.0)
     all[300] = 1.0
+    all[302] = stride
     all[301] = 1.2 / (PHONE * scale)
     gpu.set_globals(all)
     gpu.run(((w + 7) / 8).to_u32(), ((h + 7) / 8).to_u32())?
@@ -62,6 +68,16 @@ pub fn change(a: Seen, b: Seen) -> f32 {
     for i in 0..a.w * a.h {
         let (x, y) = (a.t[i].abs(), b.t[i].abs())
         if (x == 0.0) != (y == 0.0) || (x - y).abs() > 0.03 * x.max(y) || x > 0.0 && a.n[i].dot(b.n[i]) < 0.8 { n += 1.0 }
+    }
+    n / (a.w * a.h).to_f32()
+}
+
+/// Part of the picture where `a` shows something more than 3 parts of 100 nearer or farther than it truly is.
+pub fn missed(a: Seen, truth: Seen) -> f32 {
+    let n: f32 = 0.0
+    for i in 0..a.w * a.h {
+        let (x, y) = (a.t[i].abs(), truth.t[i].abs())
+        if (x == 0.0) != (y == 0.0) || (x - y).abs() > 0.03 * x.max(y) { n += 1.0 }
     }
     n / (a.w * a.h).to_f32()
 }
@@ -139,7 +155,15 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
     let hall_score: f32 = 0.0
     let passed: u64 = 0
     let longest: u64 = 0        // pictures with nothing planned and the way at its end
+    let (at_first, bare): (u64, u64) = (0, 0)     // those of them before the first way, and all pictures with nothing in store
+    let (back, dropped): (u32, u32) = (0, 0)
     let hands: u64 = 0
+    let (tired, tiredest, false_, falsest, toil): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)    // rays that give up the way part A follows them, and how much of the picture is wrong because of that
+    let album: Vec<Seen> = []
+    let album_at: Vec<u64> = []
+    let again: u64 = 0          // looks that show nearly what another one showed long before
+    let nearest: f32 = 1.0
+    let thin: u64 = 0           // seconds with less than a third of the picture filled
     let (near, aside): (f32, f32) = (9.0, 0.0)
     let close: u64 = 0          // pictures with something very close to the eye
     let last_tick: u64 = 0
@@ -150,8 +174,12 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
         fractal.fractal_update(mut s, fractal.FractalInputs { time, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
         ticks += 1
         let at = fractal.fractal_where(s)
-        if at.part >= 1.0 { longest += 1 }
+        if at.part >= 1.0 { longest += 1; if at.passed == 0 { at_first += 1 } }
+        if at.planned == 0 { bare += 1 }
+        back = at.returns
+        dropped = at.drops
         if at.near < near { near = at.near }
+        if at.full < 0.3 && ticks % 120 == 0 { thin += 1 }
         if at.near < 0.18 { close += 1 }
         aside = aside.max(at.aside)
         let fresh = at.passed != passed
@@ -163,7 +191,14 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
             let b = see(gpu, g, 64, 140, 0.5, 160.0)?
             if last is .Some(a) {
                 if last_tick + 1 == ticks {
-                    hand = hand.max(change(a, b))
+                    // a seam would be a jump that is larger than what this moment does anyway: so it looks one picture further
+                    let after = s.clone()
+                    let h = g
+                    fractal.fractal_update(mut after, fractal.FractalInputs { time: ticks.to_f64() / 120.0, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
+                    fractal.fractal_fill(after, mut h)
+                    let (here, next) = (change(a, b), change(b, see(gpu, h, 64, 140, 0.5, 160.0)?))
+                    if here > 0.05 { told.push("\n  hand-over at ${ticks / 120} s ${at.from.name()} to ${at.to.name()}: ${here}, the picture after it ${next}") }
+                    hand = hand.max(here - next)
                     hands += 1
                 }
             }
@@ -186,6 +221,14 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
                 jump = jump.max(c)
                 mean_jump += c
                 looks += 1.0
+                let quick = see_striding(gpu, was, 64, 140, 0.5, 96.0, 1.35)?
+                let off = missed(quick, see_striding(gpu, was, 64, 140, 0.5, 3000.0, 0.25)?)
+                tired += quick.gave_up
+                tiredest = tiredest.max(quick.gave_up)
+                false_ += off
+                falsest = falsest.max(off)
+                toil = toil.max(quick.steps)
+                if quick.gave_up > 0.04 || off > 0.04 { told.push("\n  toil at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: gave up ${quick.gave_up}, wrong ${off}, steps ${quick.steps}, trust ${was[12] / fractal.ZOOM}, shy ${at.shy}") }
                 least_cover = least_cover.min(a.cover)
                 least_busy = least_busy.min(a.busy)
                 most_busy = most_busy.max(a.busy)
@@ -200,8 +243,20 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
                 if a.gave_up > 0.004 { told.push("\n  gave up at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: ${a.gave_up}, trust ${was[12] / fractal.ZOOM}, steps ${a.steps}, 99 of 100 below ${a.most}") }
                 if v.score < 0.1 {
                     dull += 1
-                    told.push("\n  dull at ${ticks / 120} s: part ${at.part} ${at.from.name()} to ${at.to.name()} cover ${v.cover} busy ${v.busy} quiet ${v.quiet} relief ${v.relief} open ${v.open} grit ${v.grit}")
+                    told.push("\n  dull at ${ticks / 120} s: part ${at.part} ${at.from.name()} to ${at.to.name()} filled ${a.cover}, the judge had seen ${v.cover} when it gave up, busy ${v.busy} quiet ${v.quiet} relief ${v.relief} open ${v.open} grit ${v.grit}")
                 }
+                // was there a picture like this before? Not counting the last minute
+                let same: f32 = 1.0
+                let when: u64 = 0
+                for i in 0..album.len() {
+                    if album_at[i] + 60 > ticks / 120 { continue }
+                    let c = change(album[i], a)
+                    if c < same { same = c; when = album_at[i] }
+                }
+                if same < 0.4 { again += 1; told.push("\n  again at ${ticks / 120} s: like ${when} s, only ${same} of it is different. ${at.from.name()} to ${at.to.name()} part ${at.part}") }
+                if same < nearest { nearest = same }
+                album.push(a.clone())
+                album_at.push(ticks / 120)
                 if kept is .Some(k) {
                     let moved = change(k, a)
                     if moved < least_change { least_change = moved }
@@ -215,8 +270,10 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
             }
         }
     }
-    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs most ${hand}\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}
-  nearest thing at least ${near} away, below 0.18 in ${close} of ${ticks} pictures, the eye stepped aside by at most ${aside}
+    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan, ${at_first} of them at the start, nothing in store in ${bare}, went back ${back} times, dropped ${dropped}\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs at most ${hand} more than the picture after\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}
+  nearest thing at least ${near} away, below 0.18 in ${close} of ${ticks} pictures, the eye stepped aside by at most ${aside}, less than a third filled for ${thin} seconds
+  seen again: ${again} looks, the most alike two are still different in ${nearest} of the picture
+  as part A follows rays, 96 steps: gave up mean ${tired / looks.max(1.0)}, most ${tiredest}. Wrong part of the picture: mean ${false_ / looks.max(1.0)}, most ${falsest}. Most steps for a mean ray ${toil}
   in endless rooms ${halls} looks, dull ${dull_halls}, mean score ${hall_score / halls.to_f32().max(1.0)}${told}")
 }
 

@@ -8,7 +8,7 @@ namespace fractal
 pub const SPAN: f32 = 200.0
 
 /// How many rays the planner may use for each picture. It rests once its plan is full.
-pub const RAYS: u32 = 8
+pub const RAYS: u32 = 12
 /// And how many while nothing is planned at all, as in the first seconds.
 pub const HASTE: u32 = 96
 
@@ -32,6 +32,9 @@ pub struct FractalState {
     priv waits: f32         // 1 while it waits for the next way
     priv seen: u32          // what the last feelers met, one bit each
     priv feeler: u32
+    priv leapt: u32         // where the last feelers leapt through something, one bit each
+    priv care: f32          // how much less than planned it believes distances because of that
+    priv gaze: V3           // how far it looks to the side, because there is more to see
     priv passed: u64        // how many fractals it has left behind
     priv aside: V3          // how far the eye has stepped aside from what came close to it
     priv going: V3          // and how fast it does
@@ -42,7 +45,7 @@ pub fn fractal_reset(seed: u32) -> FractalState {
     let (first, number) = first_of(seed.to_u64())
     let plan = Planner.new(seed.to_u64(), first, number)
     let way = Way.Plan.new(first, first, false)
-    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), felt: UNTOUCHED, shy: 0.0, waits: 0.0, seen: 0xff_ffff, feeler: 0, passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
+    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), felt: UNTOUCHED, shy: 0.0, waits: 0.0, seen: 0xff_ffff, feeler: 0, leapt: 0, care: 0.0, gaze: v3(0.0, 0.0, 0.0), passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
 }
 
 /// Goes on to `inputs.time`.
@@ -89,12 +92,23 @@ priv fn FractalState.step_aside(mut s: FractalState, dt: f32) {
     }
     // One ray per picture, each to another part of it: is there still enough to see?
     let (i, j) = (s.feeler % 4, s.feeler / 4)
-    let ray = march(g, v3((i.to_f32() / 3.0 - 0.5) * 0.46, (j.to_f32() / 5.0 - 0.5) * 1.0, 1.0).unit(), 0.004, 60)
+    let rd = v3((i.to_f32() / 3.0 - 0.5) * 0.46, (j.to_f32() / 5.0 - 0.5) * 1.0, 1.0).unit()
+    let ray = march(g, rd, 0.004, 60)
     let bit = 1u32 << s.feeler
     s.seen = if ray.hit { s.seen | bit } else { s.seen ^ (s.seen & bit) }
+    // And did it leap through something, with the distances as they were planned? So care stays for as long as there is a reason.
+    // The proof cannot look at every moment. A few such rays are thin edges, more of them are a wall
+    s.leapt = if leapt(g, rd, 0.004, 0.95 * ray.t) { s.leapt | bit } else { s.leapt ^ (s.leapt & bit) }
+    let care = ((s.leapt.popcount().to_f32() - 2.0) / 6.0).max(0.0).min(1.0)
+    s.care += (care - s.care) * (1.0 - std.f32.exp(-dt / (if care > s.care { 0.15 } else { 5.0 })))
     s.feeler = (s.feeler + 7) % 24
     let full = s.seen.popcount().to_f32() / 24.0
-    let hold = ((NEAR - d) / (0.6 * NEAR)).max((0.5 - full) / 0.25).max(0.0).min(1.0)
+    let lack = ((0.5 - full) / 0.25).max(0.0).min(1.0)
+    let hold = ((NEAR - d) / (0.6 * NEAR)).max(lack).max(0.0).min(1.0)
+    // when little is left to see, it turns towards that
+    let mass = v3(0.0, 0.0, 0.0)
+    for k in 0..24u32 { if s.seen >> k & 1 == 1 { mass = mass.add(v3(((k % 4).to_f32() / 3.0 - 0.5) * 0.46, (k / 4).to_f32() / 5.0 - 0.5, 0.0)) } }
+    s.gaze = s.gaze.add(mass.scale(0.35 * lack / (24.0 * full).max(1.0)).sub(s.gaze.scale(0.12)).scale(dt))
     s.shy += (hold - s.shy) * (1.0 - std.f32.exp(-dt / (if hold > s.shy { 0.5 } else { 6.0 })))
     s.going = s.going.add(go.sub(s.going).scale(1.0 - std.f32.exp(-dt / 0.12)))
     s.aside = s.aside.add(s.going.scale(dt))
@@ -116,21 +130,29 @@ priv fn touch_now(s: FractalState) -> Touch {
     // shy: from what it feels towards what it felt when this was planned
     let k = 0.9 * s.shy
     let halls = s.way.strength(u)
-    s.way.life(u).plus(breath(s.clock).scale(1.0 + 4.0 * s.waits)).plus(s.felt.scale(halls * (1.0 - k))).plus(s.way.known(u).scale(halls * k)).plus(stepped(s.aside))
+    s.way.life(u).plus(breath(s.clock).scale(1.0 + 4.0 * s.waits)).plus(s.felt.scale(halls * (1.0 - k))).plus(s.way.known(u).scale(halls * k)).plus(stepped(s.aside, s.gaze))
 }
 
-/// The eye and what it looks at, both moved, so that it looks the same way.
-priv fn stepped(by: V3) -> Touch {
+/// The eye and what it looks at, both moved, so that it looks the same way. `gaze`: how far to the side it looks.
+priv fn stepped(by: V3, gaze: V3) -> Touch {
     let t = UNTOUCHED
     t.eye = by
-    t.at = by
+    t.at = by.add(gaze.at_most(0.25))
     t
+}
+
+/// The picture of now. With care the rays take smaller steps. The detail stays as fine as it was.
+priv fn FractalState.write(s: FractalState, mut g: [f32; 192]) {
+    s.way.write(s.way.at(s.u), touch_now(s), mut g)
+    let less = 1.0 - 0.45 * s.care
+    g[12] *= less
+    g[23] /= less
 }
 
 /// Writes the 192 numbers of `gFractal`.
 pub fn fractal_fill(s: FractalState, mut out: [f32]) {
     let g: [f32; 192] = [0.0; 192]
-    s.way.write(s.way.at(s.u), touch_now(s), mut g)
+    s.write(mut g)
     for i in 0..std.num.min(out.len(), NUMBERS) { out[i] = g[i] }
 }
 
@@ -141,9 +163,13 @@ pub struct FractalWhere {
     pub level: u32          // the level that changes now
     pub passed: u64
     pub planned: u64        // how many are ready after this one
+    pub returns: u32        // how often the journey had to go back on the way it came
+    pub drops: u32          // how often it dropped a planned way before anybody saw it
     pub looked_at: u64      // how many the planner has dreamt
     pub near: f32           // how far the nearest thing is from the eye
     pub aside: f32          // how far the eye has stepped aside
+    pub shy: f32            // how much of what the phone feels is held back
+    pub full: f32           // the part of the picture that is filled, as the feelers say
     pub from: Genome
     pub to: Genome
 }
@@ -152,7 +178,7 @@ pub fn fractal_where(s: FractalState) -> FractalWhere {
     let g: [f32; 192] = [0.0; 192]
     s.way.write(s.way.at(s.u), touch_now(s), mut g)
     FractalWhere {
-        part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting
-        looked_at: s.plan.number, near: free(g), aside: s.aside.len(), from: s.way.from, to: s.way.to
+        part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting, returns: s.plan.returns, drops: s.plan.drops
+        looked_at: s.plan.number, near: free(g), aside: s.aside.len(), shy: s.shy, full: s.seen.popcount().to_f32() / 24.0, from: s.way.from, to: s.way.to
     }
 }
