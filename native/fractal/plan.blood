@@ -53,7 +53,7 @@ pub struct Planner {
 }
 
 /// How good a fractal and its way must be. After many tries it gets less strict, so that there is always a next one.
-priv fn wanted(tries: u32) -> f32 { (0.62 - 0.012 * tries.to_f32()).max(0.05) }
+priv fn wanted(tries: u32) -> f32 { (0.62 - 0.008 * tries.to_f32()).max(0.24) }
 
 /// A planner whose journey starts at `first`.
 pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
@@ -195,8 +195,10 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             p.glance.ray(p.g)
             if p.glance.done() {
                 p.hint = p.glance.sight(calm(p.dream.endless() || p.last.endless()))
-                if p.hint.score > p.best {
-                    p.best = p.hint.score
+                // a place is only as good as the path to it
+                let score = p.hint.score * (1.0 - 2.5 * p.blocked()).max(0.0)
+                if score > p.best {
+                    p.best = score
                     p.view = p.way.stand[STOPS[p.i.to_u64()]]
                 }
                 // the first really good place is taken
@@ -208,7 +210,7 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             p.glance.ray(p.g)
             if p.glance.done() {
                 p.hint = p.glance.sight(1.0)
-                if p.hint.score < wanted(p.tries) * 0.2 { return p.other_way() }
+                if p.hint.score < wanted(p.tries) * 0.35 { return p.other_way() }
                 p.i += 1
                 if p.i < 8 { p.start_between() } else { p.keep() }
             }
@@ -245,7 +247,7 @@ priv fn Planner.stop(p: Planner) -> f32 { STOPS[p.i.to_u64()].to_f32() / 8.0 }
 
 /// One stop of the way has been looked at. On the way it may be a little less good than at its ends.
 priv fn Planner.passed(mut p: Planner) {
-    if p.best < wanted(p.tries) * 0.4 { return p.other_way() }
+    if p.best < wanted(p.tries) * 0.6 { return p.other_way() }
     let (k, n) = (STOPS[p.i.to_u64()], REACH[p.i.to_u64()])
     p.way.stand[k] = p.view
     p.way.fill(k - n, n)
@@ -254,7 +256,6 @@ priv fn Planner.passed(mut p: Planner) {
     if p.i < 7 { return p.start_trust() }
     p.way.trust[0] = p.last.whole.trust
     p.way.trust[8] = p.dream.whole.trust
-    if p.blocked() > (if p.dream.endless() || p.last.endless() { 0.35 } else { 0.2 }) { return p.other_way() }
     p.i = 0
     p.start_between()
 }
@@ -281,15 +282,17 @@ priv fn Planner.next_place(mut p: Planner) {
     let up = turn.apply(v3(0.0, 1.0, 0.0))
     while p.place < PLACES {
         p.place += 1
-        let far = 0.12 * p.place.to_f32()
+        let far = 0.07 * p.place.to_f32()
         p.way.write(p.stop(), UNTOUCHED, mut p.g)
         bare_view(mut p.g)
         p.g[12] = p.way.trust[k]
         let from = eye.add(p.r.direction().scale(far * p.r.unit()))
-        let dir = ahead.add(p.r.direction().scale(0.95)).unit()
+        let dir = ahead.add(p.r.direction().scale(0.75)).unit()
         let ray = probe(p.g, from, dir, 0.002, 5.0, 120)
         if ray.hit && !ray.wrong && ray.t > 0.12 {
-            let back = p.r.between(0.24, 0.8).min(ray.t * 0.9)
+            // near enough to see it well, but the eye does not go far for it
+            let back = p.r.between(0.24, 0.8).min(ray.t * 0.9).max(ray.t - 0.35)
+            if back > 1.2 { continue }
             let look = dir.add(p.r.direction().scale(0.25))
             p.way.stand[k] = View { eye: from.add(dir.scale(ray.t - back)), turn: Quat.looking(look, up.add(p.r.direction().scale(0.4))) }
             return p.start_look()
@@ -298,16 +301,26 @@ priv fn Planner.next_place(mut p: Planner) {
     p.passed()
 }
 
-/// What part of the way the eye is inside of something, or nearly.
-priv fn Planner.blocked(mut p: Planner) -> f32 {
+/// On what part of the path to this stop and away from it the eye is inside of something, or rushes past something near.
+/// Only at the stops that are looked at last: before, the path is not sure.
+priv fn Planner.blocked(p: Planner) -> f32 {
+    let k = STOPS[p.i.to_u64()]
+    if k & 1 == 0 { return 0.0 }
     let n: f32 = 0.0
-    for k in 0..49u32 {
-        p.way.write(k.to_f32() / 48.0, UNTOUCHED, mut p.g)
-        p.g[31] = 0.0
-        if look(p.g, v3(0.0, 0.0, 0.0), 0.002).d < 0.03 * ZOOM * p.g[12] / ZOOM { n += 1.0 / 49.0 }
+    let g = p.g
+    let last = p.way.view((k - 1).to_f32() / 8.0).eye
+    for j in 1..17u64 {
+        p.way.write((k - 1).to_f32() / 8.0 + j.to_f32() / 64.0, UNTOUCHED, mut g)
+        g[31] = 0.0
+        let free = look(g, v3(0.0, 0.0, 0.0), 0.002).d / g[12]
+        let eye = v3(g[3], g[7], g[11])
+        if free < 0.035 || eye.sub(last).len() > RUSH * free.max(0.045) { n += 1.0 / 16.0 }
+        last = eye
     }
     n
 }
+/// The eye goes at most so far during a 64th of the way, measured by how far away the nearest thing is.
+priv const RUSH: f32 = 0.6
 
 priv fn Planner.start_trust(mut p: Planner) {
     p.trust = Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }

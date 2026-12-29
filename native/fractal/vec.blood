@@ -17,12 +17,30 @@ pub fn V3.unit(a: V3) -> V3 {
 }
 pub fn V3.mix(a: V3, b: V3, t: f32) -> V3 { a.add(b.sub(a).scale(t)) }
 
+/// The direction on the way from a to b, over a sphere at an even speed. Going straight, it would rush when they are nearly opposite.
+pub fn V3.swing(a: V3, b: V3, t: f32) -> V3 {
+    let (x, y) = (a.unit(), b.unit())
+    let c = x.dot(y).max(-1.0).min(1.0)
+    if c > 0.9999 { return y }
+    let side = y.sub(x.scale(c))
+    if side.len() < 1.0e-3 { side = if x.x.abs() < 0.7 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) } }
+    let across = side.sub(x.scale(side.dot(x))).unit()
+    let (sn, cs) = std.f32.sin_cos(std.f32.acos(c) * t)
+    x.scale(cs).add(across.scale(sn))
+}
+
 pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 /// Slow, fast, slow: neither its slope nor its bend jumps at the ends.
 pub fn ease(t: f32) -> f32 {
     let x = t.max(0.0).min(1.0)
     x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+}
+
+/// The same, but calmer in the middle: never faster than one and a half times the mean.
+pub fn glide(t: f32) -> f32 {
+    let x = t.max(0.0).min(1.0)
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// A turn in space.
