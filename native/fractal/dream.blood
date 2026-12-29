@@ -205,15 +205,17 @@ pub fn dream(seed: u64, not: u32, lead: u32) -> Genome {
 }
 
 pub const ROOMS: u32 = 4
+pub const RETURNING: u32 = 2
 /// Square and Bulb.
 pub const POWERS: u32 = 24
 
-/// Which ways the next fractal must not have: none of the ones this one has, and no rooms next to a power. A power squeezes all that is
-/// far away into dust, and endless rooms are far away everywhere, so halfway between the two there would be only noise.
+/// Which ways the next fractal must not have: none of the ones this one has. And rooms stand only next to mirrors, for on the way the other
+/// fractal is the ornament in every room. Mirrors give halls, arches and towns. A power squeezes all that is far away into dust, and what
+/// comes back to where it started covers every wall with grain.
 pub fn Genome.shuns(f: Genome) -> u32 {
     let not = f.ways
-    if f.ways & ROOMS != 0 { not = not | POWERS }
-    if f.ways & POWERS != 0 { not = not | ROOMS }
+    if f.ways & ROOMS != 0 { not = not | POWERS | RETURNING }
+    if f.ways & (POWERS | RETURNING) != 0 { not = not | ROOMS }
     not
 }
 
