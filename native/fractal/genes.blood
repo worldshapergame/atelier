@@ -60,7 +60,10 @@ pub fn Step.asleep(s: Step) -> Step {
     let r = s
     match s.kind {
         1 | 2 => { r.w = 0.0 }
-        3 => { r.a = v3(OPEN, OPEN, OPEN) }
+        3 => {
+            r.a = v3(OPEN, OPEN, OPEN)
+            r.w = 0.0
+        }
         4 => { r.a = v3(0.0, 0.0, 0.0) }
         5 => { r.a = v3(s.a.x, 1.0, 1.0) }
         6 => { r.w = OPEN }
@@ -210,6 +213,21 @@ pub fn Whole.write(w: Whole, mut g: [f32; 192], v: View) {
 }
 
 pub fn Genome.step(f: Genome, i: u32) -> Step { if i & 1 == 0 { f.a } else { f.b } }
+
+/// The same fractal, `u` times as large, and the eye goes with it. For endless rooms this is the same picture.
+pub fn Genome.resized(f: Genome, u: f32) -> Genome {
+    let r = f
+    r.a = f.a.resized(u)
+    r.b = f.b.resized(u)
+    r.whole.stone = f.whole.stone.scale(u)
+    if f.whole.power <= 0.0 { r.whole.round = f.whole.round * u }
+    if !f.endless() {
+        r.whole.radius = f.whole.radius * u
+        r.whole.away = f.whole.away * u.max(1.0)
+    }
+    r.view.eye = f.view.eye.scale(u)
+    r
+}
 
 /// Writes a fractal that is not changing.
 pub fn Genome.write(f: Genome, mut g: [f32; 192]) {

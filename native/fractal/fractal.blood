@@ -22,7 +22,7 @@ pub struct FractalInputs {
 pub struct FractalState {
     priv plan: Planner
     priv way: Way.Plan      // where it is now
-    priv u: f32             // how far on this way, 0 to 1
+    priv u: f32             // the part of the time for this way that has passed, 0 to 1
     priv clock: f64         // its own time: it never jumps, even if the wallpaper slept for a night
     priv last: f64
     priv begun: bool
@@ -49,7 +49,7 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
     s.feel.update(inputs.sense, dt.to_f32())
     s.plan.felt = s.feel.touch()
     s.plan.work(if s.plan.waiting == 0 { HASTE } else { RAYS })
-    s.u += dt.to_f32() / SPAN
+    s.u += dt.to_f32() / (SPAN * s.way.long)
     if s.u >= 1.0 {
         if s.plan.take() is .Some(next) {
             s.way = next
@@ -63,13 +63,13 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
 
 /// Everything that touches the shape now. The inner life goes with the journey, so that the planner knows it before. Only its breath has a clock of its own.
 priv fn touch_now(s: FractalState) -> Touch {
-    life((s.passed.to_f64() + s.u.to_f64()) * SPAN.to_f64()).plus(breath(s.clock)).plus(s.plan.felt)
+    life((s.passed.to_f64() + s.way.at(s.u).to_f64()) * SPAN.to_f64()).plus(breath(s.clock)).plus(s.plan.felt)
 }
 
 /// Writes the 192 numbers of `gFractal`.
 pub fn fractal_fill(s: FractalState, mut out: [f32]) {
     let g: [f32; 192] = [0.0; 192]
-    s.way.write(s.u, touch_now(s), mut g)
+    s.way.write(s.way.at(s.u), touch_now(s), mut g)
     for i in 0..std.num.min(out.len(), NUMBERS) { out[i] = g[i] }
 }
 
@@ -87,7 +87,7 @@ pub struct FractalWhere {
 
 pub fn fractal_where(s: FractalState) -> FractalWhere {
     FractalWhere {
-        part: s.u, level: s.way.front(s.u).level, passed: s.passed, planned: s.plan.waiting
+        part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting
         looked_at: s.plan.number, from: s.way.from, to: s.way.to
     }
 }
