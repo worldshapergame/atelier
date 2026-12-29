@@ -69,6 +69,13 @@ test "a fixed size stays fixed" {
     assert g.scale == 0.4
 }
 
+test "on a very slow phone the movement keeps its speed" {
+    let c = Clock.new()
+    let now = 5_000_000_000i64
+    for _ in 0..41 { now += 250_000_000; let _ = c.tick(now) }
+    assert (c.seconds - 10.0).abs() < 0.3
+}
+
 test "the clock follows the screen, stops in a pause and hides long holes" {
     let c = Clock.new()
     let now = 5_000_000_000i64

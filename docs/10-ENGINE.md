@@ -75,12 +75,32 @@ After each picture the chip says how long the part took that grows with the pixe
 | warmth | from 80 % of the warmth at which Android slows the phone down, the wish falls to 2.8 ms |
 | steps of a ray | 96, fewer only when the scale is already 0.10 |
 
-The movement depends on the time only, never on the number of pictures. After a pause it goes on where it was.
+The movement depends on the time only, never on the number of pictures. After a pause, or one long hole, it goes on where it was.
 The engine tells Android how long each picture takes (performance hints), so the processor and the chip run no faster than needed.
 
 ## The Dream mode
 
 `shaders/engine/dream.frag`. People see faces and animals where two sides are alike, where two dark places lie side by side above a third one, and where a form has a light side and a dark side but no clear edge. So the land of dreams is made of soft masses, each a little mirrored around its own leaning axis and never quite even. Hints of sockets, a ridge and a shadow bend the masses; nothing is drawn. Two lands lie over each other and grow through each other within a minute; when one cannot be seen, it moves on to another place. Light and shadow have different colours of an even wheel.
+
+## What was measured (version 0.2.0)
+
+A computer without a graphics chip did this, so **the times say nothing about a real phone**. That is what "Copy report" in the app is for.
+
+| What | Result |
+|---|---|
+| Virtual phone, Android 16, the same APK | opens; both modes; Android's own preview; wallpaper of home and lock screen; never ended badly |
+| Memory while the screen went off and on and the app came and went 25 times | 48 MB in all, 14 MB of it native, the same from the first to the last round; the same process all the time |
+| Pictures on the chip | 11 MB for a window of 720 x 1560 |
+| Vulkan's own checks (validation layer) | no complaint |
+| Large picture out of small ones, compared with the best possible picture (SSIM, 1 = equal) | one small picture 0.33, put together 0.66, both with 171 x 370 calculated points for 640 x 1386 shown |
+| Movement of the shape | wrong by 0.03 of a pixel where it moved 0.40 |
+| Looks at the shape for one ray, with the real parts B and C | 20 before, 9 now |
+| Colours of the Dream over 24 moments, red / green / blue of 255 | 76.5 / 73.2 / 75.0 |
+| Size | APK 0.4 MB, engine in it 0.3 MB |
+
+Still open: the speed and the warmth on the real phone; whether the finished shaders that are kept in `code_cache` shorten the start there (the software chip keeps nothing).
+
+Pictures: `images/`, the newest has the highest number.
 
 ## For the other parts
 

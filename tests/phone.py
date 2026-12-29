@@ -253,6 +253,7 @@ def attempt(folder):
     folder.mkdir(parents=True, exist_ok=True)
     install(phone)
     print(phone.shell(f'am start -W -n {APP}/.AtelierActivity | grep TotalTime').strip(), 'ms until the window is there')
+    wait_for(phone, 'Mode: Fractal')
     time.sleep(8)
     phone.shot(folder / 'window.png')
     press(phone, 'Mode: Fractal')
