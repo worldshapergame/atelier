@@ -115,7 +115,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
 | Large picture out of small ones, compared with the best possible picture (SSIM, 1 = equal), three moments | 0.71 / 0.65 / 0.75; without the smaller number for detail 0.67 / 0.64 / 0.69 |
 | The same on a slow phone | 4 pictures a second, scale 0.10: no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
-| Colours over 10 minutes, three journeys, red / green / blue of 100 | 39.0 / 38.6 / 38.8, 28.8 / 28.4 / 28.0, 23.5 / 23.4 / 23.5 |
+| Colours over 10 minutes, three journeys, red / green / blue of 100 | 43.3 / 42.9 / 43.6, 30.7 / 30.2 / 30.3, 25.1 / 25.0 / 24.9 |
 | Colours of the Dream over 24 moments, red / green / blue of 255 | 76.5 / 73.2 / 75.0 |
 | Rays that stop after 96 steps instead of 1500 tiny ones | up to 0.6 % of a picture is different in four of five moments; see "For the other parts" for the fifth. Not measured again with the newest part B |
 | Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
