@@ -92,6 +92,12 @@ priv fn between(a: [f32; 3], b: [f32; 3], part: f32) -> [f32; 3] {
     unit([a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part])
 }
 
+/// Where in the light a place is: seen along `rd`, `t` away (lightPlace).
+pub fn place(rd: [f32; 3], t: f32) -> [f32; 3] {
+    let k = t.ln()
+    [rd[0] * 1.7 + 0.65 * k, rd[1] * 1.7 + 0.50 * k, rd[2] * 1.7 + 0.90 * k]
+}
+
 pub fn surface(g: [[f32; 4]; 40], q: [f32; 3], fine: [f32; 3], broad: [f32; 3], rd: [f32; 3], open: f32, lit: f32, rough: f32) -> [f32; 3] {
     let n = between(broad, fine, g[3][2])
     let mirror = between(broad, fine, g[3][3])

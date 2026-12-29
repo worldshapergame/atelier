@@ -83,9 +83,9 @@ mediump vec3 lightEmit(mediump vec4 lo, mediump vec4 hi, vec3 balance) {
     return c * gLight[29].w;
 }
 
-// Where in the light a place is. Nearness counts for less than its measure, so patterns keep their size on the screen
-// when the fractal is near or far.
-vec3 lightPlace(vec3 p, float t) { return p * inversesqrt(t); }
+// Where in the light a place is. On the screen the patterns have the same size however near the fractal is, for one flies
+// into it without end; how near a place is only shifts them, by the same for each doubling, so relief of every size bends them.
+vec3 lightPlace(vec3 p, float t) { return p * (1.7 / t) + vec3(0.65, 0.50, 0.90) * log(t); }
 
 // The light of a place on the surface, when all about it is known. fine: its normal; broad: that of the form it is part
 // of, without its detail; open: how free it is to its surroundings, 0 to 1; lit: how freely the first lamp shines on it;

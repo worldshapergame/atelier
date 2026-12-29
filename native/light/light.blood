@@ -215,11 +215,11 @@ priv fn compose(mut s: LightState, scale: f32) {
     let film = 980.0 + breath + 90.0 * f[26] + 60.0 * f[27] + 85.0 * f[30] - 180.0 * f[31] + 120.0 * f[38] + 110.0 * f[47]
         + 70.0 * f[48] + 50.0 * f[58]
         + 60.0 * f[61] + 70.0 * f[65] + 60.0 * f[78] + 60.0 * f[74]
-    g[0] = [within(film, 520.0, 1300.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 100.0]
+    g[0] = [within(film, 520.0, 1300.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 170.0]
     let layers = 760.0 + 230.0 * clock(t, 73.0, b[2]).sin() + 90.0 * clock(t, 29.0, b[3]).sin() + 150.0 * f[45] + 90.0 * f[46]
         + 130.0 * f[37] + 110.0 * f[56] + 60.0 * f[19] + 50.0 * f[34].sin()
         + 70.0 * f[59] + 60.0 * f[64] + 60.0 * f[67] + 50.0 * f[72]
-    g[1] = [within(layers, 480.0, 1080.0), 165.0 + 60.0 * f[4], 170.0, 60.0 + 50.0 * f[5]]
+    g[1] = [within(layers, 480.0, 1080.0), 165.0 + 60.0 * f[4], 170.0, 110.0 + 50.0 * f[5]]
     // Which way is down for the film. (Where nothing says so, down is down on the screen)
     let down = light.shade.unit([f[8] + 0.2 * f[4], f[9] - 0.35, f[10] * 0.7 + 0.2 * f[6]])
     // How strongly the first lamp shines: with the sun's height, and with the light round the phone
@@ -371,9 +371,10 @@ priv fn balance(mut s: LightState, dt: f32, slow: f32) {
             let z = (1.0 - r2).max(0.0).sqrt()
             let way: [f32; 3] = [0.0; 3]
             for i in 0..3u64 { way[i] = side[i] * r * cos + up[i] * r * sin - rd[i] * z }
-            let far = (0.8 + 2.4 * evenly(n, 4)).sqrt()
+            // (from very near to far)
+            let far = (evenly(n, 4) * 5.0 - 3.0).exp()
             let open = 0.35 + 0.65 * evenly(n, 5)
-            light.shade.surface(g, [rd[0] * far, rd[1] * far, rd[2] * far], way, way, rd, open, open, 0.03)
+            light.shade.surface(g, light.shade.place(rd, far), way, way, rd, open, open, 0.03)
         }
         let seen = light_shown(c)
         for i in 0..3u64 { mean[i] += seen[i] / PROBES.to_f32() }
