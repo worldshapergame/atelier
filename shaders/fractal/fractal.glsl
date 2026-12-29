@@ -79,12 +79,14 @@ float mapFractal(vec3 pw, float foot) {
     float enough = g5.w * g3.x / foot;                    // with this much magnification, what is left is smaller than a pixel
     vec3 p0 = p, was = p;
     float dr = 1.0, r2 = dot(p, p), drWas = 1.0, dr0 = 1.0, bend = 0.0, bendWas = 0.0;
+    bool thrown = false, room = false;                    // a room threw it far out for a moment. The next one brings it back, so nothing can be said there
     for (int i = 0; i < most; i++) {
 #ifdef FRAC_COUNT
         fracLevels++;
 #endif
         int k = i == now ? 4 : (i < now ? 0 : 2) + (i & 1), o = 8 + 8 * k;
         was = p;
+        thrown = room && r2 > 9.0;
         drWas = dr;
         bendWas = bend;
         vec4 lo = gFractal[o + 1], ball = gFractal[o + 3], m = gFractal[o];
@@ -103,7 +105,8 @@ float mapFractal(vec3 pw, float foot) {
             dr0 = mix(dr0, dr, w);
         }
         r2 = dot(p, p);
-        if (r2 > g5.y || dr > enough) break;
+        room = kind == 3;
+        if (r2 > g5.y || dr > enough && !(room && r2 > 9.0)) break;
     }
     float d, curl = 1.0 - g5.z;
     if (r2 > g5.y) {                                      // got away: far from everything
@@ -117,8 +120,7 @@ float mapFractal(vec3 pw, float foot) {
         float e = fracStone(was);
         e /= drWas + bendWas * max(e, 0.0) * curl;
         // The last level comes in by degrees, as it grows from smaller than a pixel to a pixel. So no edge shows where neighbours stop at different levels.
-        // What is left is near, at most about a room away, also if the last fold threw the place far out for a moment.
-        if (dr > enough) d = mix(min(e, 3.0 / drWas), min(d, 3.0 / dr), clamp(log2(enough / drWas) / log2(dr / drWas), 0.0, 1.0));
+        if (dr > enough) d = thrown ? d : mix(e, d, clamp(log2(enough / drWas) / log2(dr / drWas), 0.0, 1.0));
         else d = mix(e, d, g3.y - float(most - 1)) - g5.z * 20.0 / dr;      // no level left. A power that never gets away: this is inside
     }
     d *= g3.x;
