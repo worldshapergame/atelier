@@ -261,7 +261,41 @@ Philipi: "everything in blood". All native code is written in the Blood programm
 
 # Added by A (engine): conventions, so that the four parts fit without asking
 
-Everything above is Philipi's design, unchanged. This part only says what A decides. The language is Blood, pinned to **v0.0.26** (`tools/pins.json` on `atelier/engine`). The exact Blood signatures follow here as soon as A has compiled them.
+Everything above is Philipi's design, unchanged. This part only says what A decides. The language is Blood, pinned to **v0.0.26** (`workspace.blood` on `atelier/engine`).
+
+## The functions of the contract in Blood
+
+Compiled and tested by A with stand-ins (`native/engine/standin/` and `native/engine/contract_tests.blood` on `atelier/engine`).
+
+Blood has no global variables. So what a part remembers between two pictures is a value that the engine keeps and hands back: `FractalState`, `LightState`. The readings of the phone come from other threads, so part D gives a handle (`u64`) that is safe from any thread.
+
+```blood
+// B: folder native/fractal, Package { name: "fractal" }, namespace fractal
+pub struct FractalInputs { pub time: f64, pub sense: [f32; 96], pub pixel_angle: f32, pub seed: u32 }   // sense: channel i is at 4 * i .. 4 * i + 3
+pub struct FractalState { .. }                                                                          // B's own
+pub fn fractal_reset(seed: u32) -> FractalState
+pub fn fractal_update(mut s: FractalState, inputs: FractalInputs)
+pub fn fractal_fill(s: FractalState, mut out: [f32])        // 192 numbers
+
+// C: folder native/light, Package { name: "light" }, namespace light
+pub struct LightInputs { pub time: f64, pub sense: [f32; 96], pub render_scale: f32 }
+pub struct LightState { .. }
+pub fn light_reset(seed: u32) -> LightState
+pub fn light_update(mut s: LightState, inputs: LightInputs)
+pub fn light_fill(s: LightState, mut out: [f32])            // 160 numbers
+
+// D: folder native/senses, Package { name: "senses" }, namespace senses
+pub fn senses_open() -> u64                                                               // Senses.kt calls it (over JNI) and gives the number to the engine
+pub fn senses_push(h: u64, name: str, values: [f32], timestamp_seconds: f64) -> bool      // any thread
+pub fn senses_update(h: u64, time: f64)                                                   // the thread of the pictures
+pub fn senses_fill(h: u64, mut out: [f32])                                                // 96 numbers
+pub fn senses_close(h: u64)
+```
+
+- No `needs` and no `fails` on these functions, and no memory taken from the heap in `update` and `fill` (test it with `std.perf.heap_allocs()`).
+- **Shader text:** `shaders/fractal/fractal.glsl` and `shaders/light/light.glsl` are the only source. A's build reads these two files, so `fractal_glsl()` and `light_glsl()` are not needed.
+- **`workspace.blood`** at the root belongs to A. For your own tests, give your branch a `workspace.blood` with only your folder in it. A puts them together at the end.
+- **D and Kotlin:** `object Senses { fun start(ctx: Context): Long; fun stop() }`. `start` returns the handle. The library is `System.loadLibrary("atelier")`; D's JNI functions are Blood `@export`s in `native/senses`, no C needed (`pkg/jni`, `Package { ffi: Ffi { symbols: ["Java_com_brainiac_atelier_Senses_*", "@indirect"] } }`).
 
 ## Conventions of A's main
 
