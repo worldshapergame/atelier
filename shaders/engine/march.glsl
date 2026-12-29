@@ -71,7 +71,7 @@ void main() {
     vec4 c = textureGatherOffset(engDepthPrev, at, ivec2(-1, 1)), d = textureGatherOffset(engDepthPrev, at, ivec2(1, 1));
     a = min(min(a, b), min(c, d));
     wall = min(min(min(a.x, a.y), min(a.z, a.w)), ENG_FAR) * engBefore.z;
-    if (turn != (int(gMeta.x) * 7 & 15)) t = wall;
+    t = turn != (int(gMeta.x) * 7 & 15) ? wall : min(sure, wall);     // (the thick ray may have gone through it too)
   }
   int most = int(gMeta.y);
   float d = 0.0, before = 0.0, went = 0.0, more = 1.35;

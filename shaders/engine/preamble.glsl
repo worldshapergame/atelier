@@ -40,10 +40,6 @@ layout(set = 0, binding = 9) uniform sampler2D engFlowNow;
 layout(set = 0, binding = 10) uniform sampler2D engFlowPrev;
 layout(set = 0, binding = 11) uniform sampler2D engDepthPrev;
 
-// For part C (`#ifdef gFine`): how wide a pixel of the screen is, in pixels of the calculated picture. Each point is measured many times at different places,
-// so what differs from pixel to pixel is not noise to be made soft, it is detail that will be seen: differences between neighbours count with gFine.
-// Where pictures come slowly, each stands for itself, and it is 1.
-#define gFine mix(engIn.x / engOut.x, 1.0, engBefore.w)
 const float ENG_FAR = 40.0;
 
 // Bright light becomes white softly and evenly in red, green and blue. Below 0.76 nothing changes, so no colour gets a tint. (Khronos "PBR neutral")

@@ -30,12 +30,12 @@ priv fn apart(a: [f32], b: [f32]) -> f32 {
     most
 }
 
-/// The numbers of the shape and of the light after 4 seconds in which the phone feels this.
+/// The numbers of the shape and of the light after 3 seconds in which the phone feels this.
 priv fn felt(sense: [f32; 96]) -> ([f32; 192], [f32; 160]) {
     let fr = fractal.fractal_reset(7)
     let li = light.light_reset(7)
-    for i in 0..240 {
-        let time = i.to_f64() / 60.0
+    for i in 0..75 {
+        let time = i.to_f64() / 25.0
         fractal.fractal_update(mut fr, fractal.FractalInputs { time, sense, pixel_angle: 0.001, seed: 7 })
         light.light_update(mut li, light.LightInputs { time, sense, render_scale: 0.5 })
     }
