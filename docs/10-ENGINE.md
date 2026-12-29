@@ -78,9 +78,9 @@ The times go to the governor and, every 30 pictures, to the senses (channel 16: 
 
 **The tones** (`engMood` and `engTone` in `shaders/engine/preamble.glsl`) turn light into what the screen can show. Three things move them, all by the mean of red, green and blue, so no colour gains on the others:
 
-- *The light around the phone* (channel 9): in the sun strong light and deep shadow, in a dark room darker and softer, as eyes like it. Part C keeps the brightness of its light even on purpose, so before 0.4.0
+- *The light around the phone* (channel 9): in the sun strong light and deep shadow, in a dark room less light, but the shadows stay deep, or it would look milky. Part C keeps the brightness of its light even on purpose, so before 0.4.0
   sun or darkness changed only a quarter of the picture within 4 seconds. Now it is more than half.
-- *A phone that gets too hot* (channel 16, from 80 % of the warmth at which Android slows it down): darker and softer. Dark pixels take less power on such a screen.
+- *A phone that gets too hot* (channel 16, from 80 % of the warmth at which Android slows it down): darker, too. Dark pixels take less power on such a screen.
 - *A pale picture* (`native/core/tone.blood`): close to a wide wall everything is bright and nothing has a shadow; it looked like blotches. The engine measures the picture it has shown. When it is brighter than 0.38 on the
   whole, the tones get deeper within a few seconds, until it is not, or they are as deep as they go. Pictures with dark places stay as they are.
 
@@ -134,9 +134,9 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
 | A slow phone, 4 pictures a second, scale 0.10 (0.3.0) | no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
-| Colours over 10 minutes, four journeys, red / green / blue of 100 | 28.8 / 29.0 / 29.1, 28.7 / 28.1 / 27.7, 22.4 / 22.4 / 22.6, 29.8 / 29.9 / 29.5 |
+| Colours over 10 minutes, four journeys, red / green / blue of 100 | 32.7 / 33.5 / 33.1, 31.7 / 31.6 / 32.6, 25.6 / 25.3 / 25.6, 35.1 / 34.5 / 34.1 |
 | Steps in soft colours (banding), 8 moments of 4 journeys | 4 hard steps in 22,081 soft places |
-| One sense changes, and 4 seconds later: which part of the picture is clearly another (the same second of the same journey, picture 18) | turning quickly 81 %, being pulled 63 %, tilted 76 %, shaken 75 %, another magnetic field 61 %, held another way 82 %, turned to the east 87 %, up a mountain 72 %, falling air pressure 79 %, out into daylight 48 %, into the dark 50 %, covered 72 %, 8000 steps 75 %, battery empty and warm 76 %, midnight in summer 90 %, screen turned 78 %, loud, with music 69 %, hot, memory full 61 %, losing power, saver on 73 %, on for ten days 76 %, screen bright, dark theme, headphones 70 %, sensors without a name 78 %, another, slow connection 41 % |
+| One sense changes, and 4 seconds later: which part of the picture is clearly another (the same second of the same journey, picture 18) | turning quickly 81 %, being pulled 63 %, tilted 76 %, shaken 75 %, another magnetic field 61 %, held another way 82 %, turned to the east 87 %, up a mountain 72 %, falling air pressure 79 %, out into daylight 48 %, into the dark 66 %, covered 72 %, 8000 steps 75 %, battery empty and warm 76 %, midnight in summer 90 %, screen turned 78 %, loud, with music 69 %, hot, memory full 70 %, losing power, saver on 73 %, on for ten days 76 %, screen bright, dark theme, headphones 70 %, sensors without a name 78 %, another, slow connection 41 % |
 | Colours of the Dream over 24 moments, red / green / blue of 255 (0.3.0) | 76.5 / 73.2 / 75.0 |
 | Does each ray find the right wall? Compared with rays of tiny steps, 8 moments | right in 99 % of the picture and more in six of them. In two (seed 350 at 55 s, seed 64 at 20 s) 6 and 8 % were wrong, with stairs; then 5 and 6 %, without stairs (picture 13). Measured with part B at 5a56917 |
 | Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
