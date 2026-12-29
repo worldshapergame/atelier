@@ -26,7 +26,7 @@ priv const FITS: u32 = 6        // and into rooms or out of them, each time with
 priv const WAY_TRUST_RAYS: u32 = 20
 
 @derive(Copy, Eq, Show)
-pub enum Stage { Dream, Size, Trust, View, Way, WayTrust, WayLook, Proof, Pace }
+pub enum Stage { Dream, Size, Trust, View, Way, WayTrust, WayLook, Proof, Pace, Show }
 
 @derive(Copy)
 pub struct Planner {
@@ -34,7 +34,7 @@ pub struct Planner {
     pub number: u64         // of the dream that is looked at now
     pub tries: u32          // since the last one that was kept
     pub made: [u64; 32]     // how many were kept of each mix of ways
-    pub lost: [u64; 9]      // how many dreams ended at each stage
+    pub lost: [u64; 10]      // how many dreams ended at each stage
     pub stage: Stage
     pub last: Genome        // the newest one that is sure to come
     pub ready: [Way.Plan; 2]
@@ -47,9 +47,9 @@ pub struct Planner {
     priv barred: u32        // the ways the next one must not have, if it is not just the ones that do not fit the last
     pub age: f64            // how far the inner life will be at `last`, in `SPAN`
     pub felt: Touch         // what the phone feels all the time
-    priv known: Touch       // what it felt when the way to `last` was planned
+    pub known: Touch        // what it felt when the way to `last` was planned
     pub hint: Sight         // what the judge saw last on a way
-    pub spent: [u64; 9]     // rays used in each stage
+    pub spent: [u64; 10]     // rays used in each stage
     priv down: bool         // the last wave went from the largest shapes to the finest
     priv again: u32         // how often it has tried to get to this dream
     priv dream: Genome
@@ -88,6 +88,8 @@ pub struct Planner {
     priv holes: u64         // those of them where most leapt
     priv severe: u64        // those where it is so many that nobody may ever see it
     priv lowered: u32       // the eighths of the way where distances are already believed less because of that, one bit each
+    priv moments: u32       // at how many moments the finished way is looked at
+    priv bad: [bool; 101]   // which of them are weak
     priv proof: [f32; 33]   // what the judge said of each moment of the way. Below 0: not looked at yet
     priv mended: u32        // the stops that have been looked for again, one bit each
     priv mending: bool
@@ -117,9 +119,9 @@ priv const LAST_RESORT: f32 = 10.0
 pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     let way = Way.Plan.new(first, first, false)
     Planner {
-        seed, number, tries: 0, made: [0; 32], lost: [0; 9], stage: .Dream, last: first, ready: [way; 2], waiting: 0
-        lead: 0, stubborn: 0, since: 0, spurned: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, drops: 0, now: way, before: way, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
-        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, severe: 0, lowered: 0, proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
+        seed, number, tries: 0, made: [0; 32], lost: [0; 10], stage: .Dream, last: first, ready: [way; 2], waiting: 0
+        lead: 0, stubborn: 0, since: 0, spurned: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 10], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, drops: 0, now: way, before: way, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
+        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, severe: 0, lowered: 0, moments: 1, bad: [false; 101], proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
     }
 }
 
@@ -147,15 +149,46 @@ pub fn Planner.find(mut p: Planner, not: u32) -> Genome {
 /// The first fractal of a journey, and the number of the dream after it.
 pub fn first_of(seed: u64) -> (Genome, u64) {
     let p = Planner.new(seed, dream(seed, 0, 0), 1)
-    p.age = 0.0         // so it is judged as the first picture shows it
-    let f = p.find(ROOMS)       // not every fractal can be reached from rooms, so no journey starts there
-    (f, p.number)
+    // Not every fractal can be reached from rooms, so no journey starts there. And it must look good while it waits for the first way
+    let best: Option<(Genome, u64)> = .None
+    let least: f32 = 9.0
+    for _ in 0..5 {
+        p.age = 0.0         // so it is judged as the first picture shows it
+        let f = p.find(ROOMS)
+        let flaw = flaws(f)
+        if flaw < least {
+            least = flaw
+            best = .Some((f, p.number))
+        }
+        if flaw < 0.5 * LOST { break }
+    }
+    best ?? (p.last, p.number)
+}
+
+/// What is wrong with a fractal while it only lives: the part of the rays that is lost at the worst of 6 moments, and 1 more for each
+/// moment that is weak.
+priv fn flaws(f: Genome) -> f32 {
+    let way = Way.Plan.new(f, f, false)
+    let g: [f32; 192] = [0.0; 192]
+    let (worst, weak): (f32, f32) = (0.0, 0.0)
+    for i in 0..6u32 {
+        way.write(1.0, way.life(1.0).plus(breath(10.0 * i.to_f64()).scale(5.0)), mut g)     // it breathes deeper while it waits
+        if sight(g, 7, 15, 0.0).score < WEAK { weak += 1.0 }
+        let lost: f32 = 0.0
+        for k in 0..64u32 {
+            let x = k.to_f32() + 0.5
+            let rd = v3(((x * 0.7548777).fract() - 0.5) * 0.52, ((x * 0.5698403).fract() - 0.5) * 1.15, 1.0).unit()
+            if stride(g, rd, 2.0 * PIXEL) < 0.0 { lost += 1.0 / 64.0 }
+        }
+        worst = worst.max(lost)
+    }
+    worst + weak
 }
 
 pub fn calm(endless: bool) -> f32 { if endless { 0.8 } else { 0.0 } }
 
 priv fn Stage.index(s: Stage) -> u64 {
-    match s { .Dream => 0, .Size => 1, .Trust => 2, .View => 3, .Way => 4, .WayTrust => 5, .WayLook => 6, .Pace => 7, .Proof => 8 }
+    match s { .Dream => 0, .Size => 1, .Trust => 2, .View => 3, .Way => 4, .WayTrust => 5, .WayLook => 6, .Pace => 7, .Proof => 8, .Show => 9 }
 }
 
 priv fn Planner.again(mut p: Planner) {
@@ -318,17 +351,12 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
         }
         .Proof => {
             if !p.glance.done() { p.glance.ray(p.g) } else if p.walks < (if p.tired + p.leaps > 1 { 96 } else { 32 }) {
-                // Do the rays of real pixels come to their ends, and to the right ones? When two do not, it asks more of them
-                let k = p.walks.to_f32() + 0.5
-                let rd = v3(((k * 0.7548777).fract() - 0.5) * 0.52, ((k * 0.5698403).fract() - 0.5) * 1.15, 1.0).unit()
-                let t = stride(p.g, rd, 2.0 * PIXEL)
-                if t < 0.0 { p.tired += 1 } else if leapt(p.g, rd, 2.0 * PIXEL, 0.97 * t) { p.leaps += 1 }
-                p.walks += 1
+                p.follow()
             } else {
                 let share = (p.tired + p.leaps).to_f32() / p.walks.to_f32()
                 let bit = 1u64 << p.place
                 p.jams = if share > JAM { p.jams | bit } else { p.jams ^ (p.jams & bit) }
-                p.severe = if share > 3.0 * JAM { p.severe | bit } else { p.severe ^ (p.severe & bit) }
+                p.severe = if share > 2.0 * JAM { p.severe | bit } else { p.severe ^ (p.severe & bit) }
                 p.holes = if share > JAM && p.leaps > p.tired { p.holes | bit } else { p.holes ^ (p.holes & bit) }
                 p.proof[p.place.to_u64()] = p.glance.sight(calm(p.dream.endless() || p.last.endless())).score.max(0.0) * (1.0 - 4.0 * share).max(0.0)
                 p.next_proof()
@@ -360,8 +388,13 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             if p.i > 64 {
                 if rushes(p.change) { return p.other_way() }
                 p.way.even(p.change)
-                p.keep()
+                p.start_show()
             }
+        }
+        .Show => {
+            if !p.glance.done() { return p.glance.ray(p.g) }
+            if p.walks < (if p.tired + p.leaps > 1 { 96 } else { 32 }) { return p.follow() }
+            p.judge_moment()
         }
     }
     if !walk && p.stage is .Way {
@@ -580,6 +613,69 @@ priv fn Planner.next_proof(mut p: Planner) {
     for i in 0..15u32 { if STOPS[i.to_u64()] == middle { p.i = i } }
     p.start_places()
 }
+
+/// Does a ray of a real pixel come to its end, and to the right one? When two do not, the judge asks more of them.
+priv fn Planner.follow(mut p: Planner) {
+    let k = p.walks.to_f32() + 0.5
+    let rd = v3(((k * 0.7548777).fract() - 0.5) * 0.52, ((k * 0.5698403).fract() - 0.5) * 1.15, 1.0).unit()
+    let t = stride(p.g, rd, 2.0 * PIXEL)
+    if t < 0.0 { p.tired += 1 } else if leapt(p.g, rd, 2.0 * PIXEL, 0.97 * t) { p.leaps += 1 }
+    p.walks += 1
+}
+
+/// The dress rehearsal. The proof looks at moments that lie evenly on the way, but where much changes the journey goes slowly, and then half a minute can
+/// lie between two of them. So at last the finished way is looked at every six seconds, as it will be shown.
+priv fn Planner.start_show(mut p: Planner) {
+    p.stage = .Show
+    p.i = 0
+    let n = std.num.min((p.way.long * SPAN / 6.0).to_u32(), SHOWS)
+    if n % 37 == 0 { n += 1 }       // it goes through them in steps of 37, so that a bad stretch is found soon
+    p.moments = n
+    p.bad = [false; 101]
+    p.next_moment()
+}
+priv const SHOWS: u32 = 100
+
+priv fn Planner.next_moment(mut p: Planner) {
+    p.place = p.i * 37 % p.moments
+    p.glance = p.fresh()
+    p.walks = 0
+    p.tired = 0
+    p.leaps = 0
+    p.write(p.way.at((p.place.to_f32() + 0.5) / p.moments.to_f32()))
+}
+
+priv fn Planner.judge_moment(mut p: Planner) {
+    let stuck = p.desperate() && (p.walked == 0 || !p.dream.endless())
+    let share = (p.tired + p.leaps).to_f32() / p.walks.to_f32()
+    // where it begins it is still the picture of the last one, which stands there anyway
+    let given = p.way.at((p.place.to_f32() + 0.5) / p.moments.to_f32()) < 0.05
+    if share > LOST && !given { return p.repair() }
+    p.bad[p.place.to_u64()] = !given && p.glance.sight(calm(p.dream.endless() || p.last.endless())).score < WEAK
+    p.i += 1
+    let (all, row, worst): (u32, u32, u32) = (0, 0, 0)
+    for k in 0..p.moments.to_u64() {
+        if p.bad[k] { row += 1; all += 1; worst = std.num.max(worst, row) } else { row = 0 }
+    }
+    // weak ones: one in ten, and no longer than 12 seconds. When it is stuck, one in four, and 24 seconds
+    if all * (if stuck { 4 } else { 10 }) > p.moments || worst > (if stuck { 4 } else { 2 }) { return p.repair() }
+    if p.i >= p.moments { return p.keep() }
+    p.next_moment()
+}
+/// This moment must not be shown so. It looks for another place for the stop next to it, once for each stop.
+priv fn Planner.repair(mut p: Planner) {
+    let u = p.way.at((p.place.to_f32() + 0.5) / p.moments.to_f32())
+    let stop = std.num.min(std.num.max((16.0 * u).round().to_u64(), 1), 15)
+    if p.mended >> stop.to_u32() & 1 == 1 { return p.other_way() }
+    p.lost[p.stage.index()] += 1
+    p.mended |= 1 << stop.to_u32()
+    p.mending = true
+    for i in 0..15u32 { if STOPS[i.to_u64()] == stop { p.i = i } }
+    p.start_places()
+}
+/// No picture is ever shown in which more than this part of the rays do not come to their ends, or leap through something.
+priv const LOST: f32 = 0.09
+
 /// What scores less than this is weak: empty, flat, grain, or the eye is stuck.
 priv const WEAK: f32 = 0.12
 /// When more than this part of the rays gets stuck or leaps through something, the picture is wrong there.
@@ -744,7 +840,7 @@ priv fn Planner.choose_lead(mut p: Planner, seed: u64) {
     let not = p.shuns()
     if (not | p.left) & 31 != 31 { not |= p.left }
     if p.lead != 0 && p.lead & not == 0 {
-        if p.stubborn < 60 && p.looked < p.since + 150_000 { return }
+        if p.stubborn < 60 && p.looked < p.since + (if p.lead == ROOMS { 50_000 } else { 150_000 }) { return }
         p.spurned |= p.lead
     }
     if (not | p.spurned) & 31 == 31 { p.spurned = 0 }
@@ -753,11 +849,8 @@ priv fn Planner.choose_lead(mut p: Planner, seed: u64) {
     p.since = p.looked
     let r = Rand.new(seed ^ 0x1ead)
     p.lead = 0
-    // rooms can follow only one kind and are the hardest to reach, so they get three tickets
-    while p.lead == 0 || p.lead & not != 0 {
-        let x = r.pick(7)
-        p.lead = if x >= 5 { ROOMS } else { 1 << x }
-    }
+    // Rooms can follow only one kind, and few ways lead there on which all rays come to their ends. So they get a short try each time
+    while p.lead == 0 || p.lead & not != 0 { p.lead = 1 << r.pick(5) }
 }
 
 /// Picks the next place to look from, or ends the search.
