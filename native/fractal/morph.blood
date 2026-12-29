@@ -13,11 +13,14 @@ pub struct Way.Plan {
     pub trust: [f32; 9]     // how far distances may be believed at each eighth of the way, measured
     pub pace: [f32; 65]     // how slow it goes at each 64th of the way: where the picture changes much, it takes more time. The mean is 1
     pub long: f32           // how long all of it takes, in `SPAN`
+    pub age: f64            // how far the inner life is at its start, in `SPAN`
+    pub until: f64          // and at its end
+    priv turned: bool       // it is another way, gone backwards
 }
 
 /// A way that nobody has looked at yet: the eye goes around the middle, as near to it as at the two ends.
 pub fn Way.Plan.new(from: Genome, to: Genome, large_first: bool) -> Way.Plan {
-    let p = Way.Plan { from, to, large_first, stand: [from.view; 17], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 65], long: 1.0 }
+    let p = Way.Plan { from, to, large_first, stand: [from.view; 17], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 65], long: 1.0, age: 0.0, until: 1.0, turned: false }
     p.stand[16] = to.view
     p.stand[8] = halfway(from.view, to.view)
     p.fill(0, 8)
@@ -32,7 +35,7 @@ priv const USUAL: f32 = 45.0
 pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 65]) {
     let mean: f32 = 0.0
     for c in change { mean += c / 65.0 }
-    p.long = (mean / USUAL).max(0.75).min(2.6)
+    p.long = (mean / USUAL).max(0.75).min(2.0)
     let w: [f32; 65] = [1.0; 65]
     for i in 0..65u64 { w[i] = (change[i] / mean.max(1.0e-6)).max(0.3).min(4.0) }
     let all: f32 = 0.0
@@ -44,12 +47,18 @@ pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 65]) {
     for i in 0..65u64 { p.pace[i] /= all }
 }
 
-/// The same way back. It was good once, so it is good now.
+/// The inner life at part u of the way. It belongs to the way, so that the planner sees exactly what will be shown.
+pub fn Way.Plan.life(p: Way.Plan, u: f32) -> Touch { life((p.age + (p.until - p.age) * u.to_f64()) * SPAN.to_f64()) }
+
+/// The same way back, with the inner life going back too: every picture of it was looked at and found good.
 pub fn Way.Plan.back(p: Way.Plan) -> Way.Plan {
     let r = p
     r.from = p.to
     r.to = p.from
     r.large_first = !p.large_first
+    r.age = p.until
+    r.until = p.age
+    r.turned = !p.turned
     for i in 0..17u64 { r.stand[i] = p.stand[16 - i] }
     for i in 0..9u64 { r.trust[i] = p.trust[8 - i] }
     for i in 0..65u64 { r.pace[i] = p.pace[64 - i] }
@@ -173,6 +182,20 @@ pub fn Touch.plus(a: Touch, b: Touch) -> Touch {
     }
 }
 
+/// Softly no more than `most`: small numbers stay what they are, large ones get close to it and never past it.
+priv fn at_most(x: f32, most: f32) -> f32 { x / (1.0 + x * x / (most * most)).sqrt() }
+priv fn V3.at_most(v: V3, most: f32) -> V3 { v.scale(1.0 / (1.0 + v.dot(v) / (most * most)).sqrt()) }
+
+/// The same touch, but never so strong that the picture is not the planned one any more. One sense alone goes through as it is.
+/// Without this all of them together would carry the eye off into a wall or out into nothing.
+pub fn Touch.held(t: Touch) -> Touch {
+    Touch {
+        turn: t.turn.at_most(0.16), turn2: t.turn2.at_most(0.16), shift: t.shift.at_most(0.08), shift2: t.shift2.at_most(0.08)
+        grow: at_most(t.grow, 0.12), ball: at_most(t.ball, 0.25), sides: at_most(t.sides, 0.12), special: at_most(t.special, 0.2), stone: at_most(t.stone, 0.5)
+        wave: t.wave.at_most(0.05), wave_at: t.wave_at, eye: t.eye.at_most(0.08), at: t.at.at_most(0.08)
+    }
+}
+
 priv fn small_turn(v: V3) -> Quat {
     let l = v.len()
     if l < 1.0e-6 { STILL } else { Quat.around(v.scale(1.0 / l), l) }
@@ -217,7 +240,8 @@ pub fn Way.Plan.write(p: Way.Plan, u: f32, t: Touch, mut g: [f32; 192]) {
     v.turn = v.turn.after(Quat.looking(v3(t.at.x - t.eye.x, t.at.y - t.eye.y, 0.5), v3(0.0, 1.0, 0.0)))
     w.write(mut g, v)
     let one = (f.level & 1) == 1
-    let now = Step.between(p.from.step(f.level), p.to.step(f.level), f.t)
+    // what of a level changes first and what last has an order, and backwards it is the other one
+    let now = if p.turned { Step.between(p.to.step(f.level), p.from.step(f.level), 1.0 - f.t) } else { Step.between(p.from.step(f.level), p.to.step(f.level), f.t) }
     first.a.touched(t, false).write(mut g, 0)
     first.b.touched(t, true).write(mut g, 1)
     second.a.touched(t, false).write(mut g, 2)

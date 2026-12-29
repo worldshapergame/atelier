@@ -8,7 +8,7 @@ namespace fractal
 pub const SPAN: f32 = 200.0
 
 /// How many rays the planner may use for each picture. It rests once its plan is full.
-pub const RAYS: u32 = 6
+pub const RAYS: u32 = 8
 /// And how many while nothing is planned at all, as in the first seconds.
 pub const HASTE: u32 = 64
 
@@ -28,6 +28,8 @@ pub struct FractalState {
     priv begun: bool
     priv feel: Feel
     priv passed: u64        // how many fractals it has left behind
+    priv aside: V3          // how far the eye has stepped aside from what came close to it
+    priv going: V3          // and how fast it does
 }
 
 /// A new journey. The same seed gives the same one. This looks at some fractals until it finds a good first one, so it takes a moment.
@@ -35,7 +37,7 @@ pub fn fractal_reset(seed: u32) -> FractalState {
     let (first, number) = first_of(seed.to_u64())
     let plan = Planner.new(seed.to_u64(), first, number)
     let way = Way.Plan.new(first, first, false)
-    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), passed: 0 }
+    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
 }
 
 /// Goes on to `inputs.time`.
@@ -59,11 +61,47 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
             s.u = 1.0       // the next one is not found yet: this one lives on
         }
     }
+    s.step_aside(dt.to_f32())
 }
+
+/// The planner keeps the eye off every wall, but it cannot know what the phone will feel. When something comes closer than
+/// `NEAR`, the eye gives way, the faster the closer it is, and goes back slowly afterwards.
+priv fn FractalState.step_aside(mut s: FractalState, dt: f32) {
+    let g: [f32; 192] = [0.0; 192]
+    s.way.write(s.way.at(s.u), touch_now(s), mut g)
+    let d = free(g)
+    let go = s.aside.scale(-0.8)
+    if d < NEAR {
+        // where there is more room. In the middle between two walls that is nowhere, and it stays
+        let e: f32 = 0.06
+        let room = v3(open_at(g, v3(e, 0.0, 0.0)) - open_at(g, v3(-e, 0.0, 0.0)), open_at(g, v3(0.0, e, 0.0)) - open_at(g, v3(0.0, -e, 0.0)), open_at(g, v3(0.0, 0.0, e)) - open_at(g, v3(0.0, 0.0, -e)))
+        go = go.add(room.scale(0.5 / e * (NEAR - d).min(0.3)))
+    }
+    s.going = s.going.add(go.sub(s.going).scale(1.0 - std.f32.exp(-dt / 0.12)))
+    s.aside = s.aside.add(s.going.scale(dt))
+}
+/// The free ball that the shader cuts out around the eye has a radius of 0.18. A wall inside of it shows a flat cut.
+priv const NEAR: f32 = 0.12
+
+/// How far the nearest thing is from a place near the eye, without the free ball.
+priv fn open_at(g: [f32; 192], p: V3) -> f32 {
+    let bare = g
+    bare[31] = -1.0
+    look(bare, p, 0.001).d
+}
+priv fn free(g: [f32; 192]) -> f32 { open_at(g, v3(0.0, 0.0, 0.0)) }
 
 /// Everything that touches the shape now. The inner life goes with the journey, so that the planner knows it before. Only its breath has a clock of its own.
 priv fn touch_now(s: FractalState) -> Touch {
-    life((s.passed.to_f64() + s.way.at(s.u).to_f64()) * SPAN.to_f64()).plus(breath(s.clock)).plus(s.plan.felt)
+    s.way.life(s.way.at(s.u)).plus(breath(s.clock)).plus(s.plan.felt).plus(stepped(s.aside))
+}
+
+/// The eye and what it looks at, both moved, so that it looks the same way.
+priv fn stepped(by: V3) -> Touch {
+    let t = UNTOUCHED
+    t.eye = by
+    t.at = by
+    t
 }
 
 /// Writes the 192 numbers of `gFractal`.
@@ -81,13 +119,17 @@ pub struct FractalWhere {
     pub passed: u64
     pub planned: u64        // how many are ready after this one
     pub looked_at: u64      // how many the planner has dreamt
+    pub near: f32           // how far the nearest thing is from the eye
+    pub aside: f32          // how far the eye has stepped aside
     pub from: Genome
     pub to: Genome
 }
 
 pub fn fractal_where(s: FractalState) -> FractalWhere {
+    let g: [f32; 192] = [0.0; 192]
+    s.way.write(s.way.at(s.u), touch_now(s), mut g)
     FractalWhere {
         part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting
-        looked_at: s.plan.number, from: s.way.from, to: s.way.to
+        looked_at: s.plan.number, near: free(g), aside: s.aside.len(), from: s.way.from, to: s.way.to
     }
 }
