@@ -322,21 +322,31 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
 }
 
 /// Looks closely at one second of a journey: lost rays with all that touches the shape, seen by the processor and by the graphics driver.
-/// Does the journey flow with so many pictures a second? How long it stands because no way is ready, without drawing.
+/// Does the journey flow with so many pictures a second? How long it stands because no way is ready, and what the judge says every 5 seconds, without drawing.
 priv fn flow(seed: u64, seconds: u64, rate: u64) needs { std.sys.Stdio } {
     let s = fractal.fractal_reset(seed.to_u32())
     let (first, later, bare, returns, drops, ways): (u64, u64, u64, u32, u32, u64) = (0, 0, 0, 0, 0, 0)
+    let (looks, weak, flat, score): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let g: [f32; 192] = [0.0; 192]
     for i in 0..seconds * rate {
         let time = i.to_f64() / rate.to_f64()
         fractal.fractal_update(mut s, fractal.FractalInputs { time, sense: [0.0; 96], pixel_angle: 0.000866, seed: seed.to_u32() })
         let at = fractal.fractal_where(s)
         if at.part >= 1.0 { if at.passed == 0 { first += 1 } else { later += 1 } }
         if at.planned == 0 { bare += 1 }
+        if i % (rate * 5) == 0 {
+            fractal.fractal_fill(s, mut g)
+            let v = fractal.sight_on_way(g, at.from, at.to)
+            looks += 1.0
+            if v.score < 0.12 { weak += 1.0 }
+            if v.is_flat() { flat += 1.0 }
+            score += v.score.max(0.0)
+        }
         returns = at.returns
         drops = at.drops
         ways = at.passed
     }
-    std.sys.Stdio.eprintln("seed $seed, $rate pictures a second, ${seconds} s: $ways ways, stood ${first.to_f32() / rate.to_f32()} s at the start and ${later.to_f32() / rate.to_f32()} s later, nothing in store for ${bare / rate} s, went back $returns times, dropped $drops")
+    std.sys.Stdio.eprintln("seed $seed, $rate pictures a second, ${seconds} s: $ways ways, stood ${first.to_f32() / rate.to_f32()} s at the start and ${later.to_f32() / rate.to_f32()} s later, nothing in store for ${bare / rate} s, went back $returns times, dropped $drops, weak ${(weak / looks * 1000.0).round() / 10.0} flat ${(flat / looks * 1000.0).round() / 10.0} of 100, score ${score / looks}")
 }
 
 /// How long the processor takes for a picture, and for the start.
