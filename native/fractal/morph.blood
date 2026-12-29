@@ -159,9 +159,7 @@ pub fn Way.Plan.write(p: Way.Plan, u: f32, t: Touch, mut g: [f32; 192]) {
     v.turn = v.turn.after(Quat.looking(v3(t.at.x - t.eye.x, t.at.y - t.eye.y, 0.5), v3(0.0, 1.0, 0.0)))
     w.write(mut g, v)
     let one = (f.level & 1) == 1
-    // half even, half with rest at both ends: the change never stands still, and never starts with a jerk
-    let along = f.t * 0.5 + ease(f.t) * 0.5
-    let now = Step.between(p.from.step(f.level), p.to.step(f.level), along)
+    let now = Step.between(p.from.step(f.level), p.to.step(f.level), f.t)
     first.a.touched(t, false).write(mut g, 0)
     first.b.touched(t, true).write(mut g, 1)
     second.a.touched(t, false).write(mut g, 2)

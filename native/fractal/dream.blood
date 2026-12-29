@@ -104,8 +104,9 @@ priv fn dream_step(mut r: Rand, way: Way) -> Step {
             s.most = r.between(1.0, 3.2)
             s.grow = r.between(0.55, 1.5)
             if r.chance(0.6) {
-                s.flip = -1.0
-                s.turn = s.turn.after(Quat.around(v3(1.0, 0.0, 0.0), std.f32.PI))
+                // half a turn. Turning everything inside out would look similar, but there is no smooth way to it: space would be flat for a moment
+                let axis = match r.pick(3) { 0 => v3(1.0, 0.0, 0.0), 1 => v3(0.0, 1.0, 0.0), _ => v3(0.0, 0.0, 1.0) }
+                s.turn = s.turn.after(Quat.around(axis, std.f32.PI))
             }
             s.add = 1.0
             if r.chance(0.3) {

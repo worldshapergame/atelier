@@ -18,7 +18,6 @@ pub struct Step {
     pub least: f32      // and how much it changes sizes at least and at most, as powers of two
     pub most: f32
     pub turn: Quat
-    pub flip: f32       // -1: also mirrored left to right
     pub grow: f32       // how much larger, as a power of two
     pub shift: V3
     pub add: f32        // how much of the starting place comes back in
@@ -28,7 +27,7 @@ pub struct Step {
 pub const PLAIN: Step = Step {
     lo: V3 { x: -OPEN, y: -OPEN, z: -OPEN }, hi: V3 { x: OPEN, y: OPEN, z: OPEN }
     n: V3 { x: 1.0, y: 0.0, z: 0.0 }, d: OPEN, kind: 0, a: V3 { x: 0.0, y: 0.0, z: 0.0 }, w: 0.0
-    r2: 1.0, least: 0.0, most: 0.0, turn: STILL, flip: 1.0, grow: 1.0, shift: V3 { x: 0.0, y: 0.0, z: 0.0 }, add: 0.0
+    r2: 1.0, least: 0.0, most: 0.0, turn: STILL, grow: 1.0, shift: V3 { x: 0.0, y: 0.0, z: 0.0 }, add: 0.0
 }
 
 pub fn pow2(x: f32) -> f32 { std.f32.exp2(x) }
@@ -97,35 +96,31 @@ priv fn special(mut r: Step, a: Step, b: Step, t: f32) {
             u = t * 2.0 - 1.0
         }
     }
-    u = ease(u)
+    u = glide(u)
     r.kind = if from.kind != 0 { from.kind } else { to.kind }
-    r.a = from.a.mix(to.a, u)
+    r.a = if r.kind == 1 || r.kind == 6 { from.a.swing(to.a, u).scale(mix(from.a.len(), to.a.len(), u)) } else { from.a.mix(to.a, u) }
     r.w = mix(from.w, to.w, u)
     if r.kind == 3 { r.a = slide3(from.a, to.a, u) }
-    if r.kind == 6 {
-        r.a = r.a.unit().scale(std.f32.sqrt(2.0))
-        r.w = slide(from.w, to.w, u)
-    }
+    if r.kind == 6 { r.w = slide(from.w, to.w, u) }
     if r.kind == 5 { r.a = v3(mix(from.a.x, to.a.x, u), mix(from.a.y, to.a.y, u), pow2(mix(std.f32.log2(from.a.z), std.f32.log2(to.a.z), u))) }
 }
 
 /// The level on its way from a to b. The operations do not all move at once: one hands over to the next.
 pub fn Step.between(a: Step, b: Step, t: f32) -> Step {
     let r = a
-    let first = ease(t / 0.7)
-    let second = ease((t - 0.15) / 0.7)
-    let third = ease((t - 0.3) / 0.7)
-    let whole = ease(t)
+    let first = glide(t / 0.8)
+    let second = glide((t - 0.1) / 0.8)
+    let third = glide((t - 0.2) / 0.8)
+    let whole = glide(t)
     r.lo = slide3(a.lo, b.lo, first)
     r.hi = slide3(a.hi, b.hi, first)
-    r.n = a.n.mix(b.n, second).unit()
+    r.n = a.n.swing(b.n, second)
     r.d = slide(a.d, b.d, second)
     special(mut r, a, b, t)
     r.r2 = pow2(mix(std.f32.log2(a.r2), std.f32.log2(b.r2), third))
     r.least = mix(a.least, b.least, third)
     r.most = mix(a.most, b.most, third)
     r.turn = a.turn.slerp(b.turn, whole)
-    r.flip = mix(a.flip, b.flip, whole)
     r.grow = mix(a.grow, b.grow, whole)
     r.shift = a.shift.mix(b.shift, whole)
     r.add = mix(a.add, b.add, whole)
@@ -143,9 +138,9 @@ pub fn Step.write(s: Step, mut g: [f32; 192], k: u64) {
     put(mut g, o + 12, v3(s.r2, pow2(s.least), pow2(s.most)), size)
     put(mut g, o + 16, s.a, s.w)
     let (a, b, c) = s.turn.rows()
-    put(mut g, o + 20, v3(a.x * s.flip, a.y, a.z).scale(size), s.shift.x)
-    put(mut g, o + 24, v3(b.x * s.flip, b.y, b.z).scale(size), s.shift.y)
-    put(mut g, o + 28, v3(c.x * s.flip, c.y, c.z).scale(size), s.shift.z)
+    put(mut g, o + 20, a.scale(size), s.shift.x)
+    put(mut g, o + 24, b.scale(size), s.shift.y)
+    put(mut g, o + 28, c.scale(size), s.shift.z)
 }
 
 pub fn put(mut g: [f32; 192], o: u64, v: V3, w: f32) {
