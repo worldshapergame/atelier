@@ -1,0 +1,118 @@
+/// Draws frames with the light on the stand-in fractals, on whatever Vulkan driver there is, and says what they hold.
+///
+///     run.sh frames still DIR WIDTH HEIGHT TIME...      one picture for each time, with four frames before it
+///     run.sh frames long WIDTH HEIGHT FRAMES STEP       many frames, STEP seconds apart: the balance over time
+namespace atelier.light_tests.frames
+
+priv struct Bad { why: str }
+
+priv fn file(name: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let dir = std.sys.Env.var("ATELIER_SPV") ?? "build/light/spv"
+    std.sys.Fs.read("$dir/$name")?
+}
+
+/// 0.1234 as 12.3
+priv fn percent(x: f64) -> str {
+    let n = (x * 1000.0).round().to_i64()
+    "${n / 10}.${n.abs() % 10}"
+}
+
+priv fn thousandth(x: f64) -> str {
+    let n = (x.abs() * 1000.0).round().to_u64()
+    let s = if x < 0.0 { "-${n / 1000}." } else { "${n / 1000}." }
+    let rest = n % 1000
+    if rest < 100 { s.push("0") }
+    if rest < 10 { s.push("0") }
+    s.push_u64(rest)
+    s
+}
+
+pub fn told(c: atelier.light_tests.measure.Colours) -> str {
+    "shown ${thousandth(c.shown[0])} ${thousandth(c.shown[1])} ${thousandth(c.shown[2])} (apart ${percent(atelier.light_tests.measure.bias(c.shown))}%), light ${thousandth(c.linear[0])} ${thousandth(c.linear[1])} ${thousandth(c.linear[2])} (apart ${percent(atelier.light_tests.measure.bias(c.linear))}%), chroma ${percent(c.chroma / 100.0)}, vivid ${percent(c.vivid)}%, one hue ${percent(c.one_hue)}%, blown ${percent(c.blown)}%"
+}
+
+priv fn number(args: Vec<str>, at: u64) -> f64 fails { Bad } {
+    let .Some(s) = args.get_cloned(at) else { fail Bad { why: "too few words" } }
+    std.num.parse_f64(s) catch { _ => fail Bad { why: "not a number: $s" } }
+}
+
+pub fn main() -> u8 {
+    provide { std.Unsafe } { provide { std.sys.Host, atelier.light_tests.vk.Sys } {
+        try {
+            go(std.os.args())?
+            0
+        } catch {
+            Bad { why } => {
+                std.sys.Stdio.eprintln(why)
+                2
+            }
+            std.sys.IoError { path, .. } => {
+                std.sys.Stdio.eprintln("file: $path")
+                1
+            }
+            atelier.light_tests.vk.Failed { call, code } => {
+                std.sys.Stdio.eprintln("Vulkan: $call answered $code")
+                1
+            }
+        }
+    } }
+}
+
+priv fn go(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.Unsafe, atelier.light_tests.vk.Sys } fails { Bad, std.sys.IoError, atelier.light_tests.vk.Failed } {
+    if args.len() < 1 { fail Bad { why: "say what to draw: still or long" } }
+    let long = args[0] == "long"
+    let first: u64 = if long { 1 } else { 2 }
+    let (width, height) = (number(args, first)?.to_u32(), number(args, first + 1)?.to_u32())
+    let shader = std.sys.Env.var("ATELIER_FRAGMENT") ?? "frame.spv"
+    let library = std.sys.Env.var("ATELIER_VULKAN") ?? "libvulkan.so.1"
+    let (vert, frag) = (file("full.spv")?, file(shader)?)
+    let picture: Vec<u8> = Vec.filled(width.to_u64() * height.to_u64() * 4, 0)
+    let bytes = std.bytes.Bytes.new()
+    let sense = atelier.light_tests.scene.quiet()
+    let out: [[f32; 4]; 40] = [[0.0; 4]; 40]
+    {
+        let vk = atelier.light_tests.vk.open(library, std.sys.Env.var("ATELIER_CHECK").is_some())?
+        let stage = atelier.light_tests.vk.stage(vk, width, height, atelier.light_tests.vk.RGBA8, vert, frag)?
+        std.sys.Stdio.write_out("on ${vk.name}, $width x $height\n")?
+        if long {
+            let (count, step) = (number(args, 3)?.to_u64(), number(args, 4)?)
+            let light = atelier.light_reset(7)
+            let (all, part) = (atelier.light_tests.measure.Sum.new(), atelier.light_tests.measure.Sum.new())
+            let epoch: u64 = 0
+            for i in 0..count {
+                let time = i.to_f64() * step
+                let now = (time / atelier.light_tests.scene.EPOCH).to_u64()
+                if now != epoch {
+                    std.sys.Stdio.write_out("epoch $epoch: ${told(part.mean())}\n")?
+                    part = atelier.light_tests.measure.Sum.new()
+                    epoch = now
+                }
+                atelier.light_update(mut light, atelier.LightInputs { time, sense, render_scale: 0.5 })
+                atelier.light_fill(light, mut out)
+                atelier.light_tests.scene.globals(width, height, i, time, sense, atelier.light_tests.scene.shapes(time, 0.0), out, mut bytes)
+                let _ = atelier.light_tests.vk.draw(vk, stage, bytes.view_of(), mut picture)?
+                let c = atelier.light_tests.measure.colours(picture, 1)
+                all.add(c)
+                part.add(c)
+            }
+            std.sys.Stdio.write_out("epoch $epoch: ${told(part.mean())}\nall $count frames: ${told(all.mean())}\nleast colourful frame: chroma ${percent(all.least / 100.0)}\n")?
+        } else {
+            for i in 4..args.len() {
+                let time = number(args, i)?
+                let light = atelier.light_reset(7)
+                let took = 0.0f64
+                for k in 0..6u64 {
+                    let now = time + k.to_f64() / 60.0
+                    atelier.light_update(mut light, atelier.LightInputs { time: now, sense, render_scale: 0.5 })
+                    atelier.light_fill(light, mut out)
+                    // (six frames laid over each other with the picture shifted inside a pixel would be A's smoothing)
+                    atelier.light_tests.scene.globals(width, height, k, now, sense, atelier.light_tests.scene.shapes(now, 0.0), out, mut bytes)
+                    took = atelier.light_tests.vk.draw(vk, stage, bytes.view_of(), mut picture)?
+                }
+                let name = "${args[1]}/t${time.round().to_u64()}.png"
+                std.sys.Fs.write(name, atelier.light_tests.measure.png(picture, width, height).into_vec())?
+                std.sys.Stdio.write_out("$name: ${told(atelier.light_tests.measure.colours(picture, 1))}, ${took.round().to_u64()} ms\n")?
+            }
+        }
+    }
+}

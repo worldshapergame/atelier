@@ -1,0 +1,25 @@
+/// Writes native/light/glsl.blood from shaders/light/light.glsl, which stays the only source: `light_tests` refuses if the
+/// two ever differ. (Blood 0.0.26 cannot read a file into a constant while it builds)
+namespace atelier.light_tests.embed
+
+pub fn blood_source(glsl: str) -> str {
+    let out = "// Made by tests/light/embed.blood from shaders/light/light.glsl. Change that file and run tests/light/run.sh.\nnamespace atelier.light\n\npub const GLSL: str = r##\""
+    out.push(glsl)
+    out.push("\"##\n")
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() < 2 { return 2 }
+    try {
+        std.sys.write_text(args[1], blood_source(std.sys.Fs.read_text(args[0])?))?
+        0
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("cannot read or write $path")
+            1
+        }
+        std.Malformed { .. } => 1
+    }
+}

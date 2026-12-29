@@ -1,0 +1,47 @@
+/// Exact optics from Specter's crates/specter-core/src/optics.rs (MIT), there tested against measurements. The shader uses a
+/// shorter form of `coated`; the tests hold it against this one.
+namespace atelier.light.optics
+
+/// What a smooth face between two clear things gives back of light that swings every way, coming to it at `upright` (the
+/// cosine of its angle to the normal); `eta`: how many times slower light is beyond it than before it.
+pub fn dielectric(upright: f32, eta: f32) -> f32 {
+    let c = upright.clamp(0.0, 1.0)
+    let sideways = (1.0 - c * c) / (eta * eta)
+    if sideways >= 1.0 { return 1.0 }
+    let on = (1.0 - sideways).sqrt()
+    let along = (c - eta * on) / (c + eta * on)
+    let across = (eta * c - on) / (eta * c + on)
+    0.5 * (along * along + across * across)
+}
+
+/// What a face under one thin layer gives back at a wavelength, by Abeles's matrices (Born and Wolf, 1.6). `index` and
+/// `thick` (nm) are the layer's, `under` the index of what it lies on.
+pub fn coated(upright: f32, index: f32, thick: f32, under: f32, wavelength: f32) -> f32 {
+    let c = upright.clamp(1e-6, 1.0)
+    let s = 1.0 - c * c
+    let inside = (1.0 - s / (index * index)).max(1e-6).sqrt()
+    let below = (1.0 - s / (under * under)).max(1e-6).sqrt()
+    let phase = 6.2831853 * index * inside * thick / wavelength
+    let (on, side) = (phase.cos(), phase.sin())
+    let given = 0.0f32
+    for way in 0..2u64 {
+        // how readily light swinging along the faces, and across them, gets on in the layer, below it and above it
+        let (layer, last, first) = if way == 0 { (index * inside, under * below, c) } else { (index / inside, under / below, 1.0 / c) }
+        // b = on + i side last / layer; d = on last + i layer side
+        let (b_re, b_im, d_re, d_im) = (on, side * last / layer, on * last, layer * side)
+        let (up_re, up_im) = (first * b_re - d_re, first * b_im - d_im)
+        let (down_re, down_im) = (first * b_re + d_re, first * b_im + d_im)
+        given += 0.5 * (up_re * up_re + up_im * up_im) / (down_re * down_re + down_im * down_im)
+    }
+    given
+}
+
+/// The way light goes on beyond a face: `way` comes in towards it, `normal` faces where it comes from. None when it cannot
+/// get out and all of it comes back.
+pub fn bend(way: [f32; 3], normal: [f32; 3], eta: f32) -> Option<[f32; 3]> {
+    let c = -atelier.light.shade.dot(way, normal)
+    let sideways = (1.0 - c * c) / (eta * eta)
+    if sideways >= 1.0 { return .None }
+    let k = c / eta - (1.0 - sideways).sqrt()
+    .Some([way[0] / eta + normal[0] * k, way[1] / eta + normal[1] * k, way[2] / eta + normal[2] * k])
+}

@@ -1,0 +1,78 @@
+/// The stand-in fractals and the senses the light is tried on.
+namespace atelier.light_tests.scene
+
+pub const EPOCHS: u64 = 5
+/// How long one stand-in fractal lasts, with the morph into the next, in seconds.
+pub const EPOCH: f64 = 60.0
+
+/// Where the eye is for each family, and how large it is.
+priv const EYES: [[f32; 4]; 5] = [[0.25, 0.15, -2.15, 1.0], [0.3, 0.1, -2.5, 1.0], [0.05, 0.1, -2.3, 1.0], [0.12, 0.2, -1.1, 0.8], [0.3, 0.2, -1.9, 1.0]]
+
+priv fn soft(x: f32) -> f32 {
+    let c = x.clamp(0.0, 1.0)
+    c * c * (3.0 - 2.0 * c)
+}
+
+/// gFractal for the stand-ins at a time. `smooth`: how much of the picture before stays, as A's smoothing over time.
+pub fn shapes(time: f64, smooth: f32) -> [[f32; 4]; 48] {
+    let g: [[f32; 4]; 48] = [[0.0; 4]; 48]
+    let epoch = (time / EPOCH).floor()
+    let a = epoch.to_u64() % EPOCHS
+    let b = (a + 1) % EPOCHS
+    let into = (time / EPOCH - epoch).to_f32()
+    let w = soft((into - 0.75) / 0.25)
+    let t = time.to_f32()
+    let (sa, ca) = (0.35 * (t * 0.031).sin() + 0.4 * (t * 0.011).sin()).sin_cos()
+    let (sb, cb) = (0.3 * (t * 0.023).cos()).sin_cos()
+    g[0] = [ca, 0.0, sa, 0.0]
+    g[1] = [sa * sb, cb, -ca * sb, 0.0]
+    g[2] = [-sa * cb, sb, ca * cb, 0.0]
+    let eye: [f32; 4] = [0.0; 4]
+    for i in 0..4u64 { eye[i] = EYES[a][i] * (1.0 - w) + EYES[b][i] * w }
+    for i in 0..3u64 {
+        // the eye turns with the ways, so it goes round the fractal
+        g[i][3] = g[i][0] * eye[0] + g[i][1] * eye[1] + g[i][2] * eye[2]
+    }
+    g[3] = [eye[3], a.to_f32(), b.to_f32(), w]
+    for i in 0..4u64 {
+        g[4][i] = (t * (0.021 + 0.007 * i.to_f32()) + i.to_f32() + epoch.to_f32()).sin()
+        g[5][i] = (t * (0.021 + 0.007 * i.to_f32()) + i.to_f32() + epoch.to_f32() + 1.0).sin()
+    }
+    g[47][3] = smooth
+    g
+}
+
+/// A phone lying still, indoors, half charged, on some afternoon.
+pub fn quiet() -> [[f32; 4]; 24] {
+    let s: [[f32; 4]; 24] = [[0.0; 4]; 24]
+    s[1] = [0.0, 0.6, 0.75, 1.0]
+    s[2] = [0.0, -0.6, 0.75, 1.0]
+    s[4] = [0.2, 0.1, -0.4, 0.45]
+    s[5] = [0.3, 0.0, 0.0, 0.954]
+    s[6] = [0.3, 0.12, 0.95, 1.0]
+    s[7] = [0.012, 0.0, 0.0, 1.0]
+    s[8] = [0.7, 0.0, 0.0, 1.0]
+    s[9] = [0.45, 0.0, 0.0, 1.0]
+    s[10] = [0.0, 0.0, 0.0, 1.0]
+    s[11] = [0.2, 0.0, 0.0, 1.0]
+    s[12] = [0.6, 0.3, 0.0, 0.0]
+    s[13] = [0.0, 0.2, 0.62, 0.99]
+    s[14] = [0.0, 0.7, 1.0, 1.0]
+    s[15] = [0.4, 1.0, 0.0, 1.0]
+    s[16] = [0.5, 0.3, 0.4, 1.0]
+    s
+}
+
+/// The 1824 bytes of `Globals`.
+pub fn globals(width: u32, height: u32, frame: u64, time: f64, sense: [[f32; 4]; 24], shape: [[f32; 4]; 48], light: [[f32; 4]; 40], mut out: std.bytes.Bytes) {
+    out.clear()
+    // (the long side covers 1.2 at distance 1)
+    let angle = 1.2 / width.to_f32().max(height.to_f32())
+    let head: [[f32; 4]; 2] = [[width.to_f32(), height.to_f32(), angle, time.to_f32()], [frame.to_f32(), 110.0, 1.0, 1.0]]
+    for row in head { put(row, mut out) }
+    for row in sense { put(row, mut out) }
+    for row in shape { put(row, mut out) }
+    for row in light { put(row, mut out) }
+}
+
+priv fn put(row: [f32; 4], mut out: std.bytes.Bytes) { for i in 0..4u64 { out.push_u32_le(row[i].to_bits()) } }

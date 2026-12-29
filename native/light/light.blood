@@ -1,0 +1,348 @@
+/// Atelier, part C: the light. What it does and why is in docs/12-LIGHT.md.
+///
+/// Blood has no variables that outlive a call, so where the contract says `light_reset(seed)` keeps something, here it
+/// answers a `Light` that the caller keeps and hands to the others. Nothing here allocates.
+namespace atelier
+
+
+pub struct LightInputs {
+    /// Seconds. It never has to begin at 0 and may stand still.
+    pub time: f64
+    pub sense: [[f32; 4]; 24]
+    /// How large the picture is drawn, as a share of the screen: 0 to 1.
+    pub render_scale: f32
+}
+
+/// Everything the light remembers from one frame to the next.
+pub struct Light {
+    /// What fills gLight.
+    globals: [[f32; 4]; 40]
+    /// Where the slow clocks of this seed began.
+    start: [f32; 8]
+    time: f64
+    begun: bool
+    /// The senses as the light feels them: smoothed, round ones as sine and cosine, and nought where the phone knows nothing.
+    felt: [f32; 64]
+    /// Keeps the colours neutral: what each colour is multiplied by, what the picture held of each of late as followed on
+    /// the CPU, and what the engine saw in the real picture.
+    gain: [f32; 3]
+    held: [f32; 3]
+    seen: [f32; 3]
+    seen_gain: [f32; 3]
+    exposure: f32
+    probe: u32
+}
+
+/// What the light feels: one number for each thing that can change the colour.
+pub const FEELINGS: u64 = 64
+
+priv const TURN: f32 = 6.2831853
+
+/// A clock that comes round every `period` seconds, without losing exactness as the time grows.
+priv fn clock(time: f64, period: f64, start: f32) -> f32 {
+    let turns = time / period
+    ((turns - turns.floor()).to_f32() + start) * TURN
+}
+
+/// Turns `v` by `angle` round the unit vector `axis` (Rodrigues).
+priv fn turned(v: [f32; 3], axis: [f32; 3], angle: f32) -> [f32; 3] {
+    let (s, c) = angle.sin_cos()
+    let k = atelier.light.shade.dot(v, axis) * (1.0 - c)
+    [
+        v[0] * c + (axis[1] * v[2] - axis[2] * v[1]) * s + axis[0] * k,
+        v[1] * c + (axis[2] * v[0] - axis[0] * v[2]) * s + axis[1] * k,
+        v[2] * c + (axis[0] * v[1] - axis[1] * v[0]) * s + axis[2] * k,
+    ]
+}
+
+/// Keeps a value between `lo` and `hi` by letting it turn back softly at both ends, so that every change of it stays a
+/// change, however far it goes.
+priv fn within(x: f32, lo: f32, hi: f32) -> f32 {
+    lo + (hi - lo) * (0.5 - 0.5 * ((x - lo) / (hi - lo) * 3.14159265).cos())
+}
+
+/// A small well-mixed generator (SplitMix64) for the seed.
+@overflow(wrap)
+priv fn mixed(seed: u64) -> u64 {
+    let z = seed + 0x9E3779B97F4A7C15
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+/// A new light from a seed: the same seed gives the same light.
+pub fn light_reset(seed: u32) -> Light {
+    let s = Light {
+        globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 64]
+        gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, probe: 0
+    }
+    let at = seed.to_u64()
+    for i in 0..8u64 {
+        at = mixed(at + i)
+        s.start[i] = (at >> 40).to_f32() / 16777216.0
+    }
+    settle(mut s)
+    s
+}
+
+/// Makes gLight for the first time, and lets the balance find its place before anything is shown.
+priv fn settle(mut s: Light) {
+    compose(mut s, 0.0)
+    for _ in 0..240u64 { balance(mut s, 0.25) }
+    write_balance(mut s)
+}
+
+/// Moves the light on to `in.time`. Call it once for each frame.
+pub fn light_update(mut s: Light, in: LightInputs) {
+    let dt = if s.begun { (in.time - s.time).to_f32().clamp(0.0, 0.1) } else { 0.0 }
+    let feelings = feel(in.sense)
+    // (the first frame takes the world as it is; from then on nothing jumps)
+    let near = if s.begun { 1.0 - (-dt / 0.45).exp() } else { 1.0 }
+    for i in 0..FEELINGS { s.felt[i] += (feelings[i] - s.felt[i]) * near }
+    let first = !s.begun
+    s.begun = true
+    s.time = in.time
+    compose(mut s, in.render_scale)
+    if first { for _ in 0..240u64 { balance(mut s, 0.25) } } else { balance(mut s, dt) }
+    write_balance(mut s)
+}
+
+/// Copies gLight for this frame: 40 times 4 numbers.
+pub fn light_fill(s: Light, mut out: [[f32; 4]]) {
+    for i in 0..40u64 { out[i] = s.globals[i] }
+}
+
+/// The part of the fragment shader that belongs to the light.
+pub fn light_glsl() -> str { atelier.light.GLSL.clone() }
+
+/// Optional, and what makes the balance exact: tells the light the mean red, green and blue (0 to 1, as shown) of a
+/// picture that was really drawn, a frame or more ago. `dt`: the seconds since it was last told. The colours then drift,
+/// over about half a minute, to where that mean is grey.
+pub fn light_observe(mut s: Light, mean: [f32; 3], dt: f32) {
+    let near = 1.0 - (-dt.clamp(0.0, 1.0) / 6.0).exp()
+    for i in 0..3u64 { if mean[i].is_finite() { s.seen[i] += (mean[i].clamp(0.0, 1.0) - s.seen[i]) * near } }
+    let grey = (s.seen[0] + s.seen[1] + s.seen[2]) / 3.0
+    if grey < 0.01 { return }
+    let step = dt.clamp(0.0, 1.0) / 12.0
+    for i in 0..3u64 {
+        s.seen_gain[i] = (s.seen_gain[i] * ((grey - s.seen[i]) / grey * step * 2.2).exp()).clamp(0.55, 1.8)
+    }
+    let y = atelier.light.spectral.brightness(s.seen_gain)
+    for i in 0..3u64 { s.seen_gain[i] /= y }
+}
+
+/// Turns the 24 channels into what the light feels. Each channel D fills gives at least one number here, and each number is
+/// used in `compose`: docs/12-LIGHT.md has the table.
+priv fn feel(sense: [[f32; 4]; 24]) -> [f32; 64] {
+    let f: [f32; 64] = [0.0; 64]
+    let s = sense
+    for i in 0..24u64 { for k in 0..4u64 { if !s[i][k].is_finite() { s[i][k] = 0.0 } } }
+    // 0 to 4: the turning, the pulls and the magnet, as they are
+    for i in 0..5u64 { for k in 0..4u64 { f[i * 4 + k] = s[i][k].clamp(-2.0, 2.0) } }
+    // 5: how the phone is held, as where its own right and forward point
+    let q = s[5]
+    let size = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]
+    if size > 0.01 {
+        let k = 2.0 / size
+        f[20] = 1.0 - k * (q[1] * q[1] + q[2] * q[2])
+        f[21] = k * (q[0] * q[1] + q[3] * q[2])
+        f[22] = k * (q[0] * q[2] - q[3] * q[1])
+        f[23] = k * (q[0] * q[2] + q[3] * q[1])
+        f[24] = k * (q[1] * q[2] - q[3] * q[0])
+        f[25] = 1.0 - k * (q[0] * q[0] + q[1] * q[1])
+    }
+    // 6: north, as sine and cosine, so that north itself is no seam
+    let known = s[6][3].clamp(0.0, 1.0)
+    f[26] = known * (s[6][1] * TURN).sin()
+    f[27] = known * (s[6][1] * TURN).cos()
+    f[28] = known * s[6][0].clamp(-1.0, 1.0)
+    f[29] = known * s[6][2].clamp(-1.0, 1.0)
+    // 7 to 10: height, air, light, cover. (Heights near the ground count for most: a hill is felt, and so is a flight)
+    f[30] = s[7][3].clamp(0.0, 1.0) * (s[7][0].clamp(0.0, 1.0) * 30.0 + 1.0).ln()
+    f[31] = s[8][3].clamp(0.0, 1.0) * s[8][0].clamp(0.0, 1.0)
+    f[32] = s[9][3].clamp(0.0, 1.0) * (s[9][0].clamp(0.0, 1.0) - 0.5)
+    f[33] = s[10][3].clamp(0.0, 1.0) * s[10][0].clamp(0.0, 1.0)
+    // 11: steps
+    let walks = s[11][3].clamp(0.0, 1.0)
+    f[34] = walks * s[11][0]
+    f[35] = walks * s[11][1].clamp(0.0, 2.0)
+    f[36] = walks * s[11][2].clamp(0.0, 1.0)
+    // 12: battery
+    for k in 0..4u64 { f[37 + k] = s[12][k].clamp(0.0, 1.0) }
+    // 13: the time, each hand as sine and cosine
+    for k in 0..4u64 {
+        f[41 + k * 2] = (s[13][k] * TURN).sin()
+        f[42 + k * 2] = (s[13][k] * TURN).cos()
+    }
+    // 14 to 16: the phone itself
+    for k in 0..4u64 { f[49 + k] = s[14][k].clamp(0.0, 1.0) }
+    f[53] = s[15][3].clamp(0.0, 1.0) * s[15][0].clamp(0.0, 1.0)
+    f[54] = s[15][3].clamp(0.0, 1.0) * s[15][1].clamp(0.0, 1.0)
+    for k in 0..3u64 { f[55 + k] = s[16][k].clamp(0.0, 1.0) }
+    // 17 to 23 are spare: whatever D may put there one day is felt too
+    for i in 17..24u64 { f[58] += (s[i][0] + s[i][1] + s[i][2]) * s[i][3].clamp(0.0, 1.0) }
+    f[58] = f[58].clamp(-3.0, 3.0)
+    f
+}
+
+/// Makes gLight from the slow clocks and what is felt.
+priv fn compose(mut s: Light, scale: f32) {
+    let f = s.felt
+    let (t, b) = (s.time, s.start)
+    let g = s.globals
+
+    // The film: its colours go by how thick it is. Two slow clocks breathe it, and much of what is felt moves it.
+    let breath = 230.0 * clock(t, 97.0, b[0]).sin() + 130.0 * clock(t, 41.0, b[1]).sin()
+    let film = 980.0 + breath + 90.0 * f[26] + 60.0 * f[27] + 85.0 * f[30] - 180.0 * f[31] + 120.0 * f[38] + 110.0 * f[47]
+        + 70.0 * f[48] + 50.0 * f[58]
+    g[0] = [within(film, 560.0, 1500.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 210.0]
+    let layers = 1120.0 + 260.0 * clock(t, 73.0, b[2]).sin() + 90.0 * clock(t, 29.0, b[3]).sin() + 150.0 * f[45] + 90.0 * f[46]
+        + 130.0 * f[37] + 110.0 * f[56] + 60.0 * f[19] + 50.0 * f[34].sin()
+    g[1] = [within(layers, 700.0, 1700.0), 170.0 + 60.0 * f[4], 260.0, 180.0 + 60.0 * f[5]]
+    // Which way is down for the film. (Where nothing says so, down is down on the screen)
+    let down = atelier.light.shade.unit([f[8] + 0.2 * f[4], f[9] - 0.35, f[10] * 0.7 + 0.2 * f[6]])
+    // How strongly the first lamp shines: with the sun's height, and with the light round the phone
+    let key = 1.05 + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32]
+    g[2] = [down[0], down[1], down[2], key]
+    g[3] = [2.36, 1.22, 0.0, 0.0]
+
+    // How far the colours part: more when the phone turns, high up, and warm
+    let apart = 7.0 + 1.6 * clock(t, 151.0, b[4]).sin() + 2.2 * f[3] + 0.9 * f[30] + 1.6 * f[56]
+    let index = atelier.light.spectral.dispersed(1.56, apart)
+    let depth = 1.0 + 0.16 * clock(t, 53.0, b[5]).sin() + 0.3 * f[15] + 0.12 * f[35]
+    for i in 0..8u64 {
+        g[4 + i / 4][i % 4] = 1.0 / index[i]
+        // (caustics part twice as far as the matter alone would part them: the light has gone through it twice)
+        g[6 + i / 4][i % 4] = depth * (1.0 + 2.0 * ((index[i] - 1.0) / 0.56 - 1.0))
+    }
+
+    // The lamps. They wander on their own, lean with the turning, and hold to the world when the phone is moved in it.
+    let ways: [[f32; 3]; 5] = [[-0.42, 0.66, -0.62], [0.62, 0.24, 0.75], [-0.55, -0.52, 0.65], [0.12, 0.93, -0.35], [0.25, -0.85, -0.46]]
+    let looks: [[f32; 4]; 5] = [
+        [0.94, 0.0040, 2.4, 1.0], [0.60, 0.0014, 0.55, 1.9], [0.72, 0.0010, 0.7, 1.7], [0.30, 0.0007, 0.9, 1.5], [0.82, 0.0030, 0.35, 0.5],
+    ]
+    let periods: [f64; 5] = [211.0, 127.0, 89.0, 163.0, 107.0]
+    let sharp = (1.0 - 0.7 * f[32]) * (1.0 - 0.45 * f[33]) * (1.0 + 0.4 * f[56])
+    for k in 0..5u64 {
+        let own = clock(t, periods[k], b[k] * 0.3)
+        let way = turned(atelier.light.shade.unit(ways[k]), [0.0, 0.0, 1.0], 0.5 * own.sin() + f[49] * 4.712389)
+        way = turned(way, [0.0, 1.0, 0.0], 0.55 * own.cos())
+        if k == 0 {
+            // the first lamp is the sun's: up at noon, low at night, and from where the north is
+            way = [way[0] + 0.3 * f[28] + 0.22 * f[26], way[1] - 0.28 * f[46] + 0.15 * f[50] + 0.12 * f[27], way[2] + 0.2 * f[29]]
+        }
+        if k == 2 { way = turned(way, [0.0, 0.0, 1.0], 0.22 * f[41]) }
+        if k == 2 { way = turned(way, [1.0, 0.0, 0.0], 0.22 * f[42]) }
+        if k == 3 { way = turned(way, [1.0, 0.0, 0.0], 0.3 * f[43]) }
+        if k == 3 { way = turned(way, [0.0, 0.0, 1.0], 0.3 * f[44]) }
+        way = [way[0] + 0.45 * f[1], way[1] - 0.45 * f[0], way[2] + 0.12 * f[2]]
+        let held = [
+            way[0] + 0.3 * (way[0] * f[20] + way[1] * f[21] + way[2] * f[22]),
+            way[1] + 0.3 * f[24],
+            way[2] + 0.3 * (way[0] * f[23] + way[2] * f[25]),
+        ]
+        way = atelier.light.shade.unit(held)
+        let look = looks[k]
+        let on = if k == 4 { 0.35 + 1.6 * f[39] } else { 1.0 }
+        g[8 + k] = [way[0], way[1], way[2], look[0] - (if k == 4 { 0.25 * f[40] } else { 0.0 })]
+        g[13 + k] = [look[1] * sharp.max(0.2), look[2] * on * (0.86 + 0.14 * f[52]), look[3] * on * (1.0 + 0.5 * f[33]), 0.0]
+    }
+
+    // The caustics: a plane square to the first lamp's light, turned by the magnet, and four waves on it that drift
+    let light: [f32; 3] = [g[8][0], g[8][1], g[8][2]]
+    let side = atelier.light.shade.unit([light[2], 0.0, -light[0]])
+    let over: [f32; 3] = [light[1] * side[2] - light[2] * side[1], light[2] * side[0] - light[0] * side[2], light[0] * side[1] - light[1] * side[0]]
+    let spin = clock(t, 401.0, b[6]) + 0.5 * f[16] + 0.35 * f[17] + 0.35 * f[18]
+    let (sin, cos) = spin.sin_cos()
+    g[18] = [side[0] * cos + over[0] * sin, side[1] * cos + over[1] * sin, side[2] * cos + over[2] * sin, 5.2]
+    g[19] = [over[0] * cos - side[0] * sin, over[1] * cos - side[1] * sin, over[2] * cos - side[2] * sin, 0.85 + 0.3 * f[12]]
+    let waves: [[f32; 4]; 4] = [[1.05, 0.31, 0.42, 9.7], [-0.52, 1.13, 0.40, 12.1], [0.74, -0.93, 0.36, 7.9], [-1.42, -0.66, 0.24, 14.3]]
+    let hurry = 0.25 * (f[34] * 7.0).sin() + 0.4 * f[35]
+    for i in 0..4u64 {
+        let (x, y) = (waves[i][0], waves[i][1])
+        g[20][i] = x
+        g[21][i] = y
+        g[22][i] = clock(t, waves[i][3].to_f64() * 2.0, b[i]) + hurry + 0.5 * f[13] + 0.5 * f[14]
+        g[23][i] = waves[i][2] * (1.0 + 0.25 * f[15])
+        g[24][i] = x * x
+        g[25][i] = x * y
+        g[26][i] = y * y
+        g[31][i] = clock(t, 61.0 + 17.0 * i.to_f64(), b[7 - i]) + 0.4 * f[4 + i % 3]
+    }
+    g[27] = [light[0], light[1], light[2], 0.85]
+    g[28] = [0.02 + 0.02 * f[55] - 0.012 * f[53], 0.46 * (1.0 + 0.35 * f[53]), 0.30 + 0.14 * f[50] + 0.12 * f[54], 0.0]
+
+    // The far side of the matter, that sends light back out
+    let facet = atelier.light.shade.unit([
+        0.55 * clock(t, 139.0, b[2]).sin() + 0.2 * f[24], 0.5 * clock(t, 113.0, b[5]).cos() + 0.2 * f[21], 0.72,
+    ])
+    g[30] = [facet[0], facet[1], facet[2], 0.42]
+    g[32] = [0.06, 0.94, 1.6 + 1.8 * f[37] + 0.8 * f[54], 0.0]
+    g[33] = [0.004 + 0.004 * f[57], 0.10, 0.030 + 0.02 * f[51], 0.05 + 0.03 * f[52]]
+    g[34] = [0.35, 0.62 + 0.1 * f[31], 0.06 + 0.05 * f[31], 5.0]
+    // How much is looked at: the second look goes when the phone is short of time or the picture is small
+    let whole = (1.0 - ((f[55] - 0.9) / 0.1).clamp(0.0, 1.0)) * (if scale > 0.0 { ((scale - 0.12) / 0.08).clamp(0.0, 1.0) } else { 1.0 })
+    g[35] = [0.045, 0.16, whole, 1.0]
+    s.globals = g
+}
+
+/// The next of a sequence that fills the square evenly, without ever repeating (Roberts 2018, R4 for four numbers).
+priv fn evenly(n: u32, k: u64) -> f32 {
+    let steps: [f64; 6] = [0.8566748838545029, 0.733891856627126, 0.6287067210378087, 0.5385972572236101, 0.4612793, 0.3951523]
+    let x = n.to_f64() * steps[k] + 0.5
+    (x - x.floor()).to_f32()
+}
+
+/// A's tone curve, near enough to know what is seen of each colour: filmic, without a tint.
+pub fn light_shown(x: f32) -> f32 { ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0) }
+
+/// How many places are followed for the balance in each frame.
+priv const PROBES: u64 = 48
+
+/// Follows light to places all over a picture that does not exist: surfaces facing every way that can be seen, each as
+/// often as a camera sees it, and some mist. Where that picture comes out with more of one colour than of the others, that
+/// colour is held back a little more, until red, green and blue are as much of each. It is a steady hand and no filter: all
+/// places of a picture get the same.
+priv fn balance(mut s: Light, dt: f32) {
+    if dt <= 0.0 { return }
+    let mean: [f32; 3] = [0.0; 3]
+    let g = s.globals
+    g[29] = [s.gain[0], s.gain[1], s.gain[2], s.exposure]
+    for _ in 0..PROBES {
+        s.probe = if s.probe > 4000000 { 0 } else { s.probe + 1 }
+        let n = s.probe
+        let rd = atelier.light.shade.unit([(evenly(n, 0) - 0.5) * 0.55, (evenly(n, 1) - 0.5) * 1.2, 1.0])
+        let c: [f32; 3] = if n % 8 == 0 {
+            atelier.light.shade.background(g, rd)
+        } else {
+            // facing the eye by the cosine: as often as the camera sees each way
+            let (a, r2) = (evenly(n, 2) * TURN, evenly(n, 3))
+            let (sin, cos) = a.sin_cos()
+            let r = r2.sqrt()
+            let side = atelier.light.shade.unit([rd[2], 0.0, -rd[0]])
+            let up: [f32; 3] = [rd[1] * side[2] - rd[2] * side[1], rd[2] * side[0] - rd[0] * side[2], rd[0] * side[1] - rd[1] * side[0]]
+            let z = (1.0 - r2).max(0.0).sqrt()
+            let way: [f32; 3] = [0.0; 3]
+            for i in 0..3u64 { way[i] = side[i] * r * cos + up[i] * r * sin - rd[i] * z }
+            let far = (0.8 + 2.4 * evenly(n, 4)).sqrt()
+            let open = 0.35 + 0.65 * evenly(n, 5)
+            atelier.light.shade.surface(g, [rd[0] * far, rd[1] * far, rd[2] * far], way, rd, open, open, 0.03)
+        }
+        for i in 0..3u64 { mean[i] += light_shown(c[i]) / PROBES.to_f32() }
+    }
+    let near = 1.0 - (-dt / 2.5).exp()
+    for i in 0..3u64 { s.held[i] += (mean[i] - s.held[i]) * near }
+    let grey = (s.held[0] + s.held[1] + s.held[2]) / 3.0
+    let step = dt / 5.0
+    for i in 0..3u64 { s.gain[i] = (s.gain[i] * ((grey - s.held[i]) / grey.max(0.02) * step * 1.5).exp()).clamp(0.5, 2.0) }
+    let y = atelier.light.spectral.brightness(s.gain)
+    for i in 0..3u64 { s.gain[i] /= y }
+    // as bright on the whole in every light, a little less in the dark
+    let wanted = 0.21 * (1.0 + 0.3 * s.felt[32]) * (1.0 - 0.3 * s.felt[33]) * (0.92 + 0.08 * s.felt[51])
+    s.exposure = (s.exposure * ((wanted - grey) / wanted * step).exp()).clamp(0.05, 8.0)
+}
+
+priv fn write_balance(mut s: Light) {
+    for i in 0..3u64 { s.globals[29][i] = s.gain[i] * s.seen_gain[i] }
+    s.globals[29][3] = s.exposure
+}
