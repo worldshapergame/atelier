@@ -128,6 +128,7 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
     let (least_change, mean_change): (f32, f32) = (1.0, 0.0)
     let (jump, mean_jump, hand): (f32, f32, f32) = (0.0, 0.0, 0.0)
     let looks: f32 = 0.0
+    let all_score: f32 = 0.0
     let (fastest, mean_speed): (f32, f32) = (0.0, 0.0)
     let dull: u64 = 0
     let passed: u64 = 0
@@ -169,16 +170,19 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
                 let speed = eye_speed(was, g, a) * 120.0
                 fastest = fastest.max(speed)
                 mean_speed += speed
-                if c > 0.05 || speed > 0.12 { told.push("\n  fast at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: changed ${c}, eye ${speed}, busy ${a.busy}") }
+                if c > 0.1 || speed > 0.12 { told.push("\n  fast at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: changed ${c}, eye ${speed}, busy ${a.busy}") }
                 jump = jump.max(c)
                 mean_jump += c
                 looks += 1.0
                 least_cover = least_cover.min(a.cover)
                 least_busy = least_busy.min(a.busy)
                 most_busy = most_busy.max(a.busy)
-                if a.cover < 0.4 || a.busy < 0.04 {
+                let v = fractal.sight(was, 7, 15, 0.8)
+                if v.score > 0.0 { all_score += v.score }
+                if a.gave_up > 0.004 { told.push("\n  gave up at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: ${a.gave_up}, trust ${was[12] / fractal.ZOOM}, steps ${a.steps}, 99 of 100 below ${a.most}") }
+                if v.score < 0.1 {
                     dull += 1
-                    told.push("\n  dull at ${ticks / 120} s: part ${at.part} ${at.from.name()} to ${at.to.name()} cover ${a.cover} busy ${a.busy}")
+                    told.push("\n  dull at ${ticks / 120} s: part ${at.part} ${at.from.name()} to ${at.to.name()} cover ${v.cover} busy ${v.busy} quiet ${v.quiet} relief ${v.relief} open ${v.open}")
                 }
                 if kept is .Some(k) {
                     let moved = change(k, a)
@@ -193,5 +197,5 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
             }
         }
     }
-    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs most ${hand}\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}${told}")
+    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs most ${hand}\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}${told}")
 }
