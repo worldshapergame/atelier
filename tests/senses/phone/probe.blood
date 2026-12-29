@@ -1,0 +1,15 @@
+namespace app.probe
+
+@export("Java_com_brainiac_atelier_ProbeKt_frame_1native")
+pub fn frame(env: u64, me: u64, h: u64, time: f64) {
+    let _ = (env, me)
+    senses.senses_update(h, time)
+}
+
+@export("Java_com_brainiac_atelier_ProbeKt_value_1native")
+pub fn value(env: u64, me: u64, h: u64, i: i32) -> f32 {
+    let _ = (env, me)
+    let sense: [f32; 96] = [0.0; 96]
+    senses.senses_fill(h, mut sense)
+    if i >= 0 && i < 96 { sense[i.to_u64()] } else { 0.0 }
+}

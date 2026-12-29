@@ -19,4 +19,4 @@ blood check
 blood test "$@"
 [ $# -eq 0 ] || exit 0
 blood build app.senses --emit cdylib -o "$work/libsenses.so"
-# python3 -I "$here/tests/senses/as_kotlin.py" "$work/libsenses.so"
+python3 -I "$here/tests/senses/as_kotlin.py" "$work/libsenses.so"

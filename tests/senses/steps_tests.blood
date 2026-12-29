@@ -95,12 +95,19 @@ test "a nudge wakes the picture" {
 
 test "fewer readings are wanted once the phone lies still" {
     let p = phone()
+    assert senses.inbox_rate(p.inbox) == 50
     say(mut p, "gravity", [0.0, 0.0, 9.81])
     walk(mut p, 3.0, 2.0, 3.0)
     assert senses.inbox_rate(p.inbox) == 50
     lie_still(mut p, 30.0)
     assert senses.inbox_rate(p.inbox) == 12
     walk(mut p, 0.5, 2.0, 4.0)
+    assert senses.inbox_rate(p.inbox) == 50
+    lie_still(mut p, 30.0)
+    assert senses.inbox_rate(p.inbox) == 12
+    // The screen was off for a while, so no readings came.
+    p.stamp += 60.0
+    say(mut p, "linear", [0.0, 0.0, 0.0])
     assert senses.inbox_rate(p.inbox) == 50
     done(move p)
 }
