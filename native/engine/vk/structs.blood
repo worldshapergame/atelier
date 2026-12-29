@@ -1,0 +1,98 @@
+/// Vulkan's structs, in the layout of C. Only what this app uses. `kind` is Vulkan's sType. Addresses are plain numbers: `Pad` makes them.
+namespace engine
+
+@repr(C) @derive(Copy) pub struct VkApp { pub kind: u32 = 0, pub next: u64 = 0, pub name: u64, pub version: u32, pub engine: u64 = 0, pub engine_version: u32 = 0, pub api: u32 }
+@repr(C) @derive(Copy) pub struct VkInstance { pub kind: u32 = 1, pub next: u64 = 0, pub flags: u32 = 0, pub app: u64, pub layers: u32 = 0, pub layer_names: u64 = 0, pub extensions: u32, pub extension_names: u64 }
+@repr(C) @derive(Copy) pub struct VkQueue { pub kind: u32 = 2, pub next: u64 = 0, pub flags: u32 = 0, pub family: u32, pub count: u32 = 1, pub priorities: u64 }
+@repr(C) @derive(Copy) pub struct VkDevice { pub kind: u32 = 3, pub next: u64 = 0, pub flags: u32 = 0, pub queues: u32 = 1, pub queue: u64, pub layers: u32 = 0, pub layer_names: u64 = 0, pub extensions: u32, pub extension_names: u64, pub features: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkFamily { pub flags: u32, pub count: u32, pub stamp_bits: u32, pub x: u32, pub y: u32, pub z: u32 }
+
+@repr(C) @derive(Copy) pub struct VkBufferInfo { pub kind: u32 = 12, pub next: u64 = 0, pub flags: u32 = 0, pub size: u64, pub usage: u32, pub sharing: u32 = 0, pub families: u32 = 0, pub family: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkNeeds { pub size: u64, pub align: u64, pub kinds: u32 }
+@repr(C) @derive(Copy) pub struct VkTake { pub kind: u32 = 5, pub next: u64 = 0, pub size: u64, pub memory_kind: u32 }
+@repr(C) @derive(Copy) pub struct VkImageInfo {
+    pub kind: u32 = 14, pub next: u64 = 0, pub flags: u32 = 0, pub dims: u32 = 1, pub format: u32, pub width: u32, pub height: u32, pub depth: u32 = 1, pub mips: u32 = 1, pub layers: u32 = 1
+    pub samples: u32 = 1, pub tiling: u32 = 0, pub usage: u32, pub sharing: u32 = 0, pub families: u32 = 0, pub family: u64 = 0, pub start: u32 = 0
+}
+@repr(C) @derive(Copy) pub struct VkRange { pub aspect: u32 = 1, pub mip: u32 = 0, pub mips: u32 = 1, pub layer: u32 = 0, pub layers: u32 = 1 }
+@repr(C) @derive(Copy) pub struct VkViewInfo { pub kind: u32 = 15, pub next: u64 = 0, pub flags: u32 = 0, pub image: u64, pub dims: u32 = 1, pub format: u32, pub r: u32 = 0, pub g: u32 = 0, pub b: u32 = 0, pub a: u32 = 0, pub range: VkRange }
+@repr(C) @derive(Copy) pub struct VkSampler {
+    pub kind: u32 = 31, pub next: u64 = 0, pub flags: u32 = 0, pub mag: u32 = 1, pub min: u32 = 1, pub mip: u32 = 0, pub u: u32 = 2, pub v: u32 = 2, pub w: u32 = 2
+    pub bias: f32 = 0.0, pub aniso: u32 = 0, pub most: f32 = 1.0, pub compare: u32 = 0, pub how: u32 = 0, pub low: f32 = 0.0, pub high: f32 = 0.0, pub border: u32 = 0, pub pixels: u32 = 0
+}
+@repr(C) @derive(Copy) pub struct VkModule { pub kind: u32 = 16, pub next: u64 = 0, pub flags: u32 = 0, pub size: u64, pub code: u64 }
+
+@repr(C) @derive(Copy) pub struct VkPlace { pub at: u32, pub what: u32, pub count: u32 = 1, pub stages: u32 = 16, pub samplers: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkSetLayout { pub kind: u32 = 32, pub next: u64 = 0, pub flags: u32 = 0, pub count: u32, pub places: u64 }
+@repr(C) @derive(Copy) pub struct VkLayout { pub kind: u32 = 30, pub next: u64 = 0, pub flags: u32 = 0, pub sets: u32 = 1, pub set: u64, pub pushes: u32 = 0, pub push: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkPoolSize { pub what: u32, pub count: u32 }
+@repr(C) @derive(Copy) pub struct VkPool { pub kind: u32 = 33, pub next: u64 = 0, pub flags: u32 = 0, pub sets: u32, pub count: u32, pub sizes: u64 }
+@repr(C) @derive(Copy) pub struct VkSets { pub kind: u32 = 34, pub next: u64 = 0, pub pool: u64, pub count: u32, pub layouts: u64 }
+@repr(C) @derive(Copy) pub struct VkBufferPlace { pub buffer: u64, pub offset: u64, pub size: u64 }
+@repr(C) @derive(Copy) pub struct VkImagePlace { pub sampler: u64, pub view: u64, pub layout: u32 }
+@repr(C) @derive(Copy) pub struct VkWrite { pub kind: u32 = 35, pub next: u64 = 0, pub set: u64, pub at: u32, pub item: u32 = 0, pub count: u32 = 1, pub what: u32, pub image: u64 = 0, pub buffer: u64 = 0, pub texel: u64 = 0 }
+
+@repr(C) @derive(Copy) pub struct VkPart { pub flags: u32 = 0, pub format: u32, pub samples: u32 = 1, pub load: u32 = 2, pub store: u32 = 0, pub stencil_load: u32 = 2, pub stencil_store: u32 = 1, pub before: u32 = 0, pub after: u32 }
+@repr(C) @derive(Copy) pub struct VkRef { pub part: u32, pub layout: u32 = 2 }
+@repr(C) @derive(Copy) pub struct VkSubpass { pub flags: u32 = 0, pub bind: u32 = 0, pub inputs: u32 = 0, pub input: u64 = 0, pub colours: u32, pub colour: u64, pub resolve: u64 = 0, pub depth: u64 = 0, pub keeps: u32 = 0, pub keep: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkOrder { pub from: u32, pub to: u32, pub stage_from: u32, pub stage_to: u32, pub access_from: u32, pub access_to: u32, pub flags: u32 = 0 }
+@repr(C) @derive(Copy) pub struct VkPass { pub kind: u32 = 38, pub next: u64 = 0, pub flags: u32 = 0, pub parts: u32, pub part: u64, pub subs: u32 = 1, pub sub: u64, pub orders: u32, pub order: u64 }
+@repr(C) @derive(Copy) pub struct VkFrame { pub kind: u32 = 37, pub next: u64 = 0, pub flags: u32 = 0, pub pass: u64, pub count: u32, pub views: u64, pub width: u32, pub height: u32, pub layers: u32 = 1 }
+
+@repr(C) @derive(Copy) pub struct VkStage { pub kind: u32 = 18, pub next: u64 = 0, pub flags: u32 = 0, pub stage: u32, pub module: u64, pub name: u64, pub special: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkVertex { pub kind: u32 = 19, pub next: u64 = 0, pub flags: u32 = 0, pub bindings: u32 = 0, pub binding: u64 = 0, pub attributes: u32 = 0, pub attribute: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkShape { pub kind: u32 = 20, pub next: u64 = 0, pub flags: u32 = 0, pub shape: u32 = 3, pub restart: u32 = 0 }
+@repr(C) @derive(Copy) pub struct VkViewports { pub kind: u32 = 22, pub next: u64 = 0, pub flags: u32 = 0, pub count: u32 = 1, pub views: u64 = 0, pub scissors: u32 = 1, pub scissor: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkRaster {
+    pub kind: u32 = 23, pub next: u64 = 0, pub flags: u32 = 0, pub clamp: u32 = 0, pub discard: u32 = 0, pub fill: u32 = 0, pub cull: u32 = 0, pub front: u32 = 0
+    pub bias: u32 = 0, pub constant: f32 = 0.0, pub limit: f32 = 0.0, pub slope: f32 = 0.0, pub line: f32 = 1.0
+}
+@repr(C) @derive(Copy) pub struct VkSamples { pub kind: u32 = 24, pub next: u64 = 0, pub flags: u32 = 0, pub samples: u32 = 1, pub shading: u32 = 0, pub least: f32 = 0.0, pub mask: u64 = 0, pub coverage: u32 = 0, pub one: u32 = 0 }
+@repr(C) @derive(Copy) pub struct VkBlendPart { pub on: u32 = 0, pub a: u32 = 0, pub b: u32 = 0, pub c: u32 = 0, pub d: u32 = 0, pub e: u32 = 0, pub f: u32 = 0, pub mask: u32 = 15 }
+@repr(C) @derive(Copy) pub struct VkBlend { pub kind: u32 = 26, pub next: u64 = 0, pub flags: u32 = 0, pub logic: u32 = 0, pub op: u32 = 0, pub count: u32, pub parts: u64, pub r: f32 = 0.0, pub g: f32 = 0.0, pub b: f32 = 0.0, pub a: f32 = 0.0 }
+@repr(C) @derive(Copy) pub struct VkDynamic { pub kind: u32 = 27, pub next: u64 = 0, pub flags: u32 = 0, pub count: u32, pub states: u64 }
+@repr(C) @derive(Copy) pub struct VkPipeline {
+    pub kind: u32 = 28, pub next: u64 = 0, pub flags: u32 = 0, pub stages: u32 = 2, pub stage: u64, pub vertex: u64, pub shape: u64, pub tessellation: u64 = 0, pub viewports: u64, pub raster: u64, pub samples: u64, pub depth: u64 = 0
+    pub blend: u64, pub dynamic: u64, pub layout: u64, pub pass: u64, pub sub: u32 = 0, pub base: u64 = 0, pub base_index: u32 = 0
+}
+
+@repr(C) @derive(Copy) pub struct VkCommandPool { pub kind: u32 = 39, pub next: u64 = 0, pub flags: u32 = 2, pub family: u32 }
+@repr(C) @derive(Copy) pub struct VkCommands { pub kind: u32 = 40, pub next: u64 = 0, pub pool: u64, pub level: u32 = 0, pub count: u32 }
+@repr(C) @derive(Copy) pub struct VkBegin { pub kind: u32 = 42, pub next: u64 = 0, pub flags: u32 = 1, pub inherit: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkFence { pub kind: u32 = 8, pub next: u64 = 0, pub flags: u32 = 0 }
+@repr(C) @derive(Copy) pub struct VkSemaphore { pub kind: u32 = 9, pub next: u64 = 0, pub flags: u32 = 0 }
+@repr(C) @derive(Copy) pub struct VkQueries { pub kind: u32 = 11, pub next: u64 = 0, pub flags: u32 = 0, pub what: u32 = 2, pub count: u32, pub statistics: u32 = 0 }
+@repr(C) @derive(Copy) pub struct VkSubmit { pub kind: u32 = 4, pub next: u64 = 0, pub waits: u32, pub wait: u64, pub wait_stage: u64, pub count: u32 = 1, pub commands: u64, pub signals: u32, pub signal: u64 }
+@repr(C) @derive(Copy) pub struct VkBeginPass { pub kind: u32 = 43, pub next: u64 = 0, pub pass: u64, pub frame: u64, pub x: u32 = 0, pub y: u32 = 0, pub width: u32, pub height: u32, pub clears: u32 = 0, pub clear: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkViewport { pub x: f32 = 0.0, pub y: f32 = 0.0, pub width: f32, pub height: f32, pub near: f32 = 0.0, pub far: f32 = 1.0 }
+@repr(C) @derive(Copy) pub struct VkRect { pub x: u32 = 0, pub y: u32 = 0, pub width: u32, pub height: u32 }
+@repr(C) @derive(Copy) pub struct VkImageBarrier {
+    pub kind: u32 = 45, pub next: u64 = 0, pub access_from: u32, pub access_to: u32, pub before: u32, pub after: u32, pub family_from: u32 = 0xFFFF_FFFF, pub family_to: u32 = 0xFFFF_FFFF, pub image: u64, pub range: VkRange
+}
+@repr(C) @derive(Copy) pub struct VkCopyOut {
+    pub offset: u64 = 0, pub row: u32 = 0, pub rows: u32 = 0, pub aspect: u32 = 1, pub mip: u32 = 0, pub layer: u32 = 0, pub layers: u32 = 1, pub x: u32 = 0, pub y: u32 = 0, pub z: u32 = 0, pub width: u32, pub height: u32, pub depth: u32 = 1
+}
+
+@repr(C) @derive(Copy) pub struct VkAndroidSurface { pub kind: u32 = 1_000_008_000, pub next: u64 = 0, pub flags: u32 = 0, pub window: u64 }
+@repr(C) @derive(Copy) pub struct VkSurfaceAbout {
+    pub least: u32, pub most: u32, pub width: u32, pub height: u32, pub least_width: u32, pub least_height: u32, pub most_width: u32, pub most_height: u32, pub layers: u32
+    pub transforms: u32, pub transform: u32, pub alphas: u32, pub usages: u32
+}
+@repr(C) @derive(Copy) pub struct VkFormat { pub format: u32, pub space: u32 }
+@repr(C) @derive(Copy) pub struct VkChain {
+    pub kind: u32 = 1_000_001_000, pub next: u64 = 0, pub flags: u32 = 0, pub surface: u64, pub least: u32, pub format: u32, pub space: u32, pub width: u32, pub height: u32, pub layers: u32 = 1, pub usage: u32 = 16
+    pub sharing: u32 = 0, pub families: u32 = 0, pub family: u64 = 0, pub transform: u32, pub alpha: u32, pub mode: u32 = 2, pub clipped: u32 = 1, pub old: u64 = 0
+}
+@repr(C) @derive(Copy) pub struct VkPresent { pub kind: u32 = 1_000_001_001, pub next: u64 = 0, pub waits: u32 = 1, pub wait: u64, pub count: u32 = 1, pub chains: u64, pub images: u64, pub results: u64 = 0 }
+@repr(C) @derive(Copy) pub struct VkPresentTimes { pub kind: u32 = 1_000_092_000, pub next: u64 = 0, pub count: u32 = 1, pub times: u64 }
+@repr(C) @derive(Copy) pub struct VkPresentTime { pub id: u32, pub wanted: u64 }
+@repr(C) @derive(Copy) pub struct VkPast { pub id: u32, pub wanted: u64, pub shown: u64, pub earliest: u64, pub margin: u64 }
+
+pub const R8G8B8A8: u32 = 37
+pub const RGB10A2: u32 = 64
+pub const R16F: u32 = 76
+pub const RG16F: u32 = 83
+pub const R32F: u32 = 100
+pub const LAYOUT_READ: u32 = 5
+pub const LAYOUT_COPY: u32 = 6
+pub const LAYOUT_SHOW: u32 = 1_000_001_002

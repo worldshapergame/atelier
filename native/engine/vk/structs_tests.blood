@@ -1,0 +1,38 @@
+namespace engine
+
+// The sizes that the C compiler gives these structs on 64-bit computers. A wrong field would show here before it could crash a phone.
+test "Vulkan's structs have the sizes of C" {
+    assert std.mem.size_of<VkApp>() == 48
+    assert std.mem.size_of<VkInstance>() == 64
+    assert std.mem.size_of<VkQueue>() == 40
+    assert std.mem.size_of<VkDevice>() == 72
+    assert std.mem.size_of<VkFamily>() == 24
+    assert std.mem.size_of<VkBufferInfo>() == 56
+    assert std.mem.size_of<VkImageInfo>() == 88
+    assert std.mem.size_of<VkViewInfo>() == 80
+    assert std.mem.size_of<VkSampler>() == 80
+    assert std.mem.size_of<VkModule>() == 40
+    assert std.mem.size_of<VkPlace>() == 24
+    assert std.mem.size_of<VkSetLayout>() == 32
+    assert std.mem.size_of<VkLayout>() == 48
+    assert std.mem.size_of<VkPool>() == 40
+    assert std.mem.size_of<VkWrite>() == 64
+    assert std.mem.size_of<VkPart>() == 36
+    assert std.mem.size_of<VkSubpass>() == 72
+    assert std.mem.size_of<VkOrder>() == 28
+    assert std.mem.size_of<VkPass>() == 64
+    assert std.mem.size_of<VkFrame>() == 64
+    assert std.mem.size_of<VkStage>() == 48
+    assert std.mem.size_of<VkRaster>() == 64
+    assert std.mem.size_of<VkSamples>() == 48
+    assert std.mem.size_of<VkBlend>() == 56
+    assert std.mem.size_of<VkPipeline>() == 144
+    assert std.mem.size_of<VkSubmit>() == 72
+    assert std.mem.size_of<VkBeginPass>() == 64
+    assert std.mem.size_of<VkImageBarrier>() == 72
+    assert std.mem.size_of<VkCopyOut>() == 56
+    assert std.mem.size_of<VkSurfaceAbout>() == 52
+    assert std.mem.size_of<VkChain>() == 104
+    assert std.mem.size_of<VkPresent>() == 64
+    assert std.mem.size_of<VkPast>() == 40
+}

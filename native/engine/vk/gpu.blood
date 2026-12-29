@@ -1,0 +1,413 @@
+/// The graphics chip: opened once for the life of the app, and what every surface shares: shaders, passes, layout, sampler, the ring of numbers.
+namespace engine
+
+pub const SLOTS: u64 = 2                // pictures that are on their way at the same time
+pub const STAMPS: u64 = 8               // clock readings in one picture
+pub const NUMBERS: u64 = 4096           // bytes for the numbers of one picture on one surface: Globals (1824), then the engine's own from 2048 on
+pub const SURFACES: u64 = 3             // home screen, lock screen and the preview may live at the same time
+pub const PAIRS: u64 = 2                // two of each remembered picture: the one before, and the new one
+
+@derive(Copy) pub struct Slot { pub commands: u64, pub done: u64, pub busy: bool, pub stamped: u64, pub pixels: f32, pub steps: f32 }
+@derive(Copy) pub struct Buffer { pub buffer: u64, pub memory: u64, pub at: u64, pub size: u64 }
+@derive(Copy) pub struct Image { pub image: u64, pub memory: u64, pub view: u64, pub width: u32, pub height: u32, pub format: u32, pub bytes: u64 }
+
+/// The passes, in the order of a picture.
+@derive(Copy) pub struct Passes { pub cone: u64, pub inner: u64, pub stats: u64, pub guide: u64, pub flow: u64, pub last_screen: u64, pub last_file: u64 }
+@derive(Copy) pub struct Pipes { pub cone: u64, pub fractal: u64, pub dream: u64, pub stats: u64, pub guide: u64, pub flow: u64, pub last: u64 }
+
+pub struct Gpu {
+    pub lib: u64
+    pub i: OfInstance
+    pub d: OfDevice
+    pub instance: u64
+    pub chip: u64
+    pub device: u64
+    pub queue: u64
+    pub family: u32
+    pub name: str
+    pub software: bool
+    pub stamp_bits: u32
+    pub stamp_step: f32                 // nanoseconds
+    pub kinds: [u32; 32]                // what each kind of memory can do
+    pub kind_count: u32
+    pub align: u64
+    pub has_past: bool                  // the chip can say when a picture really reached the screen
+    pub pad: Pad
+    pub commands: u64
+    pub queries: u64
+    pub slots: [Slot; 2]
+    pub now: u64
+    pub set_layout: u64
+    pub layout: u64
+    pub pool: u64
+    pub sampler: u64
+    pub sharp: u64                      // a sampler without smoothing
+    pub numbers: Buffer
+    pub passes: Passes
+    pub pipes: Pipes
+    pub taken: u64                      // bytes of the chip's memory in use, for the report and the tests
+}
+
+pub const NO_IMAGE: Image = Image { image: 0, memory: 0, view: 0, width: 0, height: 0, format: 0, bytes: 0 }
+
+priv fn proc(g: Gpu, name: std.ffi.CStr, what: str) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let f = VkCall.q_qs(g.i.proc, g.instance, name)
+    if f == 0 { fail GpuError { what: what.clone(), code: -1000 } }
+    f
+}
+priv fn of_device(g: Gpu, name: std.ffi.CStr, what: str) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let f = VkCall.q_qs(g.i.device_proc, g.device, name)
+    if f == 0 { fail GpuError { what: what.clone(), code: -1001 } }
+    f
+}
+
+/// Opens the chip. With `window` it can also draw to the screen of Android.
+pub fn Gpu.open(window: bool, checked: bool) -> Gpu needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
+    let lib = if window { LibC.dlopen(c"libvulkan.so", 2) } else { LibC.dlopen(c"libvulkan.so.1", 2) }
+    if lib == 0 { fail GpuError { what: "this device has no Vulkan", code: -1002 } }
+    let get = LibC.dlsym(lib, c"vkGetInstanceProcAddr")
+    let zero_i = OfInstance { proc: get, create_device: 0, chips: 0, about: 0, memory: 0, families: 0, extensions: 0, device_proc: 0, destroy: 0, destroy_surface: 0, can_show: 0, surface_about: 0, surface_formats: 0, android_surface: 0 }
+    let g = Gpu {
+        lib, i: zero_i, d: no_device(), instance: 0, chip: 0, device: 0, queue: 0, family: 0, name: "", software: false, stamp_bits: 0, stamp_step: 0.0, kinds: [0u32; 32], kind_count: 0, align: 256, has_past: false
+        pad: Pad.open(65536), commands: 0, queries: 0, slots: [Slot { commands: 0, done: 0, busy: false, stamped: 0, pixels: 0.0, steps: 0.0 }; 2], now: 0, set_layout: 0, layout: 0, pool: 0, sampler: 0, sharp: 0
+        numbers: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }
+        passes: Passes { cone: 0, inner: 0, stats: 0, guide: 0, flow: 0, last_screen: 0, last_file: 0 }
+        pipes: Pipes { cone: 0, fractal: 0, dream: 0, stats: 0, guide: 0, flow: 0, last: 0 }
+        taken: 0
+    }
+    let app = g.pad.put(VkApp { name: std.ffi.CStr.as_ptr(c"Atelier"), version: 1, api: 0x0040_1000 })
+    let names = g.pad.list([std.ffi.CStr.as_ptr(c"VK_KHR_surface"), std.ffi.CStr.as_ptr(c"VK_KHR_android_surface")])
+    let layer = g.pad.list([std.ffi.CStr.as_ptr(c"VK_LAYER_KHRONOS_validation")])
+    let info = g.pad.put(VkInstance { app, extensions: if window { 2 } else { 0 }, extension_names: names, layers: if checked { 1 } else { 0 }, layer_names: layer })
+    let out = g.pad.room(16)
+    ok(VkCall.i_qqq(proc(g, c"vkCreateInstance", "vkCreateInstance")?, info, 0, out), "starting Vulkan")?
+    g.instance = peek<u64>(out)
+    g.i.create_device = proc(g, c"vkCreateDevice", "vkCreateDevice")?
+    g.i.chips = proc(g, c"vkEnumeratePhysicalDevices", "vkEnumeratePhysicalDevices")?
+    g.i.about = proc(g, c"vkGetPhysicalDeviceProperties", "vkGetPhysicalDeviceProperties")?
+    g.i.memory = proc(g, c"vkGetPhysicalDeviceMemoryProperties", "vkGetPhysicalDeviceMemoryProperties")?
+    g.i.families = proc(g, c"vkGetPhysicalDeviceQueueFamilyProperties", "vkGetPhysicalDeviceQueueFamilyProperties")?
+    g.i.extensions = proc(g, c"vkEnumerateDeviceExtensionProperties", "vkEnumerateDeviceExtensionProperties")?
+    g.i.device_proc = proc(g, c"vkGetDeviceProcAddr", "vkGetDeviceProcAddr")?
+    g.i.destroy = proc(g, c"vkDestroyInstance", "vkDestroyInstance")?
+    if window {
+        g.i.destroy_surface = proc(g, c"vkDestroySurfaceKHR", "vkDestroySurfaceKHR")?
+        g.i.can_show = proc(g, c"vkGetPhysicalDeviceSurfaceSupportKHR", "vkGetPhysicalDeviceSurfaceSupportKHR")?
+        g.i.surface_about = proc(g, c"vkGetPhysicalDeviceSurfaceCapabilitiesKHR", "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")?
+        g.i.surface_formats = proc(g, c"vkGetPhysicalDeviceSurfaceFormatsKHR", "vkGetPhysicalDeviceSurfaceFormatsKHR")?
+        g.i.android_surface = proc(g, c"vkCreateAndroidSurfaceKHR", "vkCreateAndroidSurfaceKHR")?
+    }
+    g.choose_chip()?
+    g.open_device(window)?
+    g.make_shared()?
+    g.pad.clear()
+    g
+}
+
+priv fn Gpu.choose_chip(mut g: Gpu) needs { std.Unsafe, VkCall } fails { GpuError } {
+    let count = g.pad.put<u32>(4)
+    let chips = g.pad.room(32)
+    let r = VkCall.i_qqq(g.i.chips, g.instance, count, chips)
+    if r < 0 || peek<u32>(count) == 0 { fail GpuError { what: "no graphics chip with Vulkan", code: r } }
+    g.chip = peek<u64>(chips)
+    let about = g.pad.room(1024)                                     // VkPhysicalDeviceProperties: 824 bytes
+    VkCall.v_qq(g.i.about, g.chip, about)
+    g.software = peek<u32>(about + 16) == 4
+    let api = peek<u32>(about)
+    let name = text_at(about + 20, 256)
+    g.name = "$name, Vulkan ${api >> 22}.${(api >> 12) & 1023}.${api & 4095}"
+    let limits = about + 296
+    g.align = peek<u64>(limits + 336)                                // minUniformBufferOffsetAlignment
+    g.stamp_step = peek<f32>(limits + 424)                           // timestampPeriod
+    let memory = g.pad.room(520)
+    VkCall.v_qq(g.i.memory, g.chip, memory)
+    g.kind_count = peek<u32>(memory)
+    for i in 0..32 { g.kinds[i] = peek<u32>(memory + 4 + i * 8) }
+    let families = g.pad.room(24 * 16)
+    let n = g.pad.put<u32>(16)
+    VkCall.v_qqq(g.i.families, g.chip, n, families)
+    for i in 0..peek<u32>(n).to_u64() {
+        let f = peek<VkFamily>(families + i * 24)
+        if f.flags & 1 != 0 {
+            g.family = i.to_u32()
+            g.stamp_bits = f.stamp_bits
+            return
+        }
+    }
+    fail GpuError { what: "the chip cannot draw", code: -1003 }
+}
+
+priv fn Gpu.open_device(mut g: Gpu, window: bool) needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
+    if window {
+        let many = LibC.malloc(std.ffi.CSize.from_u64(260 * 512))
+        let n = g.pad.put<u32>(512)
+        let _ = VkCall.i_qqqq(g.i.extensions, g.chip, 0, n, many)
+        for i in 0..peek<u32>(n).to_u64() { if text_at(many + i * 260, 256) == "VK_GOOGLE_display_timing" { g.has_past = true } }
+        LibC.free(many)
+    }
+    let first = g.pad.put<f32>(1.0)
+    let queue = g.pad.put(VkQueue { family: g.family, priorities: first })
+    let names = g.pad.list([std.ffi.CStr.as_ptr(c"VK_KHR_swapchain"), std.ffi.CStr.as_ptr(c"VK_GOOGLE_display_timing")])
+    let info = g.pad.put(VkDevice { queue, extensions: if !window { 0 } else if g.has_past { 2 } else { 1 }, extension_names: names })
+    let out = g.pad.room(16)
+    ok(VkCall.i_qqqq(g.i.create_device, g.chip, info, 0, out), "opening the chip")?
+    g.device = peek<u64>(out)
+    g.d = OfDevice {
+        destroy: of_device(g, c"vkDestroyDevice", "vkDestroyDevice")?
+        idle: of_device(g, c"vkDeviceWaitIdle", "vkDeviceWaitIdle")?
+        queue: of_device(g, c"vkGetDeviceQueue", "vkGetDeviceQueue")?
+        take: of_device(g, c"vkAllocateMemory", "vkAllocateMemory")?
+        give: of_device(g, c"vkFreeMemory", "vkFreeMemory")?
+        map: of_device(g, c"vkMapMemory", "vkMapMemory")?
+        buffer: of_device(g, c"vkCreateBuffer", "vkCreateBuffer")?
+        drop_buffer: of_device(g, c"vkDestroyBuffer", "vkDestroyBuffer")?
+        buffer_needs: of_device(g, c"vkGetBufferMemoryRequirements", "vkGetBufferMemoryRequirements")?
+        buffer_bind: of_device(g, c"vkBindBufferMemory", "vkBindBufferMemory")?
+        image: of_device(g, c"vkCreateImage", "vkCreateImage")?
+        drop_image: of_device(g, c"vkDestroyImage", "vkDestroyImage")?
+        image_needs: of_device(g, c"vkGetImageMemoryRequirements", "vkGetImageMemoryRequirements")?
+        image_bind: of_device(g, c"vkBindImageMemory", "vkBindImageMemory")?
+        view: of_device(g, c"vkCreateImageView", "vkCreateImageView")?
+        drop_view: of_device(g, c"vkDestroyImageView", "vkDestroyImageView")?
+        sampler: of_device(g, c"vkCreateSampler", "vkCreateSampler")?
+        drop_sampler: of_device(g, c"vkDestroySampler", "vkDestroySampler")?
+        module: of_device(g, c"vkCreateShaderModule", "vkCreateShaderModule")?
+        drop_module: of_device(g, c"vkDestroyShaderModule", "vkDestroyShaderModule")?
+        pipelines: of_device(g, c"vkCreateGraphicsPipelines", "vkCreateGraphicsPipelines")?
+        drop_pipeline: of_device(g, c"vkDestroyPipeline", "vkDestroyPipeline")?
+        layout: of_device(g, c"vkCreatePipelineLayout", "vkCreatePipelineLayout")?
+        drop_layout: of_device(g, c"vkDestroyPipelineLayout", "vkDestroyPipelineLayout")?
+        set_layout: of_device(g, c"vkCreateDescriptorSetLayout", "vkCreateDescriptorSetLayout")?
+        drop_set_layout: of_device(g, c"vkDestroyDescriptorSetLayout", "vkDestroyDescriptorSetLayout")?
+        pool: of_device(g, c"vkCreateDescriptorPool", "vkCreateDescriptorPool")?
+        drop_pool: of_device(g, c"vkDestroyDescriptorPool", "vkDestroyDescriptorPool")?
+        sets: of_device(g, c"vkAllocateDescriptorSets", "vkAllocateDescriptorSets")?
+        update_sets: of_device(g, c"vkUpdateDescriptorSets", "vkUpdateDescriptorSets")?
+        pass: of_device(g, c"vkCreateRenderPass", "vkCreateRenderPass")?
+        drop_pass: of_device(g, c"vkDestroyRenderPass", "vkDestroyRenderPass")?
+        frame: of_device(g, c"vkCreateFramebuffer", "vkCreateFramebuffer")?
+        drop_frame: of_device(g, c"vkDestroyFramebuffer", "vkDestroyFramebuffer")?
+        commands: of_device(g, c"vkCreateCommandPool", "vkCreateCommandPool")?
+        drop_commands: of_device(g, c"vkDestroyCommandPool", "vkDestroyCommandPool")?
+        command_buffers: of_device(g, c"vkAllocateCommandBuffers", "vkAllocateCommandBuffers")?
+        fence: of_device(g, c"vkCreateFence", "vkCreateFence")?
+        drop_fence: of_device(g, c"vkDestroyFence", "vkDestroyFence")?
+        wait: of_device(g, c"vkWaitForFences", "vkWaitForFences")?
+        reset: of_device(g, c"vkResetFences", "vkResetFences")?
+        semaphore: of_device(g, c"vkCreateSemaphore", "vkCreateSemaphore")?
+        drop_semaphore: of_device(g, c"vkDestroySemaphore", "vkDestroySemaphore")?
+        queries: of_device(g, c"vkCreateQueryPool", "vkCreateQueryPool")?
+        drop_queries: of_device(g, c"vkDestroyQueryPool", "vkDestroyQueryPool")?
+        results: of_device(g, c"vkGetQueryPoolResults", "vkGetQueryPoolResults")?
+        begin: of_device(g, c"vkBeginCommandBuffer", "vkBeginCommandBuffer")?
+        end: of_device(g, c"vkEndCommandBuffer", "vkEndCommandBuffer")?
+        submit: of_device(g, c"vkQueueSubmit", "vkQueueSubmit")?
+        cmd_barrier: of_device(g, c"vkCmdPipelineBarrier", "vkCmdPipelineBarrier")?
+        cmd_begin: of_device(g, c"vkCmdBeginRenderPass", "vkCmdBeginRenderPass")?
+        cmd_end: of_device(g, c"vkCmdEndRenderPass", "vkCmdEndRenderPass")?
+        cmd_pipeline: of_device(g, c"vkCmdBindPipeline", "vkCmdBindPipeline")?
+        cmd_sets: of_device(g, c"vkCmdBindDescriptorSets", "vkCmdBindDescriptorSets")?
+        cmd_viewport: of_device(g, c"vkCmdSetViewport", "vkCmdSetViewport")?
+        cmd_scissor: of_device(g, c"vkCmdSetScissor", "vkCmdSetScissor")?
+        cmd_draw: of_device(g, c"vkCmdDraw", "vkCmdDraw")?
+        cmd_copy_out: of_device(g, c"vkCmdCopyImageToBuffer", "vkCmdCopyImageToBuffer")?
+        cmd_reset_queries: of_device(g, c"vkCmdResetQueryPool", "vkCmdResetQueryPool")?
+        cmd_stamp: of_device(g, c"vkCmdWriteTimestamp", "vkCmdWriteTimestamp")?
+        chain: if window { of_device(g, c"vkCreateSwapchainKHR", "vkCreateSwapchainKHR")? } else { 0 }
+        drop_chain: if window { of_device(g, c"vkDestroySwapchainKHR", "vkDestroySwapchainKHR")? } else { 0 }
+        chain_images: if window { of_device(g, c"vkGetSwapchainImagesKHR", "vkGetSwapchainImagesKHR")? } else { 0 }
+        acquire: if window { of_device(g, c"vkAcquireNextImageKHR", "vkAcquireNextImageKHR")? } else { 0 }
+        present: if window { of_device(g, c"vkQueuePresentKHR", "vkQueuePresentKHR")? } else { 0 }
+        past: if g.has_past { of_device(g, c"vkGetPastPresentationTimingGOOGLE", "vkGetPastPresentationTimingGOOGLE")? } else { 0 }
+        cycle: if g.has_past { of_device(g, c"vkGetRefreshCycleDurationGOOGLE", "vkGetRefreshCycleDurationGOOGLE")? } else { 0 }
+    }
+    VkCall.v_qddq(g.d.queue, g.device, g.family, 0, out)
+    g.queue = peek<u64>(out)
+}
+
+priv fn no_device() -> OfDevice {
+    OfDevice {
+        destroy: 0, idle: 0, queue: 0, take: 0, give: 0, map: 0, buffer: 0, drop_buffer: 0, buffer_needs: 0, buffer_bind: 0, image: 0, drop_image: 0, image_needs: 0, image_bind: 0, view: 0, drop_view: 0, sampler: 0, drop_sampler: 0
+        module: 0, drop_module: 0, pipelines: 0, drop_pipeline: 0, layout: 0, drop_layout: 0, set_layout: 0, drop_set_layout: 0, pool: 0, drop_pool: 0, sets: 0, update_sets: 0, pass: 0, drop_pass: 0, frame: 0, drop_frame: 0
+        commands: 0, drop_commands: 0, command_buffers: 0, fence: 0, drop_fence: 0, wait: 0, reset: 0, semaphore: 0, drop_semaphore: 0, queries: 0, drop_queries: 0, results: 0, begin: 0, end: 0, submit: 0
+        cmd_barrier: 0, cmd_begin: 0, cmd_end: 0, cmd_pipeline: 0, cmd_sets: 0, cmd_viewport: 0, cmd_scissor: 0, cmd_draw: 0, cmd_copy_out: 0, cmd_reset_queries: 0, cmd_stamp: 0
+        chain: 0, drop_chain: 0, chain_images: 0, acquire: 0, present: 0, past: 0, cycle: 0
+    }
+}
+
+/// Creates one thing: every vkCreate… has the same form.
+pub fn Gpu.make(mut g: Gpu, how: u64, info: u64, what: str) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let out = g.pad.room(8)
+    ok(VkCall.i_qqqq(how, g.device, info, 0, out), what)?
+    peek<u64>(out)
+}
+
+priv fn Gpu.memory_kind(g: Gpu, bits: u32, want: u32) -> Option<u32> {
+    for i in 0..g.kind_count { if (bits >> i) & 1 != 0 && g.kinds[i.to_u64()] & want == want { return .Some(i) } }
+    .None
+}
+
+/// Memory that the processor writes and the chip reads (or the other way round).
+pub fn Gpu.shared_buffer(mut g: Gpu, size: u64, usage: u32) -> Buffer needs { std.Unsafe, VkCall } fails { GpuError } {
+    let info = g.pad.put(VkBufferInfo { size, usage })
+    let buffer = g.make(g.d.buffer, info, "memory")?
+    let at = g.pad.room(24)
+    VkCall.v_qqq(g.d.buffer_needs, g.device, buffer, at)
+    let needs_ = peek<VkNeeds>(at)
+    let kind = g.memory_kind(needs_.kinds, 7) ?? (g.memory_kind(needs_.kinds, 6) ?? fail GpuError { what: "no memory for both", code: -1004 })
+    let take = g.pad.put(VkTake { size: needs_.size, memory_kind: kind })
+    let memory = g.make(g.d.take, take, "memory")?
+    ok(VkCall.i_qqqq(g.d.buffer_bind, g.device, buffer, memory, 0), "memory")?
+    let to = g.pad.room(8)
+    ok(VkCall.i_qqqqdq(g.d.map, g.device, memory, 0, 0xFFFF_FFFF_FFFF_FFFF, 0, to), "memory")?
+    g.taken += needs_.size
+    Buffer { buffer, memory, at: peek<u64>(to), size: needs_.size }
+}
+pub fn Gpu.drop_buffer(mut g: Gpu, b: Buffer) needs { std.Unsafe, VkCall } {
+    VkCall.v_qqq(g.d.drop_buffer, g.device, b.buffer, 0)
+    VkCall.v_qqq(g.d.give, g.device, b.memory, 0)
+    g.taken -= b.size
+}
+
+/// A picture in the memory of the chip.
+pub fn Gpu.image(mut g: Gpu, width: u32, height: u32, format: u32, usage: u32) -> Image needs { std.Unsafe, VkCall } fails { GpuError } {
+    let info = g.pad.put(VkImageInfo { format, width, height, usage })
+    let image = g.make(g.d.image, info, "picture")?
+    let at = g.pad.room(24)
+    VkCall.v_qqq(g.d.image_needs, g.device, image, at)
+    let needs_ = peek<VkNeeds>(at)
+    let kind = g.memory_kind(needs_.kinds, 1) ?? (g.memory_kind(needs_.kinds, 0) ?? 0)
+    let take = g.pad.put(VkTake { size: needs_.size, memory_kind: kind })
+    let memory = g.make(g.d.take, take, "memory for a picture")?
+    ok(VkCall.i_qqqq(g.d.image_bind, g.device, image, memory, 0), "picture")?
+    g.taken += needs_.size
+    Image { image, memory, view: g.view(image, format)?, width, height, format, bytes: needs_.size }
+}
+pub fn Gpu.view(mut g: Gpu, image: u64, format: u32) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let info = g.pad.put(VkViewInfo { image, format, range: VkRange {} })
+    g.make(g.d.view, info, "picture")?
+}
+pub fn Gpu.drop_image(mut g: Gpu, i: Image) needs { std.Unsafe, VkCall } {
+    if i.image == 0 { return }
+    VkCall.v_qqq(g.d.drop_view, g.device, i.view, 0)
+    VkCall.v_qqq(g.d.drop_image, g.device, i.image, 0)
+    VkCall.v_qqq(g.d.give, g.device, i.memory, 0)
+    g.taken -= i.bytes
+}
+
+pub fn Gpu.frame(mut g: Gpu, pass: u64, views: [u64], width: u32, height: u32) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let list = g.pad.list(views)
+    let info = g.pad.put(VkFrame { pass, count: views.len().to_u32(), views: list, width, height })
+    g.make(g.d.frame, info, "frame")?
+}
+
+/// A pass that draws over everything. What was there before does not matter (`before` = undefined), so a tiled chip never loads old pixels.
+priv fn Gpu.pass(mut g: Gpu, formats: [u32], after: [u32]) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let parts: [VkPart; 2] = [VkPart { format: formats[0], after: after[0] }; 2]
+    let refs: [VkRef; 2] = [VkRef { part: 0 }, VkRef { part: 1 }]
+    if formats.len() > 1 { parts[1] = VkPart { format: formats[1], after: after[1] } }
+    let n = formats.len().to_u32()
+    let part = g.pad.list(parts)
+    let ref_ = g.pad.list(refs)
+    let sub = g.pad.put(VkSubpass { colours: n, colour: ref_ })
+    // 0x80: fragment shader, 0x400: colour output, 0x1000: copy. 0x20: shader reads, 0x100: colour written, 0x800: copy reads
+    let orders = g.pad.list([
+        VkOrder { from: 0xFFFF_FFFF, to: 0, stage_from: 0x480, stage_to: 0x480, access_from: 0x100, access_to: 0x120 }
+        VkOrder { from: 0, to: 0xFFFF_FFFF, stage_from: 0x400, stage_to: 0x1080, access_from: 0x100, access_to: 0x820 }
+    ])
+    let info = g.pad.put(VkPass { parts: n, part, sub, orders: 2, order: orders })
+    g.make(g.d.pass, info, "pass")?
+}
+
+/// Everything that exists once and that all surfaces use.
+priv fn Gpu.make_shared(mut g: Gpu) needs { std.Unsafe, VkCall } fails { GpuError } {
+    let smooth = g.pad.put(VkSampler {})
+    g.sampler = g.make(g.d.sampler, smooth, "sampler")?
+    let sharp = g.pad.put(VkSampler { mag: 0, min: 0 })
+    g.sharp = g.make(g.d.sampler, sharp, "sampler")?
+    // 8: numbers with a moving start (dynamic uniform buffer), 1: a picture with its sampler. The places are those of shaders/engine/globals.glsl
+    let places: [VkPlace; 11] = [VkPlace { at: 0, what: 1 }; 11]
+    for i in 0..11 { places[i] = VkPlace { at: i.to_u32(), what: if i == 0 || i == 2 { 8 } else { 1 } } }
+    let list = g.pad.list(places)
+    let set = g.pad.put(VkSetLayout { count: 11, places: list })
+    g.set_layout = g.make(g.d.set_layout, set, "layout")?
+    let one = g.pad.put<u64>(g.set_layout)
+    let layout = g.pad.put(VkLayout { set: one })
+    g.layout = g.make(g.d.layout, layout, "layout")?
+    let sets = (SURFACES * PAIRS).to_u32()
+    let sizes = g.pad.list([VkPoolSize { what: 8, count: 2 * sets }, VkPoolSize { what: 1, count: 9 * sets }])
+    let pool = g.pad.put(VkPool { flags: 1, sets, count: 2, sizes })
+    g.pool = g.make(g.d.pool, pool, "descriptors")?
+    g.numbers = g.shared_buffer(NUMBERS * SLOTS * SURFACES, 16)?
+
+    let commands = g.pad.put(VkCommandPool { family: g.family })
+    g.commands = g.make(g.d.commands, commands, "commands")?
+    let queries = g.pad.put(VkQueries { count: (SLOTS * STAMPS).to_u32() })
+    g.queries = g.make(g.d.queries, queries, "clock of the chip")?
+    for i in 0..SLOTS {
+        let info = g.pad.put(VkCommands { pool: g.commands, count: 1 })
+        let out = g.pad.room(8)
+        ok(VkCall.i_qqq(g.d.command_buffers, g.device, info, out), "commands")?
+        let fence = g.pad.put(VkFence {})
+        g.slots[i].commands = peek<u64>(out)
+        g.slots[i].done = g.make(g.d.fence, fence, "fence")?
+    }
+    g.pad.clear()
+    g.passes = Passes {
+        cone: g.pass([R32F], [LAYOUT_READ])?
+        inner: g.pass([RGB10A2], [LAYOUT_READ])?
+        stats: g.pass([RGB10A2, RGB10A2], [LAYOUT_READ, LAYOUT_READ])?
+        guide: g.pass([R16F], [LAYOUT_READ])?
+        flow: g.pass([RG16F], [LAYOUT_READ])?
+        last_screen: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, LAYOUT_SHOW])?
+        last_file: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, LAYOUT_COPY])?
+    }
+    g.pad.clear()
+}
+
+/// One picture shader, drawn over the whole target. `vert` and `frag` are addresses and sizes of finished SPIR-V.
+pub fn Gpu.pipe(mut g: Gpu, vert: (u64, u64), frag: (u64, u64), pass: u64, targets: u64, what: str) -> u64 needs { std.Unsafe, VkCall } fails { GpuError } {
+    let a = g.pad.put(VkModule { size: vert.1, code: vert.0 })
+    let v = g.make(g.d.module, a, what)?
+    let b = g.pad.put(VkModule { size: frag.1, code: frag.0 })
+    let f = g.make(g.d.module, b, what)?
+    let main = std.ffi.CStr.as_ptr(c"main")
+    let stage = g.pad.list([VkStage { stage: 1, module: v, name: main }, VkStage { stage: 16, module: f, name: main }])
+    let vertex = g.pad.put(VkVertex {})
+    let shape = g.pad.put(VkShape {})
+    let viewports = g.pad.put(VkViewports {})
+    let raster = g.pad.put(VkRaster {})
+    let samples = g.pad.put(VkSamples {})
+    let part = g.pad.list([VkBlendPart {}, VkBlendPart {}])
+    let blend = g.pad.put(VkBlend { count: targets.to_u32(), parts: part })
+    let states = g.pad.list([0u32, 1u32])
+    let dynamic = g.pad.put(VkDynamic { count: 2, states })
+    let info = g.pad.put(VkPipeline { stage, vertex, shape, viewports, raster, samples, blend, dynamic, layout: g.layout, pass })
+    let out = g.pad.room(8)
+    ok(VkCall.i_qqdqqq(g.d.pipelines, g.device, 0, 1, info, 0, out), what)?
+    VkCall.v_qqq(g.d.drop_module, g.device, v, 0)
+    VkCall.v_qqq(g.d.drop_module, g.device, f, 0)
+    let pipe = peek<u64>(out)
+    g.pad.clear()
+    pipe
+}
+
+pub fn Gpu.idle(mut g: Gpu) needs { std.Unsafe, VkCall } { let _ = VkCall.i_q(g.d.idle, g.device) }
+
+pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
+    g.idle()
+    for p in [g.pipes.cone, g.pipes.fractal, g.pipes.dream, g.pipes.stats, g.pipes.guide, g.pipes.flow, g.pipes.last] { if p != 0 { VkCall.v_qqq(g.d.drop_pipeline, g.device, p, 0) } }
+    for p in [g.passes.cone, g.passes.inner, g.passes.stats, g.passes.guide, g.passes.flow, g.passes.last_screen, g.passes.last_file] { VkCall.v_qqq(g.d.drop_pass, g.device, p, 0) }
+    for i in 0..SLOTS { VkCall.v_qqq(g.d.drop_fence, g.device, g.slots[i].done, 0) }
+    g.drop_buffer(g.numbers)
+    VkCall.v_qqq(g.d.drop_queries, g.device, g.queries, 0)
+    VkCall.v_qqq(g.d.drop_commands, g.device, g.commands, 0)
+    VkCall.v_qqq(g.d.drop_pool, g.device, g.pool, 0)
+    VkCall.v_qqq(g.d.drop_layout, g.device, g.layout, 0)
+    VkCall.v_qqq(g.d.drop_set_layout, g.device, g.set_layout, 0)
+    VkCall.v_qqq(g.d.drop_sampler, g.device, g.sampler, 0)
+    VkCall.v_qqq(g.d.drop_sampler, g.device, g.sharp, 0)
+    VkCall.v_qq(g.d.destroy, g.device, 0)
+    VkCall.v_qq(g.i.destroy, g.instance, 0)
+    g.pad.close()
+}

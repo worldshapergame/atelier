@@ -1,0 +1,70 @@
+/// Vulkan's functions. They are found at the start by their names, and called through their addresses.
+namespace engine
+
+/// One entry for each kind of C signature. In the names: result first (i number, v nothing, q address), then what goes in (q address, handle or 64 bits, d 32 bits).
+pub extern service VkCall {
+    @indirect fn q_qs(fp: u64, a: u64, name: std.ffi.CStr) -> u64
+    @indirect fn i_q(fp: u64, a: u64) -> i32
+    @indirect fn i_qq(fp: u64, a: u64, b: u64) -> i32
+    @indirect fn i_qqq(fp: u64, a: u64, b: u64, c: u64) -> i32
+    @indirect fn i_qqqq(fp: u64, a: u64, b: u64, c: u64, d: u64) -> i32
+    @indirect fn i_qdqq(fp: u64, a: u64, b: u32, c: u64, d: u64) -> i32
+    @indirect fn i_qqqqqq(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i32
+    @indirect fn i_qqqqdq(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u32, f: u64) -> i32
+    @indirect fn i_qqdqqq(fp: u64, a: u64, b: u64, c: u32, d: u64, e: u64, f: u64) -> i32
+    @indirect fn i_qdqdq(fp: u64, a: u64, b: u32, c: u64, d: u32, e: u64) -> i32
+    @indirect fn i_qdq(fp: u64, a: u64, b: u32, c: u64) -> i32
+    @indirect fn i_qd(fp: u64, a: u64, b: u32) -> i32
+    @indirect fn i_qqddqqqd(fp: u64, a: u64, b: u64, c: u32, d: u32, e: u64, f: u64, g: u64, h: u32) -> i32
+    @indirect fn v_q(fp: u64, a: u64)
+    @indirect fn v_qq(fp: u64, a: u64, b: u64)
+    @indirect fn v_qqq(fp: u64, a: u64, b: u64, c: u64)
+    @indirect fn v_qqd(fp: u64, a: u64, b: u64, c: u32)
+    @indirect fn v_qdq(fp: u64, a: u64, b: u32, c: u64)
+    @indirect fn v_qddq(fp: u64, a: u64, b: u32, c: u32, d: u64)
+    @indirect fn v_qdqdq(fp: u64, a: u64, b: u32, c: u64, d: u32, e: u64)
+    @indirect fn v_qdddd(fp: u64, a: u64, b: u32, c: u32, d: u32, e: u32)
+    @indirect fn v_qqdd(fp: u64, a: u64, b: u64, c: u32, d: u32)
+    @indirect fn v_qdqd(fp: u64, a: u64, b: u32, c: u64, d: u32)
+    @indirect fn v_qdqddqdq(fp: u64, a: u64, b: u32, c: u64, d: u32, e: u32, f: u64, g: u32, h: u64)
+    @indirect fn v_qqdqdq(fp: u64, a: u64, b: u64, c: u32, d: u64, e: u32, f: u64)
+    @indirect fn v_qqdqdqq(fp: u64, a: u64, b: u64, c: u32, d: u64, e: u32, f: u64, g: u64)
+    @indirect fn v_qddddqdqdq(fp: u64, a: u64, b: u32, c: u32, d: u32, e: u32, f: u64, g: u32, h: u64, i: u32, j: u64)
+}
+
+@derive(Copy)
+pub struct OfInstance {
+    pub proc: u64, pub create_device: u64, pub chips: u64, pub about: u64, pub memory: u64, pub families: u64, pub extensions: u64, pub device_proc: u64, pub destroy: u64
+    // only with a window
+    pub destroy_surface: u64, pub can_show: u64, pub surface_about: u64, pub surface_formats: u64, pub android_surface: u64
+}
+
+@derive(Copy)
+pub struct OfDevice {
+    pub destroy: u64, pub idle: u64, pub queue: u64
+    pub take: u64, pub give: u64, pub map: u64
+    pub buffer: u64, pub drop_buffer: u64, pub buffer_needs: u64, pub buffer_bind: u64
+    pub image: u64, pub drop_image: u64, pub image_needs: u64, pub image_bind: u64
+    pub view: u64, pub drop_view: u64, pub sampler: u64, pub drop_sampler: u64
+    pub module: u64, pub drop_module: u64, pub pipelines: u64, pub drop_pipeline: u64
+    pub layout: u64, pub drop_layout: u64, pub set_layout: u64, pub drop_set_layout: u64
+    pub pool: u64, pub drop_pool: u64, pub sets: u64, pub update_sets: u64
+    pub pass: u64, pub drop_pass: u64, pub frame: u64, pub drop_frame: u64
+    pub commands: u64, pub drop_commands: u64, pub command_buffers: u64
+    pub fence: u64, pub drop_fence: u64, pub wait: u64, pub reset: u64, pub semaphore: u64, pub drop_semaphore: u64
+    pub queries: u64, pub drop_queries: u64, pub results: u64
+    pub begin: u64, pub end: u64, pub submit: u64
+    pub cmd_barrier: u64, pub cmd_begin: u64, pub cmd_end: u64, pub cmd_pipeline: u64, pub cmd_sets: u64, pub cmd_viewport: u64, pub cmd_scissor: u64, pub cmd_draw: u64
+    pub cmd_copy_out: u64, pub cmd_reset_queries: u64, pub cmd_stamp: u64
+    // only with a window
+    pub chain: u64, pub drop_chain: u64, pub chain_images: u64, pub acquire: u64, pub present: u64
+    pub past: u64, pub cycle: u64
+}
+
+/// What did not work, in words for the report, and Vulkan's own number.
+@derive(Show)
+pub struct GpuError { pub what: str, pub code: i32 }
+
+pub fn ok(code: i32, what: str) fails { GpuError } {
+    if code != 0 { fail GpuError { what: what.clone(), code } }
+}

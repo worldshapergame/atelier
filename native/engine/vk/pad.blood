@@ -1,0 +1,68 @@
+/// Memory that Vulkan reads: a block that is taken once and filled again and again.
+///
+/// Vulkan wants addresses of structs that point to other structs. Blood values have no fixed address, so they are copied in here first.
+/// Nothing in here is ever freed or grown while pictures are made, so a frame takes nothing from the heap.
+namespace engine
+
+pub extern service LibC {
+    fn malloc(n: std.ffi.CSize) -> u64 = "malloc"
+    fn free(p: u64) = "free"
+    fn dlopen(name: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(lib: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+}
+
+@derive(Copy)
+pub struct Pad { priv base: u64, priv at: u64, priv size: u64 }
+
+pub fn Pad.open(size: u64) -> Pad needs { LibC } {
+    Pad { base: LibC.malloc(std.ffi.CSize.from_u64(size)), at: 0, size }
+}
+
+pub fn Pad.close(p: Pad) needs { LibC } { LibC.free(p.base) }
+
+pub fn Pad.clear(mut p: Pad) { p.at = 0 }
+
+/// Room for `size` bytes, all zero, at an address that divides by 16.
+pub fn Pad.room(mut p: Pad, size: u64) -> u64 needs { std.Unsafe } {
+    let start = (p.at + 15) / 16 * 16
+    assert start + size + 8 <= p.size
+    p.at = start + size
+    let words = std.ffi.MutPtr.from_raw<u64>(p.base + start)
+    for i in 0..(size + 7) / 8 { words.write_at(i, 0) }
+    p.base + start
+}
+
+/// Copies a struct in and gives its address.
+pub fn Pad.put<T: std.Copy>(mut p: Pad, move value: T) -> u64 needs { std.Unsafe } {
+    let start = (p.at + 15) / 16 * 16
+    let size = std.mem.size_of<T>()
+    assert start + size <= p.size
+    p.at = start + size
+    std.ffi.MutPtr.from_raw<T>(p.base + start).write(value)
+    p.base + start
+}
+
+/// Copies a list in and gives the address of its first item.
+pub fn Pad.list<T: std.Copy>(mut p: Pad, items: [T]) -> u64 needs { std.Unsafe } {
+    let start = (p.at + 15) / 16 * 16
+    let size = std.mem.size_of<T>() * items.len()
+    assert start + size <= p.size
+    p.at = start + size
+    let to = std.ffi.MutPtr.from_raw<T>(p.base + start)
+    for i in 0..items.len() { to.write_at(i, items[i].clone()) }
+    p.base + start
+}
+
+pub fn peek<T: std.Copy>(addr: u64) -> T needs { std.Unsafe } { std.ffi.Ptr.from_raw<T>(addr).read() }
+pub fn poke<T: std.Copy>(addr: u64, move value: T) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<T>(addr).write(value) }
+
+/// The text of C at an address, up to `most` bytes.
+pub fn text_at(addr: u64, most: u64) -> str needs { std.Unsafe } {
+    let out: Vec<u8> = []
+    for i in 0..most {
+        let b = peek<u8>(addr + i)
+        if b == 0 { break }
+        out.push(b)
+    }
+    std.text.from_utf8_lossy(out)
+}
