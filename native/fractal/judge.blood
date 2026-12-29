@@ -105,7 +105,7 @@ pub fn Trust.ray(mut s: Trust, g: [f32; 192], mut r: Rand, rim: f32) {
     }
 }
 
-pub fn Trust.answer(s: Trust) -> f32 { (0.9 / s.third.max(0.6)).min(1.0).max(0.12) }
+pub fn Trust.answer(s: Trust) -> f32 { (0.85 / s.third.max(0.6)).min(1.0).max(0.12) }
 
 /// What the judge sees in one small picture.
 @derive(Copy)
@@ -117,6 +117,7 @@ pub struct Sight {
     pub quiet: f32      // part of the neighbours that look nearly the same way. Large forms with fine detail between them are in the middle: 0 is grain, 1 a lump
     pub ways: f32       // how many ways the whole looks: 0 all the same way
     pub fine: f32       // part whose detail goes down to a pixel
+    pub lost: f32       // part of the rays with a pixel of the real picture that never come to an end: they are lost in dust
     pub cost: f32       // levels for a ray
     pub steps: f32      // steps of a ray
     pub open: f32       // how much sky a place on it sees, 0 to 1. Low also where distances are far too careful
@@ -125,7 +126,7 @@ pub struct Sight {
     pub score: f32
 }
 
-pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, quiet: 0.0, ways: 0.0, fine: 0.0, cost: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, reach: 0.0, score: -1.0 }
+pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, quiet: 0.0, ways: 0.0, fine: 0.0, lost: 0.0, cost: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, reach: 0.0, score: -1.0 }
 
 /// The normal at a place, times nothing: only its direction counts.
 pub fn normal(g: [f32; 192], p: V3, e: f32) -> V3 {
@@ -156,7 +157,7 @@ pub struct Glance {
     priv hits: f32, priv close: f32, priv pairs: f32, priv depth: f32, priv depth2: f32
     priv quiet: f32, priv turning: f32, priv levels: f32, priv steps: f32, priv open: f32, priv wrong: f32
     priv sum: V3
-    priv sharp: f32, priv sharp_hits: f32, priv reach: f32
+    priv sharp: f32, priv sharp_hits: f32, priv sharp_lost: f32, priv reach: f32
 }
 
 pub const SHARP_RAYS: u32 = 12
@@ -165,7 +166,7 @@ pub fn Glance.new(w: u32, h: u32) -> Glance {
     let o = v3(0.0, 0.0, 0.0)
     Glance {
         w, h, i: 0, blur: 0.006, row: [o; 12], row_hit: [false; 12], hits: 0.0, close: 0.0, pairs: 0.0, depth: 0.0, depth2: 0.0
-        quiet: 0.0, turning: 0.0, levels: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, reach: 0.0
+        quiet: 0.0, turning: 0.0, levels: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, sharp_lost: 0.0, reach: 0.0
     }
 }
 
@@ -203,6 +204,7 @@ pub fn Glance.ray(mut s: Glance, g: [f32; 192]) {
         let rd = v3(((k * 0.618034).fract() - 0.5) * 0.5, ((k + 0.5) / SHARP_RAYS.to_f32() - 0.5) * 1.1, 1.0).unit()
         let ray = march(g, rd, PIXEL, 160)
         s.i += 1
+        if ray.hit && ray.wrong { s.sharp_lost += 1.0 }
         if ray.hit {
             s.sharp_hits += 1.0
             s.reach = s.reach.max(ray.last.to_f32())
@@ -254,12 +256,12 @@ pub fn Glance.sight(s: Glance, calm: f32) -> Sight {
         cover: s.hits / all, close: s.close / all
         relief: (s.depth2 / some - mean * mean).max(0.0).sqrt()
         busy: s.turning / s.pairs.max(1.0), quiet: s.quiet / s.pairs.max(1.0), ways: 1.0 - s.sum.len() / some
-        fine: s.sharp / s.sharp_hits.max(1.0), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
+        fine: s.sharp / s.sharp_hits.max(1.0), lost: s.sharp_lost / SHARP_RAYS.to_f32(), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
     }
     r.score = within(r.cover, 0.74 - 0.2 * calm, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, 0.22, 1.2, 0.22)
         * within(r.busy, 0.22, 0.7 + 0.2 * calm, 0.2) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
         * grained(r.quiet) * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
-        * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.cost, 0.0, 200.0, 300.0) * within(r.steps, 0.0, 26.0 + 12.0 * calm, 24.0)
+        * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.lost, 0.0, 0.05, 0.3) * within(r.cost, 0.0, 200.0, 300.0) * within(r.steps, 0.0, 26.0 + 12.0 * calm, 24.0)
     r
 }
 
@@ -268,6 +270,14 @@ pub fn sight(g: [f32; 192], w: u32, h: u32, calm: f32) -> Sight {
     let s = Glance.new(w, h)
     while !s.done() { s.ray(g) }
     s.sight(calm)
+}
+
+/// What the judge says of a moment on the way from one fractal to another.
+pub fn sight_on_way(g: [f32; 192], from: Genome, to: Genome) -> Sight {
+    let rooms = from.endless() || to.endless()
+    let s = if from.endless() != to.endless() { Glance.wide(7, 15) } else { Glance.new(7, 15) }
+    while !s.done() { s.ray(g) }
+    s.sight(if rooms { 0.8 } else { 0.0 })
 }
 
 /// How alike two shapes are: of the small cells around the middle that hold surface of one of them, the part that holds surface of both.
