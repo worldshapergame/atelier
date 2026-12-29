@@ -258,8 +258,10 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             // The other way round there would be small rooms everywhere, and those are only dust.
             let into = p.dream.endless()
             let out = p.last.endless()
-            // If the last wave ended at the finest shapes, this one does not start there, or the large ones would rest for long.
-            let first = if into != out { into } else if p.again > 0 { !p.way.large_first } else { p.down || p.r.chance(0.5) }
+            // If the last wave ended at the finest shapes, this one does not start there, or the large ones would rest for five minutes and look like
+            // the same picture again. Only when it has searched for long that is better than nothing.
+            let down = p.down && (p.looked.to_f32() < 0.6 * PATIENCE || p.waiting > 0)
+            let first = if into != out { into } else if down { true } else if p.again > 0 { !p.way.large_first } else { p.r.chance(0.5) }
             p.again += 1
             p.way = Way.Plan.new(p.last, p.dream, first)
             p.way.age = p.age
