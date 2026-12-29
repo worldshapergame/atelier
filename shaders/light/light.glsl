@@ -18,15 +18,16 @@ const vec4 LIGHT_WAVE_HI = vec4(0.011581908, 0.010713016, 0.010134170, 0.0095199
 const int LIGHT_LAMPS = 5;
 
 // A ring of light round an axis (or a spot, where its edge is at the axis), for eight wavelengths at once. x: the cosines
-// of their ways to the axis; at: the ring's; wide: its width, squared. Where neighbouring wavelengths lie further apart
-// than the ring is wide it widens to join them, and dims by as much: a rainbow, never eight separate lines.
-void lightRing(vec4 xlo, vec4 xhi, float at, float wide, float bright, inout vec4 lo, inout vec4 hi) {
+// of their ways to the axis; at: the ring's; wide: its width, squared; rough: what an uneven surface adds to that. Where neighbouring
+// wavelengths lie further apart than the ring is wide it widens to join them: a rainbow, never eight separate lines.
+// However it widens, it dims by as much.
+void lightRing(vec4 xlo, vec4 xhi, float at, float wide, float rough, float bright, inout vec4 lo, inout vec4 hi) {
     float apart = (xhi.w - xlo.x) * 0.16;
-    float w = wide + apart * apart;
+    float w = wide + rough + apart * apart;
     vec4 a = xlo - at, b = xhi - at;
     a = w / (a * a + w);
     b = w / (b * b + w);
-    float g = bright * inversesqrt(w) * sqrt(wide);
+    float g = bright * sqrt(wide / w);
     lo += a * a * g;
     hi += b * b * g;
 }
@@ -63,12 +64,14 @@ void lightCaustic(vec3 q, vec3 bend, out vec4 lo, out vec4 hi) {
     hi = gLight[28].y * inversesqrt(b * b + soft);
 }
 
-// Eight wavelengths to red, green and blue: with the balance, and colours a screen cannot show drawn in to the most
+// Eight wavelengths to red, green and blue: with the balance, the colours further from grey, and those a screen cannot show drawn in to the most
 // intense it can, at the same brightness.
 vec3 lightEmit(vec4 lo, vec4 hi) {
     vec3 c = vec3(dot(lo, LIGHT_RED_LO) + dot(hi, LIGHT_RED_HI), dot(lo, LIGHT_GREEN_LO) + dot(hi, LIGHT_GREEN_HI),
         dot(lo, LIGHT_BLUE_LO) + dot(hi, LIGHT_BLUE_HI)) * gLight[29].rgb;
-    float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least = min(c.r, min(c.g, c.b));
+    float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least;
+    c = y + (c - y) * gLight[32].w;
+    least = min(c.r, min(c.g, c.b));
     if (least < 0.0) c = y + (c - y) * (y / max(y - least, 1e-5));
     return c * gLight[29].w;
 }
@@ -77,9 +80,12 @@ vec3 lightEmit(vec4 lo, vec4 hi) {
 // when the fractal is near or far.
 vec3 lightPlace(vec3 p, float t) { return p * inversesqrt(t); }
 
-// The light of a place on the surface, when all about it is known. open: how free it is to its surroundings, 0 to 1;
-// lit: how freely the first lamp shines on it; rough: how much its normal varies inside the pixel.
-vec3 lightSurface(vec3 q, vec3 n, vec3 rd, float open, float lit, float rough) {
+// The light of a place on the surface, when all about it is known. fine: its normal; broad: that of the form it is part
+// of, without its detail; open: how free it is to its surroundings, 0 to 1; lit: how freely the first lamp shines on it;
+// rough: how much its normal varies inside the pixel. Colours follow the broad form and brightness the fine one: were both
+// to follow the detail, a thousand small colours would lie side by side, and that is grey.
+vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit, float rough) {
+    vec3 n = normalize(mix(broad, fine, gLight[3].z)), m = normalize(mix(broad, fine, gLight[3].w));
     float c = clamp(-dot(rd, n), 0.03, 1.0);
 
     // the film: thicker below, as soap runs down, in the hollows, and in slow swells
@@ -91,7 +97,7 @@ vec3 lightSurface(vec3 q, vec3 n, vec3 rd, float open, float lit, float rough) {
     lightFilm(c, film, gLight[3].x, gLight[3].y, passLo, passHi);
 
     // the ways: back from the face, and for each wavelength into the matter and back from its far side
-    vec3 back = rd + 2.0 * c * n;
+    vec3 back = rd - 2.0 * dot(rd, m) * m;
     float s = 1.0 - c * c;
     vec4 inLo = c * gLight[4] - sqrt(1.0 - s * gLight[4] * gLight[4]);
     vec4 inHi = c * gLight[5] - sqrt(1.0 - s * gLight[5] * gLight[5]);
@@ -99,13 +105,13 @@ vec3 lightSurface(vec3 q, vec3 n, vec3 rd, float open, float lit, float rough) {
     float rf = dot(rd, facet), nf = dot(n, facet), twice = 2.0 * gLight[30].w;
     vec4 hitLo = twice * (gLight[4] * rf + inLo * nf), hitHi = twice * (gLight[5] * rf + inHi * nf);
     vec4 deepLo = vec4(0.0), deepHi = vec4(0.0);
-    float shine = 0.0;
+    float shine = 0.0, unevenN = rough * gLight[3].z * gLight[3].z, unevenM = rough * gLight[3].w * gLight[3].w;
     for (int k = 0; k < LIGHT_LAMPS; k++) {
         vec4 lamp = gLight[8 + k], look = gLight[13 + k];
-        float r = dot(rd, lamp.xyz), m = dot(n, lamp.xyz), f = dot(facet, lamp.xyz);
-        lightRing(gLight[4] * r + inLo * m - hitLo * f, gLight[5] * r + inHi * m - hitHi * f, lamp.w, look.x + rough, look.z,
+        float r = dot(rd, lamp.xyz), a = dot(n, lamp.xyz), f = dot(facet, lamp.xyz);
+        lightRing(gLight[4] * r + inLo * a - hitLo * f, gLight[5] * r + inHi * a - hitHi * f, lamp.w, look.x, unevenN, look.z,
             deepLo, deepHi);
-        float d = dot(back, lamp.xyz) - lamp.w, w = look.x + rough;
+        float d = dot(back, lamp.xyz) - lamp.w, w = look.x + unevenM;
         d = w / (d * d + w);
         shine += look.y * d * d * sqrt(look.x / w);
     }
@@ -114,8 +120,8 @@ vec3 lightSurface(vec3 q, vec3 n, vec3 rd, float open, float lit, float rough) {
     // what lights the matter from outside: the first lamp, gathered into caustics, and a little from all round
     vec4 fallLo, fallHi;
     lightCaustic(q, n * gLight[27].w, fallLo, fallHi);
-    float key = max(dot(n, gLight[27].xyz) * 0.75 + 0.25, 0.0) * lit * gLight[2].w;
-    float round = gLight[28].z * open * (0.7 + 0.3 * n.y);
+    float key = max(dot(fine, gLight[27].xyz) * 0.75 + 0.25, 0.0) * lit * gLight[2].w;
+    float round = gLight[28].z * open * (0.7 + 0.3 * fine.y);
     fallLo = fallLo * key + round;
     fallHi = fallHi * key + round;
 
@@ -125,8 +131,8 @@ vec3 lightSurface(vec3 q, vec3 n, vec3 rd, float open, float lit, float rough) {
     vec4 bodyHi = gLight[32].x + gLight[32].y / (1.0 + gLight[32].z * (1.0 - cos(layers * LIGHT_WAVE_HI)));
 
     float inside = open * 0.6 + 0.4;
-    vec4 lo = passLo * passLo * bodyLo * fallLo + passLo * deepLo * inside + (1.0 - passLo) * shine;
-    vec4 hi = passHi * passHi * bodyHi * fallHi + passHi * deepHi * inside + (1.0 - passHi) * shine;
+    vec4 lo = passLo * passLo * bodyLo * fallLo + passLo * deepLo * (inside * (0.25 + bodyLo)) + (1.0 - passLo) * shine;
+    vec4 hi = passHi * passHi * bodyHi * fallHi + passHi * deepHi * (inside * (0.25 + bodyHi)) + (1.0 - passHi) * shine;
     return lightEmit(lo, hi);
 }
 
@@ -136,7 +142,7 @@ vec3 shadeBackground(vec3 rd) {
     for (int k = 0; k < 2; k++) {
         float x = dot(rd, gLight[8 + k].xyz);
         // each wavelength's ring has its own size
-        lightRing(x + gLight[34].x * gLight[6], x + gLight[34].x * gLight[7], gLight[34].y - 0.2 * float(k), gLight[33].x, gLight[33].y,
+        lightRing(x + gLight[34].x * gLight[6], x + gLight[34].x * gLight[7], gLight[34].y - 0.2 * float(k), gLight[33].x, 0.0, gLight[33].y,
             lo, hi);
     }
     vec4 a, b;
@@ -146,9 +152,15 @@ vec3 shadeBackground(vec3 rd) {
 
 vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
     float t = max(length(p), 1e-4);
-    // two looks at the fractal, with a thick and therefore cheap ray: how open it is here, and towards the first lamp
-    float near = gLight[35].x * t, far = gLight[35].y * t;
-    float open = clamp(mapFractal(p + n * near, near * 0.5) / near, 0.0, 1.0);
+    // Looks at the fractal around this place with thick and therefore cheap rays: how open it is here and which way the
+    // broad form faces, and how freely the first lamp shines on it
+    float near = gLight[35].x * t, far = gLight[35].y * t, thick = near * 0.5;
+    vec3 m = p + n * near;
+    vec2 e = vec2(1.0, -1.0) * 0.4 * near;
+    float d0 = mapFractal(m + e.xyy, thick), d1 = mapFractal(m + e.yyx, thick), d2 = mapFractal(m + e.yxy, thick),
+        d3 = mapFractal(m + e.xxx, thick);
+    float open = clamp((d0 + d1 + d2 + d3) * 0.25 / near, 0.0, 1.0);
+    vec3 broad = normalize(e.xyy * d0 + e.yyx * d1 + e.yxy * d2 + e.xxx * d3 + n * near * near * 0.1);
     float lit = 1.0;
     if (gLight[35].z > 0.0) {
         vec3 to = normalize(gLight[27].xyz + n * 0.6);
@@ -158,7 +170,7 @@ vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
     vec3 nx = dFdx(n), ny = dFdy(n);
     float turn = 0.25 * (dot(nx, nx) + dot(ny, ny)) * gLight[35].w;
     float rough = turn < 0.12 ? turn : 0.12;
-    vec3 c = lightSurface(lightPlace(p, t), n, rd, open, lit, rough);
+    vec3 c = lightSurface(lightPlace(p, t), n, broad, rd, open, lit, rough);
     // far away it goes over into the mist
     float haze = 1.0 - exp(-gLight[34].z * max(t - gLight[34].w, 0.0));
     return haze > 0.004 ? mix(c, shadeBackground(rd), haze) : c;

@@ -1,5 +1,5 @@
 /// What a picture holds: its mean colour, and how colourful it is.
-namespace atelier.light_tests.measure
+namespace light_tests.measure
 
 pub struct Colours {
     /// The means of red, green and blue, as shown (sRGB, 0 to 1) and as light.

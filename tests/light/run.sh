@@ -1,34 +1,31 @@
 #!/bin/sh
-# Builds and runs the tests of the light, on Linux, with Blood 0.0.26. `run.sh frames ...` draws frames instead (docs/12-LIGHT.md).
-# Needs: blood, clang 16 or newer, glslangValidator; for frames and the GPU test also a Vulkan driver (Mesa's lavapipe does).
+# Builds and runs the tests of the light, on Linux, with Blood 0.0.26:
+#     run.sh                 all tests      run.sh check      types, ownership and lint
+#     run.sh frames ...      draws frames and measures them (tests/light/frames.blood says how)
+# Needs blood, clang 16 or newer and glslangValidator; for frames and the tests on the GPU also a Vulkan driver (Mesa's
+# lavapipe will do). FRACTAL=path/to/fractal.glsl draws with B's fractal instead of the stand-ins.
 set -eu
-root=$(cd "$(dirname "$0")/../.." && pwd)
-work=${ATELIER_LIGHT_WORK:-$root/build/light}
 here=$(pwd)
-mkdir -p "$work/ws/native" "$work/ws/tests" "$work/ws/shaders" "$work/spv"
-echo '*' > "$work/.gitignore"
-# A workspace of only these two packages, so that the light can be tested without the other three parts
-for part in native tests shaders; do
-    rm -rf "$work/ws/$part/light"
-    cp -r "$root/$part/light" "$work/ws/$part/light"
-done
-printf 'Workspace {\n    members: ["native/light", "tests/light"]\n    toolchain: "0.0.26"\n}\n' > "$work/ws/workspace.blood"
-cd "$work/ws"
-if [ "${1:-}" = embed ]; then
-    blood run atelier.light_tests.embed.main -- shaders/light/light.glsl "$root/native/light/glsl.blood"
-    exit
-fi
-cat tests/light/preamble.glsl tests/light/main.glsl tests/light/standin.glsl shaders/light/light.glsl > "$work/spv/frame.frag"
-glslangValidator -V --quiet --target-env vulkan1.3 "$work/spv/frame.frag" -o "$work/spv/frame.spv"
-glslangValidator -V --quiet tests/light/full.vert -o "$work/spv/full.spv"
+root=$(cd "$(dirname "$0")/../.." && pwd)
+export ATELIER_SPV=${ATELIER_SPV:-$root/build/light}
+mkdir -p "$ATELIER_SPV" "$root/build"
+[ -e "$root/build/.gitignore" ] || echo '*' > "$root/build/.gitignore"
+cd "$root"
+shader() {
+    out=$1
+    shift
+    cat "$@" shaders/light/light.glsl > "$ATELIER_SPV/$out.frag"
+    glslangValidator -V --quiet --target-env vulkan1.3 "$ATELIER_SPV/$out.frag" -o "$ATELIER_SPV/$out.spv"
+}
+shader frame tests/light/preamble.glsl tests/light/main.glsl "${FRACTAL:-tests/light/standin.glsl}"
+glslangValidator -V --quiet tests/light/full.vert -o "$ATELIER_SPV/full.spv"
 case "${1:-test}" in
-    test) blood test ;;
-    check) blood check && blood lint ;;
-    build) blood build atelier.light_tests.frames.main -o "$work/frames" ;;
+    test) blood test tests/light native/light ;;
+    check) blood check native/light tests/light && blood lint native/light tests/light ;;
+    build) blood build light_tests.frames.main -o "$ATELIER_SPV/frames" ;;
     frames)
         shift
-        [ -x "$work/frames" ] || blood build atelier.light_tests.frames.main -o "$work/frames"
         cd "$here"
-        ATELIER_SPV=$work/spv "$work/frames" "$@"
+        "$ATELIER_SPV/frames" "$@"
         ;;
 esac

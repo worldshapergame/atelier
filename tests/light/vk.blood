@@ -2,7 +2,7 @@
 /// called through the addresses it gives, so there is no C glue and nothing to link. It draws one full-screen triangle
 /// with a fragment shader into an image, as A's engine does, with the shared `Globals` buffer at binding 0 and the
 /// picture before at binding 1, and reads the picture back.
-namespace atelier.light_tests.vk
+namespace light_tests.vk
 
 extern service Sys {
     fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"

@@ -1,0 +1,5 @@
+/// Part C alone: the light and its tests. A's `workspace.blood` replaces this one when the parts meet.
+Workspace {
+    toolchain: "0.0.26"
+    members: ["native/light", "tests/light"]
+}

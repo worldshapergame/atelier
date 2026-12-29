@@ -1,6 +1,7 @@
 float engShaped(float x) { return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1.0 / 2.4) - 0.055; }
 void main() {
-    vec2 at = gl_FragCoord.xy - 0.5 * gRes.xy;
+    // each frame looks at another place inside the pixel: laid over each other they are what A's smoothing over time gives
+    vec2 at = gl_FragCoord.xy - 0.5 * gRes.xy + fract(gMeta.x * vec2(0.7548777, 0.5698403)) - 0.5;
     vec3 rd = normalize(vec3(at.x * gRes.z, -at.y * gRes.z, 1.0));
     float t = 0.0;
     bool hit = false;
@@ -21,6 +22,5 @@ void main() {
     // a filmic curve without a tint (Narkowicz 2015)
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
     c = vec3(engShaped(c.r), engShaped(c.g), engShaped(c.b));
-    if (gMeta.x > 0.5) c = mix(c, textureLod(gPrev, gl_FragCoord.xy / gRes.xy, 0.0).rgb, gFractal[47].w);
     engOut = vec4(c, 1.0);
 }

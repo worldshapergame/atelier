@@ -1,5 +1,5 @@
 /// Atelier, part C: the light and the colour. Pure Blood: it asks for nothing of the phone. docs/12-LIGHT.md
 Package {
-    name: "atelier_light"
+    name: "light"
     caps: []
 }

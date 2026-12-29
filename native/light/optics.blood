@@ -1,6 +1,6 @@
 /// Exact optics from Specter's crates/specter-core/src/optics.rs (MIT), there tested against measurements. The shader uses a
 /// shorter form of `coated`; the tests hold it against this one.
-namespace atelier.light.optics
+namespace light.optics
 
 /// What a smooth face between two clear things gives back of light that swings every way, coming to it at `upright` (the
 /// cosine of its angle to the normal); `eta`: how many times slower light is beyond it than before it.
@@ -39,7 +39,7 @@ pub fn coated(upright: f32, index: f32, thick: f32, under: f32, wavelength: f32)
 /// The way light goes on beyond a face: `way` comes in towards it, `normal` faces where it comes from. None when it cannot
 /// get out and all of it comes back.
 pub fn bend(way: [f32; 3], normal: [f32; 3], eta: f32) -> Option<[f32; 3]> {
-    let c = -atelier.light.shade.dot(way, normal)
+    let c = -light.shade.dot(way, normal)
     let sideways = (1.0 - c * c) / (eta * eta)
     if sideways >= 1.0 { return .None }
     let k = c / eta - (1.0 - sideways).sqrt()

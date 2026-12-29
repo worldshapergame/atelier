@@ -1,6 +1,6 @@
 /// Light by wavelength, from Specter's crates/specter-core/src/spectral.rs (MIT): eight fixed wavelengths, all light told as
 /// a share of daylight (CIE D65) at the same one, so white is eight ones.
-namespace atelier.light.spectral
+namespace light.spectral
 
 /// In nanometres.
 pub const WAVELENGTHS: [f32; 8] = [417.5, 437.0, 463.5, 500.5, 542.5, 586.5, 620.0, 660.0]
@@ -16,12 +16,12 @@ pub const GLASS: [f32; 8] = [1.53518, 1.53314, 1.53076, 1.52802, 1.52553, 1.5234
 /// How bright an eye finds light of this red, green and blue.
 pub fn brightness(c: [f32; 3]) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
 
-pub fn color(light: [f32; 8]) -> [f32; 3] {
+pub fn color(bands: [f32; 8]) -> [f32; 3] {
     let c: [f32; 3] = [0.0; 3]
     for i in 0..8u64 {
-        c[0] += TO_RED[i] * light[i]
-        c[1] += TO_GREEN[i] * light[i]
-        c[2] += TO_BLUE[i] * light[i]
+        c[0] += TO_RED[i] * bands[i]
+        c[1] += TO_GREEN[i] * bands[i]
+        c[2] += TO_BLUE[i] * bands[i]
     }
     c
 }
