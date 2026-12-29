@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
@@ -26,7 +27,8 @@ object Painter : Choreographer.FrameCallback {
     private var handle = 0L
     private var beating = false
     private var feeling = false
-    private var broken = 0
+    private var broken = 0              // how often in a row
+    private var brokenAt = 0L
 
     fun begin(context: Context) { app = context.applicationContext }
 
@@ -105,7 +107,9 @@ object Painter : Choreographer.FrameCallback {
     private fun check(good: Int) {
         if (good != 0) return
         val old = handle
-        broken++
+        val now = SystemClock.elapsedRealtime()
+        broken = if (now - brokenAt > 60_000) 1 else broken + 1
+        brokenAt = now
         Log.e("atelier", "the engine stopped, start number ${broken + 1}")
         handle = 0
         beat()

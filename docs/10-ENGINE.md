@@ -34,12 +34,13 @@ python3 tests/phone.py on|try|show|morph|feel|live|off    # Android 16 on a virt
 The virtual phone has no graphics chip, so the governor there goes down to the smallest picture and everything looks soft. To see what a fast phone
 shows, `phone.py show` sets `debug.atelier.fast` to 120: the size of the picture is then fixed at 0.30, and each picture goes forward by a 120th of a
 second, however long it took. So it is slow motion, but every single picture is as sharp as on the fast phone. On a normal phone nobody sets this.
+Every picture that `phone.py` takes is measured: if it is black or all of one colour, the check fails by itself and shows the log. When the computer has less than 4 GB free, Linux may end the virtual phone; then run it again with nothing beside it.
 
 ## What is not Blood, and why
 
 | What | Why |
 |---|---|
-| `AtelierWallpaper.kt`, `AtelierActivity.kt`, `Painter.kt`, `Native.kt` (284 lines) | Android starts a wallpaper only through a class that extends `WallpaperService`, and a screen only through an `Activity`. `Painter` has the thread that Android wakes for each refresh of the screen and hands the window over. `Native` declares the entries. They decide nothing |
+| `AtelierWallpaper.kt`, `AtelierActivity.kt`, `Painter.kt`, `Native.kt` (288 lines) | Android starts a wallpaper only through a class that extends `WallpaperService`, and a screen only through an `Activity`. `Painter` has the thread that Android wakes for each refresh of the screen and hands the window over. `Native` declares the entries. They decide nothing |
 | `Senses.kt` (456 lines) | part D: Android gives the readings of the sensors, the battery and the sound only to Java. It passes raw numbers on |
 | `*.glsl`, `*.frag`, `*.vert` | the contract between the parts is GLSL text. It is translated by the `glslc` of the Android NDK. Blood's own shader package speaks WGSL, which cannot be put together with the text of B and C |
 | `scripts/*.py`, `tests/phone.py`, `tests/senses/**/*.py`, `tests/*/run.sh` | download of the tools before Blood is there, the test key for the signature, the remote control of the virtual phone, the start of the tests. Nothing of it is in the app |
@@ -66,6 +67,9 @@ Ways around things that Blood 0.0.26 does not have:
 | dream | I | takes the place of the first two steps in the Dream mode; no rays, no movement |
 
 Two pictures are on their way at the same time. No memory is taken while it runs. A window that cannot be seen costs nothing: Android's `onVisibilityChanged` stops the thread.
+
+When one picture takes very long, Android may take a window away before the engine let go of it (`VK_ERROR_SURFACE_LOST_KHR`). Then only this window is closed, the journey goes on in the others, and the engine tries it again
+every 0.3 seconds until Kotlin brings a new window or none. Only when the chip itself is gone does `Painter` start the whole engine anew: after 1 second, after 2, 3 … when it happens again within a minute.
 
 **What comes back from the chip.** Two pictures later the processor reads how long each step took, and every 12th picture also 64 points of the mean picture.
 The times go to the governor and, every 30 pictures, to the senses (channel 16: the picture feels how hard the phone works for it). The colours go to
@@ -115,6 +119,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Tests in the merged whole | part A 18, B 15, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
 | Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
 | Memory while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
+| Android takes a window away while a picture hangs for 12 seconds (a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
 | A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |

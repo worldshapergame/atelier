@@ -17,6 +17,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -186,6 +187,24 @@ class Device:
     def shot(self, file):
         file.write_bytes(self.adb('exec-out', 'screencap', '-p', raw=True))
 
+    def picture(self, file, seconds=0):
+        """A picture in which the fractal must be seen. Waits up to so many seconds for it; black or all the same is a failure."""
+        end = time.time() + seconds
+        while True:
+            raw = self.adb('exec-out', 'screencap', raw=True)
+            width, height = struct.unpack('<II', raw[:8])
+            points = raw[-width * height * 4:][width * 4 * (height // 8):width * 4 * (height * 5 // 8)][1::4 * 37]     # the green of some points above the buttons
+            middle = sum(points) / len(points)
+            spread = (sum((p - middle) ** 2 for p in points) / len(points)) ** 0.5
+            if (middle > 8 and spread > 8) or time.time() > end:
+                break
+            time.sleep(1)
+        self.shot(file)
+        print(f'{file.name}: brightness {middle:.0f}, contrast {spread:.0f} of 255', flush=True)
+        if middle <= 8 or spread <= 8:
+            print(self.log()[-6000:])
+            sys.exit(f'FAILED: no picture in {file.name}')
+
     def log(self):
         return self.adb('logcat', '-d', '-v', 'tag', '-s', 'atelier:V', 'AndroidRuntime:E', 'libc:F', 'DEBUG:F', check=False)
 
@@ -286,23 +305,23 @@ def attempt(folder, fast=0):
     print(phone.shell(f'am start -W -n {APP}/.AtelierActivity | grep TotalTime').strip(), 'ms until the window is there')
     wait_for(phone, 'Mode: Fractal')
     time.sleep(wait)
-    phone.shot(folder / 'window.png')
+    phone.picture(folder / 'window.png', 20)
     press(phone, 'Mode: Fractal', then='Mode: Dream')
     time.sleep(wait)
-    phone.shot(folder / 'window-dream.png')
+    phone.picture(folder / 'window-dream.png', 20)
     press(phone, 'Mode: Dream', then='Mode: Fractal')
     press(phone, 'Copy report')
     time.sleep(1)
     print(phone.shell('logcat -d -s atelier-report:I -v raw'))
     press(phone, 'Set as wallpaper', then='Set wallpaper')
     time.sleep(wait + 4)
-    phone.shot(folder / 'preview.png')
+    phone.picture(folder / 'preview.png', 20)
     press(phone, 'Set wallpaper', then='Home screen and lock screen')
     press(phone, 'Home screen and lock screen')
     time.sleep(5)
     phone.shell('input keyevent HOME')
     time.sleep(wait)
-    phone.shot(folder / 'home.png')
+    phone.picture(folder / 'home.png', 20)
     well(phone)
     if not is_set(phone):
         sys.exit('FAILED: it is not the wallpaper')
@@ -326,7 +345,7 @@ def morph(folder):
     phone.shell('input keyevent HOME')
     for i in range(4):
         time.sleep(50 if i else 5)
-        phone.shot(folder / f'morph-{i + 1}.png')
+        phone.picture(folder / f'morph-{i + 1}.png')
         print(f'picture {i + 1}', flush=True)
     well(phone)
 
@@ -341,7 +360,7 @@ def feel(folder):
         for o in orders:
             phone.adb('emu', 'sensor', 'set', *o.split())
         time.sleep(12)
-        phone.shot(folder / f'feel-{i + 1}.png')
+        phone.picture(folder / f'feel-{i + 1}.png')
         print(name, flush=True)
     for o in FEELINGS[0][1]:
         phone.adb('emu', 'sensor', 'set', *o.split())

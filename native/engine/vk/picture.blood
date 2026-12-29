@@ -39,6 +39,8 @@ pub const NOT_READY: i32 = 1
 pub const TIMEOUT: i32 = 2
 pub const OUT_OF_DATE: i32 = -1000001004
 pub const SUBOPTIMAL: i32 = 1000001003
+pub const WINDOW_LOST: i32 = -1000000000
+pub const WINDOW_IN_USE: i32 = -1000000001     // Android also says this when it already took the window away
 
 priv fn write_many(at: u64, values: [f32]) needs { std.Unsafe } {
     let to = std.ffi.MutPtr.from_raw<f32>(at)
@@ -139,6 +141,7 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
         let r = VkCall.i_qqqqqq(g.d.acquire, g.device, c.chain, 100_000_000, c.ready[g.now], 0, out)
         if r == NOT_READY || r == TIMEOUT { return took }
         if r == OUT_OF_DATE { c.stale = true; return took }
+        if r == WINDOW_LOST { c.lost = true; return took }
         if r != SUBOPTIMAL { ok(r, "a picture of the window")? }
         shown = peek<u32>(out).to_u64()
     }
@@ -194,7 +197,7 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
         let which = g.pad.put<u32>(shown.to_u32())
         let present = g.pad.put(VkPresent { wait: drawn, chains: chain, images: which })
         let r = VkCall.i_qq(g.d.present, g.queue, present)
-        if r == OUT_OF_DATE { c.stale = true } else if r != SUBOPTIMAL { ok(r, "showing")? }
+        if r == OUT_OF_DATE { c.stale = true } else if r == WINDOW_LOST { c.lost = true } else if r != SUBOPTIMAL { ok(r, "showing")? }
     } else if wait { g.idle() }
     c.last = (size.0.to_f32(), size.1.to_f32())
     c.place = n.place

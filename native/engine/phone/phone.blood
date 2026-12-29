@@ -8,6 +8,8 @@ pub struct Phone {
     pub pad: Pad                            // for texts; the chip has its own
     pub seen: [bool; 4]
     pub windows: [u64; 4]
+    pub sizes: [(u32, u32); 4]              // of the windows, as Android said them
+    pub again: [i64; 4]                     // a window that Android took away is not tried before this time
     pub failed: str
     pub model: str
     pub system: str
@@ -76,7 +78,7 @@ pub fn begin(env: u64, assets: u64, folder: u64, seed: u32) -> u64 needs { std.U
     droid.say(mut pad, "atelier ${core.VERSION} on $model with ${studio.gpu.name}; shaders ready after $ready ms${if knew { ", kept from the last time" } else { "" }}")
     let thermal = if droid.thermal != 0 && droid.headroom != 0 { Droid.q_(droid.thermal) } else { 0 }
     let p = Phone {
-        studio, droid, hurry: Hurry.new(), pad, seen: [false; 4], windows: [0u64; 4], failed: "", model, system
+        studio, droid, hurry: Hurry.new(), pad, seen: [false; 4], windows: [0u64; 4], sizes: [(0u32, 0u32); 4], again: [0i64; 4], failed: "", model, system
         thermal, warm: 0.0, warm_at: 0, begun: 0, pictures: 0, rest: 0, ready, knew
     }
     p.pad.clear()
@@ -89,12 +91,16 @@ pub fn Phone.drop_window(mut p: Phone, i: u64) needs { std.Unsafe, LibC, VkCall,
     p.windows[i] = 0
 }
 
-/// Opens the canvas for the window in place `i`.
+/// Opens the canvas for the window in place `i`. When Android already took the window away, the canvas stays closed: `frame` tries again until Kotlin brings another window or none.
 pub fn Phone.open_window(mut p: Phone, i: u64, width: u32, height: u32) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
     let w = p.windows[i]
     if p.droid.rate != 0 { let _ = Droid.i_qfb(p.droid.rate, w, 120.0, 0) }
     if p.studio.canvases[i].open { p.studio.gpu.close_canvas(mut p.studio.canvases[i]) }
-    let c = p.studio.gpu.open_canvas(w, width, height, p.studio.part, p.studio.governor.limits.most)?
+    p.sizes[i] = (width, height)
+    let c = p.studio.gpu.open_canvas(w, width, height, p.studio.part, p.studio.governor.limits.most) catch { GpuError { what, code } => {
+        if code == WINDOW_LOST || code == WINDOW_IN_USE { return }
+        fail GpuError { what, code }
+    } }
     p.studio.canvases[i] = c
     p.droid.say(mut p.pad, "window $i: ${c.width} x ${c.height}, shown ${c.out_width} x ${c.out_height} in ${c.shown_count} pictures, ${p.studio.gpu.taken / 1048576} MB")
     p.pad.clear()
@@ -114,11 +120,20 @@ pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Dro
     if gap > 0 && gap < 1_000_000_000 { p.studio.measured.gap.add((gap.to_f64() / 1.0e6).to_f32()) }
     p.studio.advance()
     for i in 0..SURFACES {
-        if !p.seen[i] || !p.studio.canvases[i].open { continue }
-        if p.studio.canvases[i].stale {
-            let c = p.studio.canvases[i]
-            p.open_window(i, c.width, c.height)?
+        if !p.seen[i] || p.windows[i] == 0 { continue }
+        if p.studio.canvases[i].lost {
+            // only this window is gone: the journey goes on in the others
+            p.studio.gpu.close_canvas(mut p.studio.canvases[i])
+            p.again[i] = now + 300_000_000
+            p.droid.say(mut p.pad, "window $i: Android took it away")
+            p.pad.clear()
         }
+        if p.studio.canvases[i].stale || (!p.studio.canvases[i].open && now >= p.again[i]) {
+            let size = p.sizes[i]
+            p.open_window(i, size.0, size.1)?
+            p.again[i] = now + 300_000_000
+        }
+        if !p.studio.canvases[i].open { continue }
         p.studio.draw(i, false)?
     }
     p.pictures += 1
