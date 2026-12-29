@@ -8,6 +8,7 @@ float mapFractal(vec3 p, float foot) {
   float s = gFractal[0].x, k = 1.0, a = gFractal[0].y, b = gFractal[0].z;
   mat2 ra = mat2(cos(a), sin(a), -sin(a), cos(a)), rb = mat2(cos(b), sin(b), -sin(b), cos(b));
   vec3 o = gFractal[1].xyz;
+  float core = 1e9;                       // a ball at every size, so the shape can never fall to dust
   for (int i = 0; i < 16; i++) {
     p = abs(p);
     if (p.x < p.y) p.xy = p.yx;
@@ -16,7 +17,8 @@ float mapFractal(vec3 p, float foot) {
     p.xy = ra * p.xy; p.yz = rb * p.yz;
     p = p * s - o * (s - 1.0);
     k *= s;
+    core = min(core, (length(p) - 0.62) / k);
     if (k * foot > 1.2) break;
   }
-  return (length(p) - 1.2) / k * 0.9;
+  return min(core, (length(p) - 1.2) / k) * 0.9;
 }

@@ -223,12 +223,27 @@ def well(phone):
     return said
 
 
+def calm(seconds=150):
+    """Right after its start the virtual phone is so busy that parts of Android itself stop answering. Waits until this computer has time again."""
+    def times():
+        numbers = [int(x) for x in Path('/proc/stat').read_text().split('\n', 1)[0].split()[1:9]]
+        return sum(numbers), numbers[3] + numbers[4]
+    end = time.time() + seconds
+    while time.time() < end:
+        all_, free = times()
+        time.sleep(4)
+        all2, free2 = times()
+        if free2 - free > 0.5 * (all2 - all_):
+            return
+    print('the virtual phone is still busy')
+
+
 def install(phone):
     phone.adb('install', '-r', newest())
     phone.shell(f'pm clear {APP}; logcat -c')
 
 
-def wait_for(phone, words, seconds=30):
+def wait_for(phone, words, seconds=30, must=True):
     """The place of these words, as soon as they are there. The virtual phone is slow."""
     end = time.time() + seconds
     while time.time() < end:
@@ -236,12 +251,19 @@ def wait_for(phone, words, seconds=30):
             if words.lower() in text.lower():
                 return x, y
         time.sleep(1)
-    sys.exit(f'FAILED: {words!r} never came')
+    if must:
+        sys.exit(f'FAILED: {words!r} never came')
 
 
-def press(phone, words):
-    x, y = wait_for(phone, words)
-    phone.shell(f'input tap {x} {y}')
+def press(phone, words, then=None):
+    """Taps on these words. With `then` again and again until those words come: a busy virtual phone loses taps."""
+    for _ in range(4):
+        place = wait_for(phone, words, must=not then)
+        if place:
+            phone.shell(f'input tap {place[0]} {place[1]}')
+        if not then or wait_for(phone, then, 12, must=False):
+            return
+    sys.exit(f'FAILED: {then!r} did not come after {words!r}')
 
 
 def is_set(phone):
@@ -251,21 +273,22 @@ def is_set(phone):
 def attempt(folder):
     phone = device()
     folder.mkdir(parents=True, exist_ok=True)
+    calm()
     install(phone)
+    calm()
     print(phone.shell(f'am start -W -n {APP}/.AtelierActivity | grep TotalTime').strip(), 'ms until the window is there')
     wait_for(phone, 'Mode: Fractal')
     time.sleep(8)
     phone.shot(folder / 'window.png')
-    press(phone, 'Mode: Fractal')
-    wait_for(phone, 'Mode: Dream')
+    press(phone, 'Mode: Fractal', then='Mode: Dream')
     time.sleep(8)
     phone.shot(folder / 'window-dream.png')
-    press(phone, 'Mode: Dream')
+    press(phone, 'Mode: Dream', then='Mode: Fractal')
     press(phone, 'Copy report')
     time.sleep(1)
     print(phone.shell('logcat -d -s atelier-report:I -v raw'))
-    press(phone, 'Set as wallpaper')
-    press(phone, 'Set wallpaper')
+    press(phone, 'Set as wallpaper', then='Set wallpaper')
+    press(phone, 'Set wallpaper', then='Home screen and lock screen')
     press(phone, 'Home screen and lock screen')
     time.sleep(5)
     phone.shell('input keyevent HOME')

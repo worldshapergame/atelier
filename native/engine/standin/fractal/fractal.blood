@@ -31,8 +31,8 @@ priv fn wave(s: FractalState, period: f64, phase: f64) -> f32 {
 
 pub fn fractal_fill(s: FractalState, mut out: [f32]) {
     for i in 0..out.len() { out[i] = 0.0 }
-    out[0] = 1.9 + 0.16 * wave(s, 97.0, 0.0)
-    out[1] = 0.55 + 0.35 * wave(s, 71.0, 1.0)
+    out[0] = 1.70 + 0.10 * wave(s, 97.0, 0.0)
+    out[1] = 0.40 + 0.28 * wave(s, 71.0, 1.0)
     out[2] = 0.35 + 0.3 * wave(s, 113.0, 2.0)
     out[3] = 0.0
     out[4] = 1.0 + 0.25 * wave(s, 83.0, 3.0)
