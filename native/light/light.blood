@@ -24,6 +24,7 @@ pub struct LightState {
     begun: bool
     /// The senses as the light feels them: smoothed, round ones as sine and cosine, and nought where the phone knows nothing.
     felt: [f32; 80]
+    nearly: [f32; 80]
     /// Keeps the colours neutral: what each colour is multiplied by, what the picture held of each of late as followed on
     /// the CPU, and what the engine saw in the real picture.
     gain: [f32; 3]
@@ -77,7 +78,7 @@ priv fn mixed(seed: u64) -> u64 {
 /// A new light from a seed: the same seed gives the same light.
 pub fn light_reset(seed: u32) -> LightState {
     let s = LightState {
-        globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 80]
+        globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 80], nearly: [0.0; 80]
         gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, falls: [1.5; 8], mists: [1.5; 8], probe: 0
     }
     let at = seed.to_u64()
@@ -92,22 +93,30 @@ pub fn light_reset(seed: u32) -> LightState {
 /// Makes gLight for the first time, and lets the balance find its place before anything is shown.
 priv fn settle(mut s: LightState) {
     compose(mut s, 0.0)
-    for _ in 0..240u64 { balance(mut s, 0.25) }
+    find_balance(mut s)
     write_balance(mut s)
 }
+
+/// Finds the balance from nothing. The shares of the caustics are plain means here: every place counts as much.
+priv fn find_balance(mut s: LightState) { for i in 0..240u64 { balance(mut s, 0.25, 1.0 / (i + 1).to_f32()) } }
 
 /// Moves the light on to `inputs.time`. Call it once for each frame.
 pub fn light_update(mut s: LightState, inputs: LightInputs) {
     let dt = if s.begun { (inputs.time - s.time).to_f32().clamp(0.0, 0.1) } else { 0.0 }
     let feelings = feel(inputs.sense)
     // (the first frame takes the world as it is; from then on nothing jumps)
-    let near = if s.begun { 1.0 - (-dt / 0.45).exp() } else { 1.0 }
-    for i in 0..FEELINGS { s.felt[i] += (feelings[i] - s.felt[i]) * near }
+    // Twice smoothed, so that nothing even starts to move with a jerk: how the phone is held at once, all else at leisure
+    let (quick, slow): (f32, f32) = if s.begun { (1.0 - (-dt / 0.12).exp(), 1.0 - (-dt / 0.35).exp()) } else { (1.0, 1.0) }
+    for i in 0..FEELINGS {
+        let near = if i < 26 { quick } else { slow }
+        s.nearly[i] += (feelings[i] - s.nearly[i]) * near
+        s.felt[i] += (s.nearly[i] - s.felt[i]) * near
+    }
     let first = !s.begun
     s.begun = true
     s.time = inputs.time
     compose(mut s, inputs.render_scale)
-    if first { for _ in 0..240u64 { balance(mut s, 0.25) } } else { balance(mut s, dt) }
+    if first { find_balance(mut s) } else { balance(mut s, dt, 1.0 - (-dt / 60.0).exp()) }
     write_balance(mut s)
 }
 
@@ -120,6 +129,7 @@ pub fn light_fill(s: LightState, mut out: [f32]) {
 /// picture that was really drawn, a frame or more ago. `dt`: the seconds since it was last told. The colours then drift,
 /// over about half a minute, to where that mean is grey.
 pub fn light_observe(mut s: LightState, mean: [f32; 3], dt: f32) {
+    if !dt.is_finite() { return }
     let near = 1.0 - (-dt.clamp(0.0, 1.0) / 6.0).exp()
     for i in 0..3u64 { if mean[i].is_finite() { s.seen[i] += (mean[i].clamp(0.0, 1.0) - s.seen[i]) * near } }
     let grey = (s.seen[0] + s.seen[1] + s.seen[2]) / 3.0
@@ -137,7 +147,7 @@ pub fn light_observe(mut s: LightState, mean: [f32; 3], dt: f32) {
 priv fn feel(sense: [f32; 96]) -> [f32; 80] {
     let f: [f32; 80] = [0.0; 80]
     let s: [[f32; 4]; 24] = [[0.0; 4]; 24]
-    for i in 0..24u64 { for k in 0..4u64 { if sense[4 * i + k].is_finite() { s[i][k] = sense[4 * i + k] } } }
+    for i in 0..24u64 { for k in 0..4u64 { if sense[4 * i + k].is_finite() { s[i][k] = sense[4 * i + k].clamp(-2.0, 2.0) } } }
     // 0 to 4: the turning, the pulls and the magnet, as they are
     for i in 0..5u64 { for k in 0..4u64 { f[i * 4 + k] = s[i][k].clamp(-2.0, 2.0) } }
     // 5: how the phone is held, as where its own right and forward point
@@ -176,7 +186,9 @@ priv fn feel(sense: [f32; 96]) -> [f32; 80] {
         f[42 + k * 2] = (s[13][k] * TURN).cos()
     }
     // 14 to 16: the phone itself
-    for k in 0..4u64 { f[49 + k] = s[14][k].clamp(0.0, 1.0) }
+    for k in 1..4u64 { f[49 + k] = s[14][k].clamp(0.0, 1.0) }
+    f[49] = (s[14][0] * TURN).sin()
+    f[79] = 1.0 - (s[14][0] * TURN).cos()
     f[53] = s[15][3].clamp(0.0, 1.0) * s[15][0].clamp(0.0, 1.0)
     f[54] = s[15][3].clamp(0.0, 1.0) * s[15][1].clamp(0.0, 1.0)
     for k in 0..3u64 { f[55 + k] = s[16][k].clamp(0.0, 1.0) }
@@ -202,16 +214,16 @@ priv fn compose(mut s: LightState, scale: f32) {
     let breath = 230.0 * clock(t, 97.0, b[0]).sin() + 130.0 * clock(t, 41.0, b[1]).sin()
     let film = 980.0 + breath + 90.0 * f[26] + 60.0 * f[27] + 85.0 * f[30] - 180.0 * f[31] + 120.0 * f[38] + 110.0 * f[47]
         + 70.0 * f[48] + 50.0 * f[58]
-        + 60.0 * f[61] + 70.0 * f[65] + 60.0 * f[78] + 50.0 * f[73]
+        + 60.0 * f[61] + 70.0 * f[65] + 60.0 * f[78] + 60.0 * f[74]
     g[0] = [within(film, 520.0, 1300.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 100.0]
     let layers = 760.0 + 230.0 * clock(t, 73.0, b[2]).sin() + 90.0 * clock(t, 29.0, b[3]).sin() + 150.0 * f[45] + 90.0 * f[46]
         + 130.0 * f[37] + 110.0 * f[56] + 60.0 * f[19] + 50.0 * f[34].sin()
-        + 70.0 * f[59] + 60.0 * f[64] + 60.0 * f[67] + 50.0 * f[71]
+        + 70.0 * f[59] + 60.0 * f[64] + 60.0 * f[67] + 50.0 * f[72]
     g[1] = [within(layers, 480.0, 1080.0), 165.0 + 60.0 * f[4], 170.0, 60.0 + 50.0 * f[5]]
     // Which way is down for the film. (Where nothing says so, down is down on the screen)
     let down = light.shade.unit([f[8] + 0.2 * f[4], f[9] - 0.35, f[10] * 0.7 + 0.2 * f[6]])
     // How strongly the first lamp shines: with the sun's height, and with the light round the phone
-    let key = 1.5 + 0.35 * f[53] + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32] - 0.2 * f[66]
+    let key = 1.5 + 0.35 * f[53] + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32] - 0.35 * f[66]
     g[2] = [down[0], down[1], down[2], key]
     g[3] = [2.36, 1.22, 0.25, 0.55]
 
@@ -234,19 +246,19 @@ priv fn compose(mut s: LightState, scale: f32) {
     let sharp = (1.0 - 0.7 * f[32]) * (1.0 - 0.45 * f[33]) * (1.0 + 0.4 * f[56])
     for k in 0..5u64 {
         let own = clock(t, periods[k], b[k] * 0.3)
-        let way = turned(light.shade.unit(ways[k]), [0.0, 0.0, 1.0], 0.5 * own.sin() + f[49] * 4.712389)
+        let way = turned(light.shade.unit(ways[k]), [0.0, 0.0, 1.0], 0.5 * own.sin() + 0.4 * f[49] + 0.4 * f[79])
         way = turned(way, [0.0, 1.0, 0.0], 0.55 * own.cos())
         if k == 0 {
             // the first lamp is the sun's: up at noon, low at night, and from where the north is
             way = [way[0] + 0.3 * f[28] + 0.22 * f[26], way[1] - 0.28 * f[46] + 0.15 * f[50] + 0.12 * f[27], way[2] + 0.2 * f[29]]
         }
-        if k == 1 { way = turned(way, [0.0, 1.0, 0.0], 0.3 * f[76] + 0.2 * f[72]) }
+        if k == 1 { way = turned(way, [0.0, 1.0, 0.0], 0.3 * f[76] + 0.3 * f[73]) }
         if k == 1 { way = turned(way, [1.0, 0.0, 0.0], 0.2 * f[77]) }
         if k == 2 { way = turned(way, [0.0, 0.0, 1.0], 0.22 * f[41]) }
         if k == 2 { way = turned(way, [1.0, 0.0, 0.0], 0.22 * f[42]) }
         if k == 3 { way = turned(way, [1.0, 0.0, 0.0], 0.3 * f[43]) }
         if k == 3 { way = turned(way, [0.0, 0.0, 1.0], 0.3 * f[44]) }
-        way = [way[0] + 0.45 * f[1], way[1] - 0.45 * f[0], way[2] + 0.12 * f[2]]
+        way = [way[0] + 0.35 * f[1], way[1] - 0.35 * f[0], way[2] + 0.12 * f[2]]
         let held = [
             way[0] + 0.3 * (way[0] * f[20] + way[1] * f[21] + way[2] * f[22]),
             way[1] + 0.3 * f[24],
@@ -256,14 +268,14 @@ priv fn compose(mut s: LightState, scale: f32) {
         let look = looks[k]
         let on = if k == 4 { 0.35 + 1.6 * f[39] } else if k == 3 { 1.0 + 0.5 * f[62] } else { 1.0 }
         g[8 + k] = [way[0], way[1], way[2], look[0] - (if k == 4 { 0.25 * f[40] } else { 0.0 })]
-        g[13 + k] = [look[1] * sharp.max(0.2), look[2] * on * (0.86 + 0.14 * f[52]), look[3] * on * (1.0 + 0.5 * f[33]), 0.0]
+        g[13 + k] = [look[1] * sharp.max(0.2), look[2] * on * (0.75 + 0.25 * f[52]), look[3] * on * (1.0 + 0.5 * f[33]), 0.0]
     }
 
     // The caustics: a plane square to the first lamp's light, turned by the magnet, and four waves on it that drift
     let sun: [f32; 3] = [g[8][0], g[8][1], g[8][2]]
     let side = light.shade.unit([sun[2], 0.0, -sun[0]])
     let over: [f32; 3] = [sun[1] * side[2] - sun[2] * side[1], sun[2] * side[0] - sun[0] * side[2], sun[0] * side[1] - sun[1] * side[0]]
-    let spin = clock(t, 401.0, b[6]) + 0.5 * f[16] + 0.35 * f[17] + 0.35 * f[18] + 0.3 * f[74]
+    let spin = clock(t, 401.0, b[6]) + 0.04 * f[16] + 0.04 * f[75]
     let (sin, cos) = spin.sin_cos()
     g[18] = [side[0] * cos + over[0] * sin, side[1] * cos + over[1] * sin, side[2] * cos + over[2] * sin, 19.0]
     g[19] = [over[0] * cos - side[0] * sin, over[1] * cos - side[1] * sin, over[2] * cos - side[2] * sin, 0.85 + 0.3 * f[12] + 0.15 * f[68]]
@@ -273,7 +285,7 @@ priv fn compose(mut s: LightState, scale: f32) {
         let (x, y) = (waves[i][0], waves[i][1])
         g[20][i] = x
         g[21][i] = y
-        g[22][i] = clock(t, waves[i][3].to_f64() * 2.0, b[i]) + hurry + 0.5 * f[13] + 0.5 * f[14]
+        g[22][i] = clock(t, waves[i][3].to_f64() * 2.0, b[i]) + hurry + 0.5 * f[13] + 0.5 * f[14] + 0.8 * f[17] - 0.8 * f[18] + 0.5 * f[75]
         g[23][i] = waves[i][2] * (1.0 + 0.25 * f[15])
         g[24][i] = x * x
         g[25][i] = x * y
@@ -281,14 +293,14 @@ priv fn compose(mut s: LightState, scale: f32) {
         g[31][i] = clock(t, 61.0 + 17.0 * i.to_f64(), b[7 - i]) + 0.4 * f[4 + i % 3]
     }
     g[27] = [sun[0], sun[1], sun[2], 1.9]
-    g[28] = [0.008 + 0.01 * f[55] - 0.005 * f[53], 3.0, 0.30 + 0.14 * f[50] + 0.12 * f[54] - 0.10 * f[70], 2.0]
+    g[28] = [0.008 + 0.02 * f[55] - 0.005 * f[53], 3.0, 0.30 + 0.14 * f[50] + 0.18 * f[54] - 0.16 * f[71], 2.0]
 
     // The far side of the matter, that sends light back out
     let facet = light.shade.unit([
-        0.55 * clock(t, 139.0, b[2]).sin() + 0.2 * f[24] + 0.2 * f[71], 0.5 * clock(t, 113.0, b[5]).cos() + 0.2 * f[21], 0.72,
+        0.55 * clock(t, 139.0, b[2]).sin() + 0.2 * f[24] + 0.3 * f[72], 0.5 * clock(t, 113.0, b[5]).cos() + 0.2 * f[21], 0.72,
     ])
     g[30] = [facet[0], facet[1], facet[2], 0.42]
-    g[32] = [0.035, 0.965, 2.8 + 2.0 * f[37] + 0.8 * f[54] + 0.8 * f[69], 0.95]
+    g[32] = [0.035, 0.965, 2.8 + 2.0 * f[37] + 0.8 * f[54] + 1.5 * f[70], 0.95]
     g[33] = [0.004 + 0.004 * f[57], 0.10, 0.045 + 0.02 * f[51], 5.0]
     g[34] = [0.35, 0.62 + 0.1 * f[31], 0.06 + 0.05 * f[31], 2.0 + 0.4 * f[30]]
     // How much is looked at: the second look goes when the phone is short of time or the picture is small
@@ -327,7 +339,9 @@ priv const PROBES: u64 = 48
 /// often as a camera sees it, and some mist. Where that picture comes out with more of one colour than of the others, that
 /// colour is held back a little more, until red, green and blue are as much of each. It is a steady hand and no filter: all
 /// places of a picture get the same.
-priv fn balance(mut s: LightState, dt: f32) {
+///
+/// `slow`: how much the shares of the caustics follow these places. (Bright lines are rare, so their mean needs many)
+priv fn balance(mut s: LightState, dt: f32, slow: f32) {
     if dt <= 0.0 { return }
     let mean: [f32; 3] = [0.0; 3]
     let (falls, mists): ([f32; 8], [f32; 8]) = ([0.0; 8], [0.0; 8])
@@ -366,7 +380,6 @@ priv fn balance(mut s: LightState, dt: f32) {
     }
     let near = 1.0 - (-dt / 2.5).exp()
     for i in 0..3u64 { s.held[i] += (mean[i] - s.held[i]) * near }
-    let slow = 1.0 - (-dt / 8.0).exp()
     for i in 0..8u64 {
         s.falls[i] += (falls[i] - s.falls[i]) * slow
         s.mists[i] += (mists[i] - s.mists[i]) * slow

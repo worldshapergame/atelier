@@ -89,3 +89,42 @@ pub fn globals(width: u32, height: u32, frame: u64, time: f64, sense: [f32; 96],
 }
 
 priv fn put(row: [f32; 4], mut out: std.bytes.Bytes) { for i in 0..4u64 { out.push_u32_le(row[i].to_bits()) } }
+
+/// A number from 0 to 1 for each `n`, each `k` another row of them: they fill the space evenly.
+pub fn spread(n: u64, k: u64) -> f32 {
+    let steps: [f64; 6] = [0.8812714616335696, 0.7766393890897682, 0.6844301295853426, 0.6031687406857282, 0.5315553977157792, 0.46844]
+    let x = n.to_f64() * steps[k] + 0.31
+    (x - x.floor()).to_f32()
+}
+
+/// A new light that takes the world as it is at that time.
+pub fn lit(seed: u32, time: f64, sense: [f32; 96]) -> light.LightState {
+    let s = light.light_reset(seed)
+    light.light_update(mut s, light.LightInputs { time, sense, render_scale: 0.5 })
+    s
+}
+
+/// gLight as the shader has it.
+pub fn rows(s: light.LightState) -> [[f32; 4]; 40] {
+    let flat: [f32; 160] = [0.0; 160]
+    light.light_fill(s, mut flat)
+    let g: [[f32; 4]; 40] = [[0.0; 4]; 40]
+    for i in 0..160u64 { g[i / 4][i % 4] = flat[i] }
+    g
+}
+
+/// One place of a picture that is only thought of: `n` says which. What it looks like there, as shown.
+pub fn place(g: [[f32; 4]; 40], n: u64) -> [f32; 3] {
+    let rd = light.shade.unit([(spread(n, 0) - 0.5) * 0.55, (spread(n, 1) - 0.5) * 1.2, 1.0])
+    if n % 9 == 0 { return light.light_shown(light.shade.background(g, rd)) }
+    let (turn, r2) = (spread(n, 2) * 6.2831853, spread(n, 3))
+    let (sin, cos) = turn.sin_cos()
+    let r = r2.sqrt()
+    let side = light.shade.unit([rd[2], 0.0, -rd[0]])
+    let up: [f32; 3] = [rd[1] * side[2] - rd[2] * side[1], rd[2] * side[0] - rd[0] * side[2], rd[0] * side[1] - rd[1] * side[0]]
+    let way: [f32; 3] = [0.0; 3]
+    for i in 0..3u64 { way[i] = side[i] * r * cos + up[i] * r * sin - rd[i] * (1.0 - r2).max(0.0).sqrt() }
+    let far = (0.8 + 2.4 * spread(n, 4)).sqrt()
+    let open = 0.35 + 0.65 * spread(n, 5)
+    light.light_shown(light.shade.surface(g, [rd[0] * far, rd[1] * far, rd[2] * far], way, way, rd, open, open, 0.02))
+}

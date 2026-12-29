@@ -26,10 +26,13 @@ void main() {
         vec3 p = rd * t;
         float foot = max(t * pixel, 1e-5);
         vec2 e = vec2(1.0, -1.0) * foot;
-        vec3 n = normalize(e.xyy * mapFractal(p + e.xyy, foot) + e.yyx * mapFractal(p + e.yyx, foot)
-            + e.yxy * mapFractal(p + e.yxy, foot) + e.xxx * mapFractal(p + e.xxx, foot));
+        vec3 n = e.xyy * mapFractal(p + e.xyy, foot) + e.yyx * mapFractal(p + e.yyx, foot) + e.yxy * mapFractal(p + e.yxy, foot) + e.xxx * mapFractal(p + e.xxx, foot);
+        float l = dot(n, n);
+        n = l > 1e-20 ? n * inversesqrt(l) : vec3(0.0, 0.0, -1.0);
+        if (dot(n, rd) > 0.0) n = normalize(n - 1.02 * dot(n, rd) * rd);
         c = shadeSurface(p, n, rd, foot);
     } else c = shadeBackground(rd);
+    c = mix(vec3(0.0), min(c, vec3(1e4)), equal(c, c));
     c = engEncode(engTone(max(c, vec3(0.0))));
     engOut = vec4(c, 1.0);
 }

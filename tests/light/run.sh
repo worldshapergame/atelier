@@ -18,6 +18,8 @@ shader() {
     glslangValidator -V --quiet --target-env vulkan1.3 "$ATELIER_SPV/$out.frag" -o "$ATELIER_SPV/$out.spv"
 }
 shader frame tests/light/preamble.glsl tests/light/main.glsl "${FRACTAL:-tests/light/standin.glsl}"
+shader standin tests/light/preamble.glsl tests/light/main.glsl tests/light/standin.glsl
+shader parity tests/light/preamble.glsl tests/light/parity.glsl
 glslangValidator -V --quiet tests/light/full.vert -o "$ATELIER_SPV/full.spv"
 case "${1:-test}" in
     test) blood test tests/light native/light ;;

@@ -1,0 +1,153 @@
+/// What the light does over time: steady, without allocating, moved by every sense, neutral and yet full of colour.
+namespace light_tests.state_tests
+
+priv fn inputs(time: f64, sense: [f32; 96]) -> light.LightInputs { light.LightInputs { time, sense, render_scale: 0.5 } }
+
+/// How far two lights look apart: the mean over many places, and the most at any of them.
+priv fn apart(a: [[f32; 4]; 40], b: [[f32; 4]; 40], places: u64) -> (f32, f32) {
+    let (sum, most) = (0.0f32, 0.0f32)
+    for n in 0..places {
+        let (x, y) = (light_tests.scene.place(a, n), light_tests.scene.place(b, n))
+        let d = ((x[0] - y[0]).abs() + (x[1] - y[1]).abs() + (x[2] - y[2]).abs()) / 3.0
+        sum += d
+        most = most.max(d)
+    }
+    (sum / places.to_f32(), most)
+}
+
+test "the same seed gives the same light, another seed another" {
+    let sense = light_tests.scene.quiet()
+    let (a, b, c) = (light_tests.scene.lit(3, 50.0, sense), light_tests.scene.lit(3, 50.0, sense), light_tests.scene.lit(4, 50.0, sense))
+    let (ga, gb, gc) = (light_tests.scene.rows(a), light_tests.scene.rows(b), light_tests.scene.rows(c))
+    for i in 0..40u64 { for k in 0..4u64 { assert ga[i][k] == gb[i][k] } }
+    assert apart(ga, gc, 200).0 > 0.02
+}
+
+test "a frame allocates nothing" {
+    let s = light.light_reset(1)
+    let sense = light_tests.scene.quiet()
+    let out: [f32; 160] = [0.0; 160]
+    let before = std.perf.heap_allocs()
+    for i in 0..300u64 {
+        light.light_update(mut s, inputs(i.to_f64() / 120.0, sense))
+        light.light_observe(mut s, [0.4, 0.3, 0.3], 0.0083)
+        light.light_fill(s, mut out)
+    }
+    assert std.perf.heap_allocs() == before
+}
+
+test "whatever the phone says, all numbers stay numbers, and small" {
+    let odd: [f32; 8] = [0.0, 1.0, -1.0, 1e30, -1e30, 0.0 / 0.0, 1.0 / 0.0, 0.5]
+    let s = light.light_reset(9)
+    let times: [f64; 7] = [0.0, 0.01, 5.0, 1e9, 3.0, -4.0, 86400.0]
+    for round in 0..56u64 {
+        let sense: [f32; 96] = [0.0; 96]
+        for i in 0..96u64 { sense[i] = odd[(i * 7 + round * 3 + i / 5) % 8] }
+        light.light_update(mut s, inputs(times[round % 7] + round.to_f64(), sense))
+        light.light_observe(mut s, [odd[round % 8], odd[(round + 1) % 8], odd[(round + 2) % 8]], odd[(round + 3) % 8])
+        let g = light_tests.scene.rows(s)
+        for i in 0..40u64 { for k in 0..4u64 { assert g[i][k].is_finite() && g[i][k].abs() < 1e5 } }
+        for n in 0..60u64 {
+            let c = light_tests.scene.place(g, n)
+            for i in 0..3u64 { assert c[i] > -1e-6 && c[i] < 1.000001 }
+        }
+    }
+}
+
+test "every number of every sense that is known changes the colours" {
+    let sense = light_tests.scene.quiet()
+    let g = light_tests.scene.rows(light_tests.scene.lit(5, 33.0, sense))
+    let deaf = ""
+    for channel in 0..24u64 {
+        if channel == 17 || channel == 18 { continue }
+        for k in 0..4u64 {
+            // what is always nought, or only says whether the others are known
+            if k == 3 && channel > 5 && channel != 12 && channel != 13 && channel != 14 { continue }
+            if (channel == 9 || channel == 10) && k > 0 { continue }
+            if (channel == 8 || channel == 20) && k == 2 { continue }
+            let other = sense
+            let at = 4 * channel + k
+            other[at] = if sense[at] > 0.5 { sense[at] - 0.4 } else { sense[at] + 0.4 }
+            // (north is told three times over: as an angle, and as where it points)
+            if channel > 5 && channel != 12 && channel != 13 && channel != 14 { other[4 * channel + 3] = 1.0 }
+            let from = if other[4 * channel + 3] == sense[4 * channel + 3] || channel == 12 || channel == 13 || channel == 14 { g } else {
+                let known = sense
+                known[4 * channel + 3] = 1.0
+                light_tests.scene.rows(light_tests.scene.lit(5, 33.0, known))
+            }
+            let d = apart(from, light_tests.scene.rows(light_tests.scene.lit(5, 33.0, other)), 160).0
+            if !(d > 0.003) { deaf = "$deaf $channel.$k: $d" }
+        }
+    }
+    assert deaf == ""
+}
+
+test "it flows: no frame differs much from the one before, not even when every sense goes to its other end in half a second" {
+    // (a hundred days in, where the clocks have few digits left)
+    for start in [0.0f64, 8640000.0] {
+        let sense: [f32; 96] = [0.0; 96]
+        let to = light_tests.scene.quiet()
+        for k in 0..96u64 { if to[k] == 0.0 { to[k] = 0.7 } }
+        let s = light_tests.scene.lit(2, start, sense)
+        let before = light_tests.scene.rows(s)
+        let (calm, leap) = (0.0f32, 0.0f32)
+        for i in 1..240u64 {
+            // (as fast as part D ever lets them go)
+            if i > 120 && i <= 180 { for k in 0..96u64 { sense[k] = to[k] * (i - 120).to_f32() / 60.0 } }
+            light.light_update(mut s, inputs(start + i.to_f64() / 120.0, sense))
+            let now = light_tests.scene.rows(s)
+            let d = apart(before, now, 60)
+            if i < 120 { calm = calm.max(d.0) } else { leap = leap.max(d.0) }
+            before = now
+        }
+        assert calm < 0.004
+        assert leap < 0.05
+    }
+}
+
+test "told of a picture that is too red, it takes the red back until the mean is grey" {
+    let s = light_tests.scene.lit(6, 10.0, light_tests.scene.quiet())
+    let first = light_tests.scene.rows(s)[29]
+    let tint: [f32; 3] = [0.46, 0.34, 0.30]
+    let mean = tint
+    for i in 0..9000u64 {
+        light.light_observe(mut s, mean, 1.0 / 60.0)
+        if i % 60 == 0 { light.light_update(mut s, inputs(10.0, light_tests.scene.quiet())) }
+        let now = light_tests.scene.rows(s)[29]
+        for k in 0..3u64 { mean[k] = tint[k] * (now[k] / first[k]).pow(0.45) }
+    }
+    let m = light_tests.measure.bias([mean[0].to_f64(), mean[1].to_f64(), mean[2].to_f64()])
+    assert m < 0.02
+}
+
+test "over hours red, green and blue are as much of each, and every moment is full of colour" {
+    let s = light.light_reset(11)
+    let sense = light_tests.scene.quiet()
+    let mean: [f64; 3] = [0.0; 3]
+    let palest = 1e9f64
+    let whole = 0.0f64
+    let moments: u64 = 400
+    for i in 0..moments * 4 {
+        light.light_update(mut s, inputs(i.to_f64() * 4.7, sense))
+        // (the time leaps, so the balance gets a second to follow, as it has on a phone)
+        for k in 1..11u64 { light.light_update(mut s, inputs(i.to_f64() * 4.7 + k.to_f64() * 0.1, sense)) }
+        if i % 4 != 0 { continue }
+        let g = light_tests.scene.rows(s)
+        let chroma = 0.0f64
+        for n in 0..200u64 {
+            let c = light_tests.scene.place(g, n + i * 31)
+            let l: [f64; 3] = [0.0; 3]
+            for k in 0..3u64 {
+                mean[k] += c[k].to_f64() / 200.0 / moments.to_f64()
+                l[k] = light_tests.measure.light_of((c[k] * 255.0).round().to_u8())
+            }
+            let lab = light_tests.measure.lab(l)
+            chroma += (lab[1] * lab[1] + lab[2] * lab[2]).sqrt() / 200.0
+        }
+        palest = palest.min(chroma)
+        whole += chroma / moments.to_f64()
+    }
+    assert light_tests.measure.bias(mean) < 0.03
+    assert whole > 28.0
+    assert palest > 15.0
+}
