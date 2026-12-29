@@ -60,7 +60,8 @@ pub fn main() fails { std.sys.IoError, GpuError } {
         provide { std.Unsafe } {
             provide { Vk } {
                 let gpu = Gpu.open(spv, 64_000_000)?
-                if job == "plans" { plans(num(args, 1, 1), num(args, 2, 12)) }
+                if job == "planned" { planned(gpu, num(args, 2, 1), num(args, 3, 9), num(args, 4, 5), num(args, 5, 210), num(args, 6, 0).to_u32(), args[1])? }
+                if job == "plans" { plans(num(args, 1, 1), num(args, 2, 12), num(args, 3, 0).to_u32()) }
                 if job == "finds" { finds(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 0).to_u32(), args[1])? }
                 if job == "cost" { cost(gpu, num(args, 1, 1), num(args, 2, 6), num(args, 3, 8))? }
                 if job == "journey" { journey(gpu, num(args, 1, 1), num(args, 2, 1200), num(args, 3, 12), num(args, 4, 0))? }
@@ -146,7 +147,7 @@ priv fn ways(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, not_from: u32, n
             from = plan.find(not_from)
             to = plan.find(not_to)
         }
-        let way = fractal.Way.Plan.new(from, to, if from.endless() != to.endless() { from.endless() } else { at % 2 == 0 })
+        let way = fractal.Way.Plan.new(from, to, if from.endless() != to.endless() { to.endless() } else { at % 2 == 0 })
         told.push("\n${at} ${from.name()} to ${to.name()}: ")
         for k in 0..cols {
             way.write(k.to_f32() / (cols - 1).to_f32(), fractal.UNTOUCHED, mut g)
@@ -160,7 +161,7 @@ priv fn ways(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, not_from: u32, n
 }
 
 /// Plans `n` fractals of a journey and says what it took, without drawing.
-priv fn plans(seed: u64, n: u64) needs { std.sys.Stdio } {
+priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
     let started = std.perf.now_ns()
     let (first, number) = fractal.first_of(seed)
     let plan = fractal.Planner.new(seed, first, number)
@@ -172,15 +173,24 @@ priv fn plans(seed: u64, n: u64) needs { std.sys.Stdio } {
         let rays: u64 = 0
         while plan.waiting == 0 {
             let was = plan.lost
+            if lead != 0 && plan.last.shuns() & lead == 0 {
+                plan.lead = lead
+                plan.stubborn = 0
+            }
             plan.work(1)
             rays += 1
             for i in 0..8u64 { if plan.lost[i] > was[i] { by[plan.lead.to_u64() * 8 + i] += 1 } }
-            if plan.lost[6] > was[6] && plan.lead == 4 {
+            if (plan.lost[6] > was[6] || plan.lost[7] > was[7]) && (plan.lead == 4 || plan.last.endless()) {
                 let v = plan.hint
-                told.push("\n  ${plan.last.name()} to ${plan.tried()}: stop ${plan.at()} [${v.score} c${v.cover} b${v.busy} o${v.open} w${v.wrong} x${v.close} n${v.ways} r${v.relief} cost ${v.cost}]")
+                told.push("${if plan.lost[7] > was[7] { "\n  between" } else { "\n  at" }} ${plan.last.name()} to ${plan.tried()}: stop ${plan.at()} best ${plan.best} trust ${plan.g[12]} [${v.score} c${v.cover} b${v.busy} o${v.open} w${v.wrong} x${v.close} n${v.ways} r${v.relief} cost ${v.cost}]")
             }
         }
-        if plan.take() is .Some(way) { told.push("\n>> ${way.to.name()} $rays") }
+        if plan.take() is .Some(way) { 
+            told.push("\n>> ${way.to.name()} $rays")
+            let mean: f32 = 0.0
+            for c in plan.change { mean += c / 33.0 }
+            told.push(" (${mean.round()})")
+        }
         most = std.num.max(most, rays)
         all += rays
     }
@@ -193,6 +203,42 @@ priv fn plans(seed: u64, n: u64) needs { std.sys.Stdio } {
     told.push(", rays at each stage:")
     for x in plan.spent { told.push(" $x") }
     told.push(", ${(std.perf.now_ns() - started) / 1000 / all} us a ray\n")
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Ways as the planner found them, one in each row, `lead`: the way of growing that comes as often as it may, or 0.
+priv fn planned(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, lead: u32, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let g: [f32; 192] = [0.0; 192]
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let told = ""
+    let at: u64 = 0
+    while at < rows {
+        let rays: u64 = 0
+        while plan.waiting == 0 {
+            if lead != 0 && plan.last.shuns() & lead == 0 {
+                plan.lead = lead
+                plan.stubborn = 0
+            }
+            plan.work(1)
+            rays += 1
+        }
+        let age = plan.age - 1
+        if plan.take() is .Some(way) {
+            if !way.from.endless() && !way.to.endless() && lead == 4 { continue }
+            told.push("\n${way.from.name()} > ${way.to.name()} $rays:")
+            for k in 0..cols {
+                let u = k.to_f32() / (cols - 1).to_f32()
+                way.write(u, fractal.life((age.to_f64() + u.to_f64()) * fractal.SPAN.to_f64()), mut g)
+                draw(gpu, g, w, h, mut s, k * (w + 4), at * (h + 4))?
+                told.push(" ${fractal.sight(g, 7, 15, 1.0).score}")
+            }
+            at += 1
+        }
+    }
+    s.save(path)?
     std.sys.Stdio.eprintln(told)
 }
 
@@ -211,7 +257,7 @@ priv fn fails(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, skip: u64, path
         let was = plan.lost[6]
         plan.work(1)
         if plan.waiting > 0 { let _ = plan.take() }
-        if plan.lost[6] == was || !plan.last.endless() && plan.lead != 4 { continue }
+        if plan.lost[6] == was || !plan.last.endless() && plan.lead != 4 || plan.hint.cover < 0.33 || plan.hint.cover > 0.37 { continue }
         seen += 1
         if seen % (skip + 1) != 0 { continue }
         draw(gpu, plan.g, w, h, mut s, at % cols * (w + 4), at / cols * (h + 4))?
