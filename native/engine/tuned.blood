@@ -7,7 +7,11 @@ pub const TUNE: u64 = 160
 /// The sliders go on by one picture, and with them everything that they do before the shape and the light are asked.
 pub fn Studio.tune(mut s: Studio) {
     let dt = s.clock.step
+    let lift = s.tuned.lift
     s.tuned = settings.settings_step(s.board, dt)
+    // (nobody looks at the brightness of the Dream, and it is never dark)
+    if s.took.saw && !s.numbers.dream { s.bright = (s.took.mean[0] + s.took.mean[1] + s.took.mean[2]) / 3.0 }
+    s.tuned.lift = settings.lifted(lift, s.tuned.auto && !s.numbers.dream, s.bright, dt.to_f32())
     let t = s.tuned
     s.numbers.tuned = t
     s.numbers.wide = if s.numbers.dream { 1.0 } else { t.wide() }
@@ -21,19 +25,23 @@ pub fn Studio.tune(mut s: Studio) {
     s.pictures = work.pictures
 }
 
-/// Is it time for the next picture? With 60 pictures a second on a screen of 120 every other refresh goes by.
-pub fn Studio.is_time(mut s: Studio, now: i64) -> bool {
+/// When the pictures come, if there are fewer than the screen has refreshes.
+@derive(Copy)
+pub struct Pace { pub due: i64, pub refresh: i64 }
+
+/// The screen refreshes at `now` nanoseconds. Is it time for a picture, if there may be `pictures` in a second? With 60 on a screen of 120 every other refresh
+/// goes by. `beat`: seconds between two refreshes, as the clock learned it.
+pub fn Pace.is_time(mut p: Pace, now: i64, pictures: f64, mut beat: f64) -> bool {
     // The clock only knows the refreshes that got a picture. The shorter gap is the true one
-    let gap = (now - s.refresh).to_f64() / 1.0e9
-    s.refresh = now
-    if gap > 0.003 && gap < 0.75 * s.clock.beat { s.clock.beat = gap }
-    let rate = 1.0 / s.clock.beat
-    if s.board == 0 || s.pictures.to_f64() > rate - 2.0 { s.due = 0; return true }
-    let each = (1.0e9 / s.pictures.to_f64()).to_i64()
-    let half = (0.5e9 * s.clock.beat).to_i64()
-    if now < s.due - half && s.due - now < 200_000_000 { return false }
+    let gap = (now - p.refresh).to_f64() / 1.0e9
+    p.refresh = now
+    if gap > 0.003 && gap < 0.75 * beat { beat = gap }
+    if pictures > 1.0 / beat - 2.0 { p.due = 0; return true }
+    let each = (1.0e9 / pictures).to_i64()
+    let half = (0.5e9 * beat).to_i64()
+    if now < p.due - half && p.due - now < 200_000_000 { return false }
     // so 90 a second come out as 90 on the average; after a pause it does not hurry to catch up
-    s.due = std.num.max(s.due, now - each) + each
+    p.due = std.num.max(p.due, now - each) + each
     true
 }
 
@@ -70,6 +78,8 @@ pub fn Studio.anew(mut s: Studio, board: u64) {
     s.settled = false
     s.told = 0
     s.took = NOTHING
+    s.bright = -1.0
+    s.tuned = settings.PLAIN
     s.gpu.looked = 0
     s.numbers.pace = 0.0
     s.observed = 0.0

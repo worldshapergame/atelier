@@ -33,8 +33,11 @@ priv fn moment(mut s: Studio, senses: u64) -> Moment {
 }
 
 /// One picture `long` seconds after that moment, with the sliders as `page` says all the while.
-priv fn shot(mut s: Studio, m: Moment, page: str, long: f64, dream: bool, finger: bool) -> Shot needs { std.Unsafe, VkCall } fails { GpuError } {
-    s.anew(settings.settings_open(page))
+priv fn shot(mut s: Studio, m: Moment, page: str, long: f64, dream: bool, finger: bool) -> Shot needs { std.Unsafe, VkCall } fails { GpuError } { shot_with(mut s, m, settings.settings_open(page), long, dream, finger, 1.0)? }
+
+priv fn shot_with(mut s: Studio, m: Moment, board: u64, long: f64, dream: bool, finger: bool, lift: f32) -> Shot needs { std.Unsafe, VkCall } fails { GpuError } {
+    s.anew(board)
+    s.tuned.lift = lift
     s.settled = true
     s.shape = m.shape.clone()
     s.lit = m.lit.clone()
@@ -96,7 +99,7 @@ pub fn tour(a: Vec<str>) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.S
     for name in SHADERS { code.push(std.sys.Fs.read("build/spv/$name.spv")?) }
     let none: Vec<u8> = []
     let kept = std.sys.Fs.read("build/tour.kept") catch { _ => none }
-    let s = Studio.open(false, false, nth(a, 4, 7).to_u32(), core.Limits { fixed: 0.5, most: 0.5 }, 1.0, code, kept)?
+    let s = Studio.open(false, false, nth(a, if a.len() > 5 { 3 } else { 4 }, 7).to_u32(), core.Limits { fixed: 0.5, most: 0.5 }, 1.0, code, kept)?
     if kept.len() == 0 { std.sys.Fs.write("build/tour.kept", s.gpu.kept())? }
     s.canvases[0] = s.gpu.open_canvas(0, WIDE.to_u32(), HIGH.to_u32(), 1.0, 0.5)?
     let feel = senses.senses_open()
@@ -104,6 +107,12 @@ pub fn tour(a: Vec<str>) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.S
     for f in FEELS { feels.push(f.clone()) }
     push(feel, feels, 0.0)
     let m = moment(mut s, feel)
+    if a.len() > 5 && a[2] == "film" {
+        film(mut s, m, a)?
+        senses.senses_close(feel)
+        (move s).close()
+        return
+    }
     let home = Shot { w: 0, h: 0, pixels: [] }
     let known = 0u64
     let i = first
@@ -133,4 +142,32 @@ pub fn tour(a: Vec<str>) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.S
     s.anew(0)
     senses.senses_close(feel)
     (move s).close()
+}
+
+priv fn film(mut s: Studio, m: Moment, a: Vec<str>) needs { std.Unsafe, VkCall, std.sys.Fs, std.sys.Stdio } fails { GpuError, std.sys.IoError, image.Error } {
+    let (from, every, dream) = (number(a[4]), number(a[5]), a.len() > 6)
+    let (w, h) = (10 * (WIDE + 4), 2 * (HIGH + 4))
+    let sheet: Vec<u8> = Vec.filled(w * h * 4, 255)
+    for k in 0..20u64 {
+        let at = from + every * k.to_f64()
+        let board = settings.settings_open("auto 1\nhand $at\nseed ${a[3]}\n")
+        // the pattern needs a moment to take over
+        for _ in 0..30 { let _ = settings.settings_step(board, 0.4) }
+        let page = settings.settings_page(board)
+        let _ = shot_with(mut s, m, board, 0.4, dream, false, 1.0)?
+        // on a phone the eyes open within seconds
+        let lift = settings.lifted(1.0, !dream, s.bright, 100.0)
+        s.forget()
+        let one = shot_with(mut s, m, settings.settings_open(page), 1.2, dream, false, lift)?
+        let work = s.measured.march.spread().half
+        s.forget()
+        let _ = shot(mut s, m, "", 1.2, dream, false)?
+        let usual = s.measured.march.spread().half
+        s.forget()
+        let light = 0u64
+        for i in 0..one.w * one.h { for c in 0..3u64 { light += one.pixels[4 * i + c].to_u64() } }
+        std.sys.Stdio.write_out("$at: mean ${light / (one.w * one.h * 3)}, work ${(work / usual * 100.0).round()} % of the usual, lift ${(lift * 100.0).round()} %\n")?
+        for y in 0..HIGH { for x in 0..WIDE * 4 { sheet[((k / 10 * (HIGH + 4) + y) * w + k % 10 * (WIDE + 4)) * 4 + x] = one.pixels[y * WIDE * 4 + x] } }
+    }
+    std.sys.Fs.write("${a[1]}.png", image.png_encode(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move sheet })?)?
 }

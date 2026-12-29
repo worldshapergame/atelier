@@ -19,9 +19,10 @@ pub struct Tuned {
     pub sway: [f32; 4]
     pub wind: [f32; 3]
     pub breath: f32
+    pub lift: f32           // how much brighter the picture is made because the hand of the app led it into the dark
 }
 
-pub const PLAIN: Tuned = Tuned { v: usual_values(), auto: false, journey: 0.0, light: 0.0, dream: 0.0, spin: 0.0, hue: 0.0, lamps: 0.0, ripples: 0.0, sway: [0.0; 4], wind: [0.0; 3], breath: 0.0 }
+pub const PLAIN: Tuned = Tuned { v: usual_values(), auto: false, journey: 0.0, light: 0.0, dream: 0.0, spin: 0.0, hue: 0.0, lamps: 0.0, ripples: 0.0, sway: [0.0; 4], wind: [0.0; 3], breath: 0.0, lift: 1.0 }
 
 priv fn usual_values() -> [f32; 100] {
     let v: [f32; 100] = [0.0; 100]
@@ -150,6 +151,15 @@ priv fn onward(angle: f32, rate: f32, dt: f32) -> f32 {
     a -= (a / std.f32.TAU + 0.5).floor() * std.f32.TAU
     if rate != 0.0 || a == 0.0 { return a }
     if a.abs() < 1.0e-4 { 0.0 } else { a * (-dt / 1.2).exp() }
+}
+
+/// Many sliders can each make the picture darker, and sometimes the hand of the app has several of them there at once. Then it opens the eyes a little, as in
+/// a dark room: softly, and only while it drags. `mean`: how bright the picture before was, 0 to 1, or less than 0 if nobody looked.
+pub fn lifted(lift: f32, auto: bool, mean: f32, dt: f32) -> f32 {
+    if !auto { return if (lift - 1.0).abs() < 0.001 { 1.0 } else { 1.0 + (lift - 1.0) * (-dt / 1.5).exp() } }
+    if mean < 0.0 { return lift }
+    let want = (0.15 / mean.max(0.02)).max(1.0).min(4.0)
+    lift + (want - lift) * (1.0 - (-dt / 1.5).exp())
 }
 
 // ── For the shape (part B) ──────────────────────────────────────────────────────────────────────
@@ -304,7 +314,7 @@ pub fn Tuned.look(t: Tuned, half_x: f32, half_y: f32) -> [f32; 32] {
     let s = v[SWIRL] * 0.9
     n[4] = s
     n[5] = if s == 0.0 { 1.0 } else { 2.0 / (s.abs() + (s * s + 4.0).sqrt()) }
-    n[8] = v[BRIGHT]
+    n[8] = v[BRIGHT] * t.lift
     n[9] = v[CONTRAST]
     n[10] = v[DARKS]
     n[11] = v[COLOUR]
@@ -323,7 +333,7 @@ pub fn Tuned.look(t: Tuned, half_x: f32, half_y: f32) -> [f32; 32] {
     n[20] = v[STEPS]
     n[21] = v[RIM]
     n[22] = v[GRAIN]
-    let any = angle != 0.0
+    let any = angle != 0.0 || t.lift != 1.0
     for i in BRIGHT..GRAIN + 1 { if v[i] != SLIDERS[i].usual { any = true } }
     n[23] = if any { 1.0 } else { 0.0 }
     n[24] = 1.0 / v[D_ZOOM]

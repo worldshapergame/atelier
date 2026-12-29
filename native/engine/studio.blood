@@ -25,8 +25,8 @@ pub struct Studio {
     pub board: u64                      // the sliders of part E (tuned.blood). 0: none
     pub tuned: settings.Tuned
     pub pictures: f32                   // no more than so many a second
-    pub due: i64                        // when the next one is
-    pub refresh: i64                    // the newest refresh of the screen, with a picture or without
+    pub paces: Pace
+    pub bright: f32                     // how bright the newest measured picture was, before the sliders of the group Colour. -1: nobody knows
 }
 
 /// For the report.
@@ -52,7 +52,7 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
         measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
         took: NOTHING, observed: 0.0, deep: 0.0, told: 0
-        shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, settled: false, dream: Dream.new(seed), touch: core.Touch.new(), ear: core.Ear.new(), plain: [0.0f32; 96], board: 0, tuned: settings.PLAIN, pictures: 120.0, due: 0, refresh: 0
+        shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, settled: false, dream: Dream.new(seed), touch: core.Touch.new(), ear: core.Ear.new(), plain: [0.0f32; 96], board: 0, tuned: settings.PLAIN, pictures: 120.0, paces: Pace { due: 0, refresh: 0 }, bright: -1.0
     }
 }
 

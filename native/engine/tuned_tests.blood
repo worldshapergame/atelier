@@ -1,0 +1,103 @@
+namespace engine
+
+/// The numbers of the shape and of the light after so many tenths of a second, with these sliders.
+priv fn tuned(page: str, sense: [f32; 96], anyone: bool, tenths: u32) -> ([f32; 192], [f32; 160]) {
+    let fr = fractal.fractal_reset(7)
+    let li = light.light_reset(7)
+    let h = settings.settings_open(page)
+    let a: [f32; 192] = [0.0; 192]
+    let b: [f32; 160] = [0.0; 160]
+    for i in 0..tenths {
+        let time = i.to_f64() / 10.0
+        let t = settings.settings_step(h, 0.1)
+        if anyone {
+            fractal.fractal_tune(mut fr, t.touch(), t.gains())
+            light.light_tune(mut li, t.gains())
+        }
+        fractal.fractal_update(mut fr, fractal.FractalInputs { time: time + t.journey, sense, pixel_angle: 0.001, seed: 7 })
+        light.light_update(mut li, light.LightInputs { time: time + t.light, sense, render_scale: 0.5 })
+        fractal.fractal_fill(fr, mut a)
+        light.light_fill(li, mut b)
+        t.shape(mut a)
+        t.shine(mut b)
+    }
+    settings.settings_close(h)
+    (a, b)
+}
+
+/// The phone feels something with every sense.
+priv fn all_felt() -> [f32; 96] {
+    let sense: [f32; 96] = [0.0; 96]
+    for c in 0..24 { sense[c * 4] = 0.7; sense[c * 4 + 1] = 0.3; sense[c * 4 + 2] = 0.4; sense[c * 4 + 3] = 1.0 }
+    sense
+}
+
+test "with all sliders at home the shape and the light are the same as without sliders, to the last bit" {
+    let sense = all_felt()
+    let (a, b) = tuned("", sense, false, 30)
+    let (c, d) = tuned("", sense, true, 30)
+    for i in 0..192 { assert a[i].to_bits() == c[i].to_bits() }
+    for i in 0..160 { assert b[i].to_bits() == d[i].to_bits() }
+}
+
+@timeout(ms: 120000)
+test "each slider of the shape reaches the fractal, each of the light the lamps, each of the senses both" {
+    let sense = all_felt()
+    let (shape, colour) = tuned("", sense, true, 8)
+    let idle = ""
+    for i in 0..settings.COUNT {
+        let d = settings.SLIDERS[i]
+        let group = settings.GROUPS[d.group].name
+        if group != "Shape" && group != "Light" && group != "Senses" { continue }
+        let (a, b) = tuned("${d.id} ${if d.least == d.usual { d.most } else { d.least }}", sense, true, 8)
+        for x in a { assert x == x && x.abs() < 1.0e6 }
+        for x in b { assert x == x && x.abs() < 1.0e6 }
+        if group != "Light" && apart(a, shape) < 0.001 { idle.push("${d.id} (shape) ") }
+        if group != "Shape" && apart(b, colour) < 0.001 { idle.push("${d.id} (light) ") }
+    }
+    assert idle == ""
+}
+
+/// How many pictures come in ten seconds of a screen with `rate` refreshes a second, and the longest gap in refreshes.
+priv fn paced(rate: f64, pictures: f64) -> (u64, u64) {
+    let p = Pace { due: 0, refresh: 0 }
+    let beat = 1.0 / rate
+    let (count, gap, longest) = (0u64, 0u64, 0u64)
+    for i in 1..(rate * 10.0).to_u64() + 1 {
+        // refreshes are never quite even
+        let now = 5_000_000_000 + (i.to_f64() * 1.0e9 / rate).to_i64() + (i % 3).to_i64() * 90_000
+        gap += 1
+        if p.is_time(now, pictures, mut beat) {
+            count += 1
+            if count > 1 { longest = std.num.max(longest, gap) }
+            gap = 0
+            // the clock learns from the pictures only: the shortest gap between two of them
+            beat = std.f64.max((rate / pictures).floor(), 1.0) / rate
+        }
+    }
+    (count, longest)
+}
+
+test "the slider for the pictures a second is kept to, evenly" {
+    assert paced(120.0, 120.0) == (1200, 1)
+    assert paced(60.0, 120.0) == (600, 1)
+    let (a, gap) = paced(120.0, 60.0)
+    assert a >= 598 && a <= 602 && gap <= 2
+    let (b, gap3) = paced(120.0, 30.0)
+    assert b >= 298 && b <= 302 && gap3 <= 4
+    let (c, _) = paced(120.0, 90.0)
+    assert c >= 890 && c <= 910
+    let (d, _) = paced(60.0, 15.0)
+    assert d >= 148 && d <= 152
+}
+
+test "the eyes open only while the app drags, softly, and never beyond four times" {
+    assert settings.lifted(1.0, false, 0.01, 0.1) == 1.0
+    let l = 1.0f32
+    for _ in 0..1200 { let n = settings.lifted(l, true, 0.02, 0.0083); assert (n - l).abs() < 0.03 && n <= 4.0; l = n }
+    assert l > 3.5
+    for _ in 0..3000 { l = settings.lifted(l, false, 0.02, 0.0083) }
+    assert l == 1.0
+    for _ in 0..1200 { l = settings.lifted(l, true, 0.4, 0.0083) }
+    assert l == 1.0
+}

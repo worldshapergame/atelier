@@ -113,7 +113,7 @@ pub fn Phone.fail_with(mut p: Phone, what: str, code: i32) needs { std.Unsafe, D
 }
 
 pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
-    if now < p.rest || !p.studio.is_time(now) { return }
+    if now < p.rest || !p.studio.paces.is_time(now, p.studio.pictures.to_f64(), mut p.studio.clock.beat) { return }
     // the first readings need a moment to arrive, and the first way is planned with the first picture
     if !p.studio.settled {
         if p.begun == 0 { p.begun = now }
