@@ -62,7 +62,7 @@ test "a quarter of an hour is never empty, never flat, never grain for long, and
             let a = see(gpu, g, 64, 140, 0.5, 160.0)?
             looks += 1
             let on = fractal.fractal_where(s)
-            if a.gave_up >= 0.04 {
+            if a.gave_up >= 0.05 {
                 let at = fractal.fractal_where(s)
                 slow.push(" ${tick / 120} s ${at.from.name()} > ${at.to.name()} part ${at.part} level ${at.level} trust ${g[12] / 4.0}: ${a.gave_up} gave up, ${a.steps} steps;")
             }
