@@ -46,6 +46,7 @@ priv fn felt(sense: [f32; 96]) -> ([f32; 192], [f32; 160]) {
     (a, b)
 }
 
+@timeout(ms: 120000)
 test "each of the 24 channels changes the shape and the light" {
     let still: [f32; 96] = [0.0; 96]
     let (shape, colour) = felt(still)

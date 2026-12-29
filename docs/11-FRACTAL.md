@@ -1,7 +1,7 @@
 # The fractals (part B)
 
 How Atelier invents fractals, changes one into the next, and lets the phone's senses move them. Part B built all of this and
-wrote no document. This one was written by part A from part B's code (state 9ed3f66 of `atelier/fractal`). If the two ever
+wrote no document. This one was written by part A from part B's code (state 1301791 of `atelier/fractal`). If the two ever
 disagree, the code is right.
 
 There is **no list of fractals** anywhere. There is one machine with 192 numbers. A dreamer makes up the numbers, a judge looks
@@ -67,8 +67,9 @@ Before that, 48 rays find out how large the fractal is and 24 how far its distan
 
 ## The planner
 
-It works in single rays: 12 with each picture, 96 while nothing is planned yet (the first seconds). So the search never costs
-a frame. It is always two fractals ahead. Its stages:
+It works in single rays: 12 with each picture at 120 pictures a second, 96 while nothing is planned yet (the first seconds).
+With fewer pictures a second each one does more, up to three times as many, so a slower phone does not wait. The search never
+costs a frame. It is always two fractals ahead. Its stages:
 
 | Stage | What happens |
 |---|---|
@@ -90,15 +91,20 @@ A way is **dropped** when
   endless rooms are like that; the calm ones stay
 - the eye would have to hurry, compared with how near things are
 
+A picture that is hardly more than one wall seen from the front (filled, but all of it facing one way) gets a low score
+wherever it is met: such a wall has no depth, only colour.
+
 **Dead ends.** The usual search takes about 110,000 rays; one way is used up every 290,000. If nothing is found for long, it
 becomes content with less, then takes a way with a few weaker moments rather than none, and tries new ways to the 8 fractals it
-remembers from long ago. A dead end nobody has seen yet is dropped and it goes on from before it. Only after ten times its
+remembers from long ago. It does not cling to one way of growing either: after 60 dreams or 150,000 rays without luck it draws
+another one. A dead end nobody has seen yet is dropped and it goes on from before it. Only after ten times its
 patience would it go back the way it came.
 
 ## The way from one to the next
 
 - **One level changes at a time**, as a wave through the sizes: first the large forms and then the small ones, or the other way
-  round. So at every moment the picture is a whole fractal and not two that are mixed.
+  round. So at every moment the picture is a whole fractal and not two that are mixed. A way that ended at the finest shapes is
+  followed by one that begins with the large ones, so that no large shape rests for five minutes.
 - One way takes **200 seconds**, 0.75 to 2 times that where it changes little or much, up to 3 times in endless rooms. The pace
   follows what the stage "Pace" measured, so that the change looks equally fast everywhere. There is no pause between two ways.
 - The eye goes along a smooth curve through 17 places. Where one way ends the next begins exactly there.

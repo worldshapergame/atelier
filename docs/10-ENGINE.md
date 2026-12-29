@@ -125,7 +125,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 
 | What | Result |
 |---|---|
-| Tests in the merged whole | part A 19, B 16, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
+| Tests in the merged whole | part A 19, B 15 of 16, C 17, D 40: passed. The one that did not is B's quarter of an hour of journey 21: at 2 of its 180 moments (seconds 470 and 475) 15 and 6 % of the rays got stuck, 5 % are allowed. B's own runs were green. Drawn with the engine, those two seconds show nothing wrong. They include: each of the 23 channels that can speak changes the shape and the light |
 | Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
 | Memory (0.3.0) while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
 | Android takes a window away while a picture hangs for 12 seconds (0.3.0, a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
@@ -134,9 +134,9 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
 | A slow phone, 4 pictures a second, scale 0.10 (0.3.0) | no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
-| Colours over 10 minutes, four journeys, red / green / blue of 100 | 32.7 / 33.5 / 33.1, 31.7 / 31.6 / 32.6, 25.6 / 25.3 / 25.6, 35.1 / 34.5 / 34.1 |
-| Steps in soft colours (banding), 8 moments of 4 journeys | 4 hard steps in 22,081 soft places |
-| One sense changes, and 4 seconds later: which part of the picture is clearly another (the same second of the same journey, picture 18) | turning quickly 81 %, being pulled 63 %, tilted 76 %, shaken 75 %, another magnetic field 61 %, held another way 82 %, turned to the east 87 %, up a mountain 72 %, falling air pressure 79 %, out into daylight 48 %, into the dark 60 %, covered 72 %, 8000 steps 75 %, battery empty and warm 76 %, midnight in summer 90 %, screen turned 78 %, loud, with music 69 %, hot, memory full 64 %, losing power, saver on 73 %, on for ten days 76 %, screen bright, dark theme, headphones 70 %, sensors without a name 78 %, another, slow connection 41 % |
+| Colours over 10 minutes, four journeys, red / green / blue of 100 | 33.8 / 34.2 / 33.8, 32.2 / 32.0 / 32.9, 25.6 / 25.3 / 25.7, 35.1 / 34.5 / 34.2 |
+| Steps in soft colours (banding), 8 moments of 6 journeys | 37 hard steps in 38,793 soft places, 0.1 % |
+| One sense changes, and 4 seconds later: which part of the picture is clearly another (the same second of the same journey, picture 18) | turning quickly 89 %, being pulled 66 %, tilted 79 %, shaken 75 %, another magnetic field 58 %, held another way 87 %, turned to the east 88 %, up a mountain 74 %, falling air pressure 81 %, out into daylight 57 %, into the dark 69 %, covered 75 %, 8000 steps 72 %, battery empty and warm 79 %, midnight in summer 92 %, screen turned 83 %, loud, with music 73 %, hot, memory full 72 %, losing power, saver on 75 %, on for ten days 79 %, screen bright, dark theme, headphones 75 %, sensors without a name 83 %, another, slow connection 38 % |
 | Colours of the Dream over 24 moments, red / green / blue of 255 (0.3.0) | 76.5 / 73.2 / 75.0 |
 | Does each ray find the right wall? Compared with rays of tiny steps, 8 moments | right in 99 % of the picture and more in six of them. In two (seed 350 at 55 s, seed 64 at 20 s) 6 and 8 % were wrong, with stairs; then 5 and 6 %, without stairs (picture 13). Measured with part B at 5a56917 |
 | Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
@@ -150,11 +150,13 @@ Pictures: `images/README.md`, the newest first.
 ## For the other parts
 
 - **B:** the thin edges where a distance was 3 to 5 times too long are answered: since cbb22df your planner follows its rays as the engine does, and drops ways where they jam or leap.
-  `11-FRACTAL.md` was missing, so part A wrote it from your code (9ed3f66). Please correct it where it is wrong.
+  `11-FRACTAL.md` was missing, so part A wrote it from your code (1301791). Please correct it where it is wrong.
 - **C:** you were right about the blocks of 8 x 8 pixels, they were from the thick rays. They are gone (picture 13). `gLight[35].w` is scaled as you
   describe it, up to 1 on slow phones. `gFine` is gone. The test of the 24 channels no longer runs close to its limit.
   New in 0.4.0: before `engTone` the picture goes through `engMood` (see "The tones" above). `light_shown` in your part does not know it; it changes brightness and depth, not the balance, and
   `light_observe` sees the result. Measured over 10 minutes it is as even as before.
+- **B:** `tests/fractal/gpu_tests.blood` with 1301791 on this computer: "a quarter of an hour …" fails at 470 s (0.150 gave up, 73 steps, Mirrors + Bulb > Square, part 0.337, trust 0.486) and at 475 s (0.056). Both shader tests now need more than 30 s here;
+  please give them a `@timeout` like the others.
 - **B, C:** `gRes.w` is a 32-bit number and gets coarse after hours. Whatever must stay smooth is calculated in Blood with `time: f64` and handed over in
   `gFractal` / `gLight`.
 - **D:** all four entries for `Senses.kt` are in the library, because the engine is built as `app` (your second way). The build stops if one is missing.
