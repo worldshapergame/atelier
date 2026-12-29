@@ -1,0 +1,218 @@
+# Atelier — fractal live wallpaper: design and shared contract
+
+## What Philipi asked (2026-12-29, his words, shortened)
+
+"add a fractal mode that makes my background a never ending smooth morphing between never
+ending radically different types of fractals (not hardcoded), so that it interpolates
+between fractals it never endingly generates, it uses iridescent chromic light splitting
+caustics etc so its color neutral yet very colorful (color neutral as in it doesnt have a
+bias towards any particular color), the fractal itself should always have as many
+iterations as to its smallest detail never be bigger than a pixel and yet it runs extremely
+fast, use the code from Kontinuum and specter to make it super fast and cool looking,
+anything can alter the fractal and its colors, every alteration comes visually through
+color AND fractal shape, an alteration could be phone giroscopic function, direction to
+north south west east etc, height, make it so that literally every single information the
+phone gives has some type of feedback into how the fractal looks in shape and color"
+
+## Product
+
+- Atelier is an Android live wallpaper app, phone first (Philipi's Xiaomi 2510ERA8BG,
+  Android 16, SM7635, Adreno 810, 1280x2772, 120 Hz, Vulkan 1.3). It also has a full-screen
+  preview/test activity so it can be run and checked as a normal app.
+- Two wallpaper modes:
+  1. **Dream**: the original idea: a slow moving blended picture in the style of very early
+     AI art, made to raise pareidolia. Keep it simple and cheap.
+  2. **Fractal** (new, the main work here): a live, never-ending smooth morph through
+     fractals that the app generates itself, lit by spectral light with dispersion,
+     iridescence and caustics, colour neutral over time yet vivid, driven by every sensor
+     and state the phone gives.
+- The app is a live wallpaper: it keeps moving on the home screen and behind apps, draws on
+  the wallpaper surface, uses as little battery as it can while staying smooth at 120 Hz.
+
+## Hard rules from Philipi (all chats)
+
+- C++17 for all native code. No per-frame heap allocation, no locks in the frame path.
+- Before building anything non-trivial read the skills (voxel-*, procedural-gen,
+  brainstorming, writing-plans, verification-before-completion) and the account
+  instructions: update docs constantly, embed all docs in the APK, bump version, delete the
+  old APK, screenshots in `images/` newest first named for what they check, painstaking
+  visual analysis of your own screenshots, always actually run/emulate what you built and
+  read logs and errors.
+- Report to Philipi in a short non-technical list. No jargon.
+- Root folder of the delivered package holds what he touches; the only thing he installs
+  is the APK.
+
+## Code to learn from
+
+- `worldshapergame/kontinuum` (public): Android + Vulkan plumbing, JNI, shader loading,
+  tests on a virtual phone with SwiftShader/Lavapipe, APK build and docs embedding,
+  measuring frame time on a virtual phone. Reuse the proven patterns, do not copy the game.
+- `worldshapergame/specter` (public, Rust): spectral rendering ideas: wavelength sampling,
+  dispersion, caustics, iridescence. Port the maths to C++/GLSL; do not bring Rust in.
+
+## How the four parts fit (nobody edits another part's files)
+
+| Part | Branch | Owns | Doc |
+|---|---|---|---|
+| A Engine | `atelier/engine` | `android/`, `native/engine/`, `native/core/atelier_api.h`, `shaders/engine/`, build scripts, APK | `docs/10-ENGINE.md` |
+| B Fractal | `atelier/fractal` | `native/fractal/`, `shaders/fractal/`, `tests/fractal/` | `docs/11-FRACTAL.md` |
+| C Light | `atelier/light` | `native/light/`, `shaders/light/`, `tests/light/` | `docs/12-LIGHT.md` |
+| D Senses | `atelier/senses` | `native/senses/`, `android/.../Senses.kt` (one Kotlin file), `tests/senses/` | `docs/13-SENSES.md` |
+
+- Base everything on `main` of `worldshapergame/atelier`. Push your branch to GitHub.
+  Never push to `main`, never merge other branches. After the four parts are done, the
+  engine chat merges B, C and D into `main`, builds the APK and tests the whole app.
+
+## Render pipeline (A owns, everyone depends on)
+
+- Native C++17, Vulkan 1.3, renders the wallpaper into an offscreen image at an internal
+  scale, then blits and upscales it to the ANativeWindow (wallpaper surface or activity
+  surface). One frame in flight per stage, no allocations after start.
+- A governor in A scales the internal resolution and the step budget to hold 120 Hz and
+  keeps the phone cool; it never stops the motion.
+- One fragment shader is assembled at build/start by concatenating text chunks IN THIS
+  ORDER: A preamble and main, then B's fractal chunk, then C's light chunk. B and C write
+  GLSL as C++ raw string constants in their own module (`shaders/fractal/fractal.glsl` and
+  `shaders/light/light.glsl` kept as real files and embedded by the build, single source).
+
+### Shared GLSL globals (declared by A in the preamble, read by B and C)
+
+```glsl
+layout(set = 0, binding = 0) uniform Globals {
+  vec4 gRes;      // xy = internal render size in pixels, z = pixel angle (radians per pixel at distance 1), w = time in seconds (never wraps)
+  vec4 gMeta;     // x = frame index, y = max march steps this frame, z = internal scale (0..1), w = mode (0 dream, 1 fractal)
+  vec4 gSense[24];// fixed sense channels, see below
+  vec4 gFractal[48]; // 192 floats, B's own layout, B fills it on the CPU each frame
+  vec4 gLight[40];   // 160 floats, C's own layout, C fills it on the CPU each frame
+};
+layout(set = 0, binding = 1) uniform sampler2D gPrev; // previous frame as displayed (sRGB), for temporal work and colour neutrality
+```
+
+### Functions each chunk provides
+
+```glsl
+// B (fractal chunk), all in world space where the camera is at the origin of the ray:
+float mapFractal(vec3 p, float foot); // signed/unsigned distance estimate; foot = world size of one pixel at p (t * gRes.z). B must stop iterating once remaining detail is below foot (detail never bigger than a pixel) and never return a value smaller than ~0.25*foot that would stall the march.
+// (optional helpers inside B)
+
+// C (light chunk):
+vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot); // radiance leaving the fractal surface toward the camera, linear RGB, may exceed 1
+vec3 shadeBackground(vec3 rd);                           // radiance for rays that hit nothing, linear RGB
+```
+
+### A's main (in the preamble)
+
+Ray from the camera, march with `mapFractal(p, t * gRes.z)` up to `gMeta.y` steps, surface
+normal from the gradient of `mapFractal`, then `shadeSurface` on a hit and
+`shadeBackground` on a miss. Fixed tonemap (filmic, no colour tint) then sRGB, write to the
+offscreen image; blit and upscale to the window. Dream mode (gMeta.w = 0) is drawn by A
+with its own cheap shader and ignores B and C chunks.
+
+### Sense channels (D fills, B and C read; A copies gSense into the buffer)
+
+Each channel is 4 floats, normalised to about [-1, 1] or [0, 1], smoothed and rate limited
+by D so they never jump or spin the picture wildly. Fixed indices:
+
+| i | gSense[i] |
+|---|---|
+| 0 | gyroscope (rad/s, scaled) xyz, w = magnitude |
+| 1 | accelerometer xyz, w = magnitude |
+| 2 | gravity vector xyz, w = magnitude |
+| 3 | linear acceleration xyz, w = magnitude |
+| 4 | magnetometer xyz, w = magnitude |
+| 5 | rotation vector quaternion xyz,w |
+| 6 | compass: x, z = direction to north on screen plane, y = heading 0..1 (N=0, E=.25, S=.5, W=.75), w = 1 when north is reliable |
+| 7 | altitude: x = metres scaled (0..1 over -100..9000), w = 1 when known |
+| 8 | pressure hPa scaled 0..1, w = 1 when known |
+| 9 | light sensor lux (log scaled) x, w = 1 when known |
+| 10 | proximity x (1 = covered), w = 1 when known |
+| 11 | steps: x = steps since boot scaled, y = step rate, z = motion activity 0..1, w = 1 when known |
+| 12 | battery: x = level 0..1, y = temperature 0..1 (20..50 C), z = charging (0, .5, 1), w = plug type 0..1 |
+| 13 | time: x = second of minute, y = minute of hour, z = hour of day, w = day of year / 365 |
+| 14 | device: x = screen rotation 0..1 (0,90,180,270), y = device upright-ness 0..1, z = screen on 0/1, w = 1 when interactive |
+| 15 | audio/media volume 0..1 and ringer mode, w = 1 when known |
+| 16 | system: x = CPU load 0..1 (own process frame time / budget), y = device temperature from battery/thermal, z = memory pressure 0..1, w = 1 |
+| 17 | unused, zero |
+| 18..23 | spare |
+
+- A does not interpret channels beyond copying them. D produces them, documents every one
+  and its source sensor, and must degrade gracefully when a sensor is missing.
+- B must make EVERY channel with a non-zero `w` change the fractal shape (and only through
+  the fractal); C must make every channel with a non-zero `w` change colour. B also adds
+  its own slow internal evolution clock so the morph never stops when the phone is still.
+
+## CPU-side contract between modules
+
+- All native modules are plain C++17 in namespace `atelier`, compiled into one shared
+  library by A's CMake. A's CMake adds `native/fractal/*.cpp`, `native/light/*.cpp`,
+  `native/senses/*.cpp` when those directories exist, and links built-in placeholders when
+  they do not, so A can build and test alone.
+- B exports (header `native/fractal/fractal.h`):
+  ```cpp
+  namespace atelier {
+  struct FractalInputs { double time; float sense[24][4]; float pixelAngle; uint32_t seed; };
+  void fractal_reset(uint32_t seed);                 // new random sequence from seed
+  void fractal_update(const FractalInputs& in);      // advance morph by in.time; no allocation
+  void fractal_fill(float out[48][4]);               // fill gFractal for this frame
+  const char* fractal_glsl();                        // the B shader chunk
+  // test helpers: current fractal name/family, morph state, deterministic seed
+  }
+  ```
+- C exports (header `native/light/light.h`):
+  ```cpp
+  namespace atelier {
+  struct LightInputs { double time; float sense[24][4]; float renderScale; };
+  void light_reset(uint32_t seed);
+  void light_update(const LightInputs& in);          // no allocation
+  void light_fill(float out[40][4]);                 // fill gLight for this frame
+  const char* light_glsl();                          // the C shader chunk
+  }
+  ```
+- D exports (header `native/senses/senses.h`):
+  ```cpp
+  namespace atelier {
+  void senses_push(const char* name, const float* values, int count, double timestampSeconds); // called from Kotlin/JNI, any thread
+  void senses_update(double time);                   // call once per frame on the render thread
+  void senses_fill(float out[24][4]);                // fill gSense for this frame
+  void senses_reset();
+  }
+  ```
+  Kotlin side: `android/app/src/main/java/com/brainiac/atelier/Senses.kt` registers every
+  sensor the phone has and pushes readings through the JNI function `senses_push_native`.
+  D owns that one Kotlin file and the JNI glue for it; A leaves a call `Senses.start(ctx)`
+  and `Senses.stop()` in the service/activity.
+- Each module's CPU code must build and pass its own unit tests on a normal Linux machine
+  with g++ (no Android needed). Each module keeps its tests in `tests/<part>/` with a
+  `run.sh` that builds and runs them.
+
+## Quality bars (all four)
+
+- B: "not hardcoded" means the fractal generator produces families and parameters from a
+  seeded random source, keeps a plan of future fractals, and morphs continuously from one
+  to the next with no visible reset, no snap, no seam; consecutive fractals must be
+  radically different (different family or structure, measured), and the space of
+  fractals must be large (at least millions of distinct shapes). Morph speed is mellow
+  (minutes per fractal), never stops. The picture must stay rich and fractal at every
+  moment of the morph: no moment where it collapses to a blob, a blank or noise. Prove all
+  of this with rendered frame sequences and numbers.
+- C: colour is neutral over time (running average of the output over many frames has
+  R≈G≈B, and each of many fractal epochs averages neutral) yet the picture is highly
+  colourful at each moment (high chroma present). Light must show spectral splitting:
+  rainbow fringes on edges/refraction, iridescent thin-film or interference colour, and
+  caustics that concentrate light on the fractal. No constant tint, no flat plastic look.
+- A: hold 120 Hz on the real phone shape (1280x2772 at 120 Hz = 1/120 s per frame budget),
+  smooth, no hitches, no memory growth over an hour, survives wallpaper start/stop, screen
+  off/on, rotation not needed (wallpaper is portrait plus landscape crop), and the preview
+  activity works. Reads of phone frame timing go into the app report like Kontinuum's
+  (a "Copy report" button with measured fps, frame times, steps, scale, version).
+- D: every listed channel implemented where the phone offers it, robust to missing
+  sensors, smoothed, documented.
+
+## Delivery
+
+- Each chat pushes its branch with working, tested code and its docs, then reports in a
+  short non-technical list what it built, what it measured, and anything it needs.
+- The engine chat merges the four parts into `main` at the end, builds and signs
+  `atelier-1.0.0.apk` (package `com.brainiac.atelier`) with ALL docs in `assets/docs/`,
+  uploads it to gofile.io as a guest, gives size and md5, removes the old file, and
+  reports. Philipi installs it on his Xiaomi and sets it as live wallpaper.
