@@ -88,7 +88,8 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 
 | What | Result |
 |---|---|
-| Virtual phone, Android 16, the same APK | opens; both modes; Android's own preview; wallpaper of home and lock screen; never ended badly |
+| Virtual phone, Android 16, the same APK | opens; both modes; Android's own preview; wallpaper of home and lock screen; the app never ended badly |
+| A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Memory while the screen went off and on and the app came and went 25 times | 48 MB in all, 14 MB of it native, the same from the first to the last round; the same process all the time |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer) | no complaint |

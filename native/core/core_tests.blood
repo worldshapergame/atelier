@@ -128,3 +128,36 @@ test "nothing of this takes memory while pictures are made" {
     }
     assert std.perf.heap_allocs() == before
 }
+
+/// A whole phone in small: a screen with 120 refreshes a second, two pictures on their way, a chip that needs `cost` ms for a million pixels.
+/// Gives the pictures a second of the last 5 seconds, after `seconds`.
+priv fn live(cost: f32, rest: f32, start: f32, seconds: f64) -> f64 {
+    let refresh = 8.333333333f64
+    let g = Governor.new(Limits {})
+    g.scale = start
+    let c = Clock.new()
+    let now = 1000.0f64
+    let end = now + seconds * 1000.0
+    let before = 0.0f64                  // when the picture before this one was finished
+    let last = 0.0f64
+    let count = 0u32
+    while now < end {
+        let _ = c.tick((now * 1.0e6).to_i64())
+        let pixels = 3.548 * g.scale * g.scale
+        let done = std.f64.max(now, last) + (cost * pixels + rest).to_f64()
+        g.learn(cost * pixels, rest, pixels, 3.548, (c.beat * 1000.0).to_f32())
+        before = last
+        last = done
+        if now > end - 5000.0 { count += 1 }
+        // the next refresh at which one of the two places is free
+        now = std.f64.ceil(std.f64.max(now + refresh * 0.5, before) / refresh) * refresh
+        if now < before { now = before }
+    }
+    count.to_f64() / 5.0
+}
+
+test "a phone that is too slow at the start does not stay at 60 pictures a second" {
+    for start in [0.1f32, 0.2, 0.3, 0.5] {
+        for cost in [8.0f32, 20.0, 40.0, 80.0, 120.0] { assert live(cost, 1.5, start, 20.0) > 118.0 }
+    }
+}
