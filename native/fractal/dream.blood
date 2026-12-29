@@ -5,13 +5,14 @@ namespace fractal
 @derive(Copy, Eq, Show)
 pub enum Way { Mirrors, Returning, Rooms, Square, Bulb }
 
+/// One bit for each.
 pub fn Way.tag(w: Way) -> u32 {
-    match w { .Mirrors => 0, .Returning => 1, .Rooms => 2, .Square => 3, .Bulb => 4 }
+    match w { .Mirrors => 1, .Returning => 2, .Rooms => 4, .Square => 8, .Bulb => 16 }
 }
 
 priv fn any_way(mut r: Rand) -> Way {
     let x = r.unit()
-    if x < 0.34 { .Mirrors } else if x < 0.54 { .Returning } else if x < 0.70 { .Rooms } else if x < 0.87 { .Square } else { .Bulb }
+    if x < 0.27 { .Mirrors } else if x < 0.43 { .Returning } else if x < 0.67 { .Rooms } else if x < 0.84 { .Square } else { .Bulb }
 }
 
 /// A direction that mirrors like: often one of the simple ones, that give order, sometimes any.
@@ -114,8 +115,7 @@ priv fn dream_step(mut r: Rand, way: Way) -> Step {
         }
         .Rooms => {
             s.kind = 3
-            let h = r.between(0.8, 1.2)
-            s.a = v3(h, h, h)
+            s.a = v3(1.0, 1.0, 1.0)
             if r.chance(0.5) { s.a = v3(r.between(0.6, 1.3), r.between(0.6, 1.3), r.between(0.6, 1.3)) }
             s.r2 = r.between(0.9, 1.5)
             s.least = -4.0
@@ -147,34 +147,85 @@ priv fn dream_step(mut r: Rand, way: Way) -> Step {
     s
 }
 
-/// Which two ways a fractal uses.
-@derive(Copy, Eq)
-pub struct Ways { pub a: Way, pub b: Way }
+/// The way whose bit is `tag`.
+priv fn way_of(tag: u32) -> Way {
+    match tag { 1 => .Mirrors, 2 => .Returning, 4 => .Rooms, 8 => .Square, _ => .Bulb }
+}
 
-/// Invents a fractal. It still has no measured size and no place to look from.
-pub fn dream(seed: u64) -> (Genome, Ways) {
+/// Invents a fractal without the ways in `not`. `lead`: the bit of the way it must use, or 0 for any. It still has no measured size and no place to look from.
+pub fn dream(seed: u64, not: u32, lead: u32) -> Genome {
     let r = Rand.new(seed)
-    let ways = Ways { a: any_way(mut r), b: .Mirrors }
+    let wa = any_way(mut r)
+    while wa.tag() & not != 0 { wa = any_way(mut r) }
+    if lead != 0 { wa = way_of(lead) }
+    let wb = wa
     let alike = r.chance(0.4)
-    ways.b = if alike { ways.a } else { any_way(mut r) }
-    let a = dream_step(mut r, ways.a)
-    let b = if r.chance(if alike { 0.55 } else { 0.0 }) { a } else { dream_step(mut r, ways.b) }
-    let grows = ways.a is .Square | .Bulb || ways.b is .Square | .Bulb
-    let back = ways.a is .Returning || ways.b is .Returning
-    let stone = v3(0.0, 0.0, 0.0)
+    if !alike {
+        wb = any_way(mut r)
+        while wb.tag() & not != 0 { wb = any_way(mut r) }
+        // what never gets away from a power is solid, and from a room nothing gets away: together they are a full block
+        if wa is .Rooms && wb is .Square | .Bulb { wb = wa }
+        if wb is .Rooms && wa is .Square | .Bulb { wb = wa }
+    }
+    let a = dream_step(mut r, wa)
+    let b = if wa == wb && r.chance(0.55) { a } else { dream_step(mut r, wb) }
+    let grows = wa is .Square | .Bulb || wb is .Square | .Bulb
     let round = r.between(0.0, 0.3)
+    let stone = v3(0.0, 0.0, 0.0)
     if r.chance(0.6) { stone = v3(r.between(0.0, 0.6), r.between(0.0, 0.6), r.between(0.0, 0.6)) }
-    if ways.a is .Rooms || ways.b is .Rooms {
+    if wa is .Rooms || wb is .Rooms {
         // endless rooms need something in them: a sheet, a rod or a ball
         round = r.between(0.0, 0.05)
         stone = match r.pick(3) {
             0 => v3(OPEN, 0.0, OPEN),
             1 => v3(OPEN, 0.0, 0.0),
-            _ => v3(0.3, 0.3, 0.3),
+            _ => v3(0.2, 0.2, 0.2),
         }
     }
     if grows { round = 1.0 }
-    let whole = Whole { stone, round, radius: 1.0, away: if back || grows { 6.0 } else { 4.0 }, power: if grows { 1.0 } else { 0.0 }, trust: 0.6 }
-    let g = Genome { seed, a, b, whole, view: View { eye: v3(0.0, 0.0, -2.0), turn: STILL, zoom: 4.0 } }
-    (g, ways)
+    // other things have a size of one. Rooms are larger, so that such things can stand in them on the way from one to the other
+    let space = r.between(1.5, 2.6)
+    if wa is .Rooms { a = a.resized(space) }
+    if wb is .Rooms { b = b.resized(space) }
+    if r.chance(0.5) {
+        let c = a
+        a = b
+        b = c
+    }
+    let whole = Whole { stone, round, radius: 1.05, away: 4.0, power: if grows { 1.0 } else { 0.0 }, trust: 0.35, levels: LEVELS, reach: LEVELS }
+    if wa is .Rooms || wb is .Rooms {
+        whole.levels = r.between(8.5, 11.5).round()
+        whole.away = 3000.0     // where rooms are cut off, they are smaller than a pixel
+        whole.stone = whole.stone.scale(space)
+        whole.round *= space
+    }
+    Genome { seed, ways: wa.tag() | wb.tag(), a, b, whole, view: View { eye: v3(0.0, 0.0, -2.0), turn: STILL } }
+}
+
+pub const ROOMS: u32 = 4
+/// Square and Bulb.
+pub const POWERS: u32 = 24
+
+/// Which ways the next fractal must not have: none of the ones this one has, and no rooms next to a power. A power squeezes all that is
+/// far away into dust, and endless rooms are far away everywhere, so halfway between the two there would be only noise.
+pub fn Genome.shuns(f: Genome) -> u32 {
+    let not = f.ways
+    if f.ways & ROOMS != 0 { not = not | POWERS }
+    if f.ways & POWERS != 0 { not = not | ROOMS }
+    not
+}
+
+pub fn Genome.endless(f: Genome) -> bool { f.ways & ROOMS != 0 }
+
+/// Its ways of growing, for people: "Mirrors + Bulb".
+pub fn Genome.name(f: Genome) -> str {
+    let s = ""
+    let names: [str; 5] = ["Mirrors", "Returning", "Rooms", "Square", "Bulb"]
+    for i in 0..5u64 {
+        if f.ways >> i.to_u32() & 1 == 1 {
+            if s.len() > 0 { s.push(" + ") }
+            s.push(names[i])
+        }
+    }
+    s
 }

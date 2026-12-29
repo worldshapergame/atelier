@@ -164,29 +164,38 @@ pub struct Whole {
     pub away: f32       // farther out than this, a place has got away for good
     pub power: f32      // 1 if it grows like a power
     pub trust: f32      // how far a distance of the machine may be believed: measured
+    pub levels: f32     // the most levels it needs. A pixel stops it long before, except in endless rooms
+    pub reach: f32      // how many of them can be seen: measured
 }
 
-/// Where the eye stands and how it looks.
+/// Where the eye stands, and how it is turned: +x right, +y up, +z ahead.
 @derive(Copy)
-pub struct View { pub eye: V3, pub turn: Quat, pub zoom: f32 }
+pub struct View { pub eye: V3, pub turn: Quat }
+
+/// One unit of the fractal is so many units of the world. The world ends at 40 (the march of part A gives up there).
+pub const ZOOM: f32 = 4.0
 
 @derive(Copy)
 pub struct Genome {
     pub seed: u64
+    pub ways: u32       // which ways of growing it uses, one bit for each `Way`
     pub a: Step
     pub b: Step
     pub whole: Whole
     pub view: View
 }
 
-pub fn Whole.between(a: Whole, b: Whole, t: f32) -> Whole {
+/// `deep`: how far the finest levels are on their way. What the smallest stones are depends on those alone.
+pub fn Whole.between(a: Whole, b: Whole, t: f32, deep: f32) -> Whole {
     Whole {
-        stone: a.stone.mix(b.stone, t)
-        round: mix(a.round, b.round, t)
+        stone: slide3(a.stone, b.stone, deep)
+        round: mix(a.round, b.round, deep)
         radius: mix(a.radius, b.radius, t)
-        away: mix(a.away, b.away, t)
-        power: mix(a.power, b.power, t)
-        trust: mix(a.trust, b.trust, t).min(a.trust.max(b.trust))
+        away: a.away.max(b.away)        // what gets away from the nearer one gets away from the farther one too, only a level later
+        power: mix(a.power, b.power, deep)
+        trust: mix(a.trust, b.trust, t)
+        levels: mix(a.levels, b.levels, deep)
+        reach: mix(a.reach, b.reach, t)
     }
 }
 
@@ -195,16 +204,17 @@ pub const LEVELS: f32 = 18.0
 
 pub fn Whole.write(w: Whole, mut g: [f32; 192], v: View) {
     let (rx, ry, rz) = v.turn.rows()
-    let k = 1.0 / v.zoom
-    // rows() is the turn from the view to the fractal
+    let k = 1.0 / ZOOM
     put(mut g, 0, rx.scale(k), v.eye.x)
     put(mut g, 4, ry.scale(k), v.eye.y)
     put(mut g, 8, rz.scale(k), v.eye.z)
-    g[12] = v.zoom * w.trust
-    g[13] = LEVELS
+    g[12] = ZOOM * w.trust
+    g[13] = w.levels
     put(mut g, 16, w.stone, w.round)
     put(mut g, 20, v3(w.radius, w.away * w.away, w.power), 1.0)
 }
+
+pub fn Genome.step(f: Genome, i: u32) -> Step { if i & 1 == 0 { f.a } else { f.b } }
 
 /// Writes a fractal that is not changing.
 pub fn Genome.write(f: Genome, mut g: [f32; 192]) {
