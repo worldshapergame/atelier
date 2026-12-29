@@ -1,6 +1,6 @@
 # Part A: the engine and the app
 
-The whole project at a glance: `00-PROJECT.md`. This document is about version 0.4.0, with the real parts B, C and D.
+The whole project at a glance: `00-PROJECT.md`. This document is about version 1.0.0, with the real parts B, C and D.
 
 Everything that thinks or draws is written in **Blood v0.0.26** (pinned in `workspace.blood`). The pictures are made by the graphics chip through Vulkan 1.1.
 
@@ -8,7 +8,7 @@ Everything that thinks or draws is written in **Blood v0.0.26** (pinned in `work
 
 | Folder | What it is |
 |---|---|
-| `native/core` | clock, governor, statistics, places inside a pixel. No Vulkan, no Android; tested everywhere |
+| `native/core` | clock, governor, statistics, places inside a pixel, the fingers (`touch.blood`), the loudness (`ear.blood`). No Vulkan, no Android; tested everywhere |
 | `native/engine/vk` | Vulkan: functions, structs, the chip, the canvases (one for each window), one picture |
 | `native/engine/studio.blood` | puts it together: senses → shape → light → numbers for the chip → picture → governor |
 | `native/engine/dream.blood` | the slow waves of the Dream mode |
@@ -29,7 +29,7 @@ build/desk --out a.png --time 200 --width 640 --height 1386 --part 1 --scale 0.2
 build/desk --out b.png --time 200 --feel light=40000 --feel gravity=5.5,7.5,3            # what the phone would feel; names as in 13-SENSES.md
 build/desk --out c.png --time 200 --feel light=80 --then light=40000 --after 4           # the same journey, and 4 seconds before the picture one sense changes
 blood run build.main -- phone        # build/atelier-<version>-a.apk, signed and checked
-python3 tests/phone.py on|try|show|morph|feel|live|off    # Android 16 on a virtual phone (not while building: together they need too much memory)
+python3 tests/phone.py on|try|show|morph|feel|touch|ask|live|off    # Android 16 on a virtual phone (not while building: together they need too much memory)
 ```
 
 The virtual phone has no graphics chip, so the governor there goes down to the smallest picture and everything looks soft. To see what a fast phone
@@ -41,7 +41,8 @@ Every picture that `phone.py` takes is measured: if it is black or all of one co
 
 | What | Why |
 |---|---|
-| `AtelierWallpaper.kt`, `AtelierActivity.kt`, `Painter.kt`, `Native.kt` (288 lines) | Android starts a wallpaper only through a class that extends `WallpaperService`, and a screen only through an `Activity`. `Painter` has the thread that Android wakes for each refresh of the screen and hands the window over. `Native` declares the entries. They decide nothing |
+| `AtelierWallpaper.kt`, `AtelierActivity.kt`, `Painter.kt`, `Native.kt` | Android starts a wallpaper only through a class that extends `WallpaperService`, and a screen only through an `Activity`. `Painter` has the thread that Android wakes for each refresh of the screen and hands the window over. `Native` declares the entries. They decide nothing |
+| `Asked.kt` | the height, the steps and the loudness, only with the owner's yes: Android gives them only to Java. The loudness is worked out here and not in Blood, so that the sound never leaves the function that reads it (`14-TOUCH-AND-PERMISSIONS.md`) |
 | `Senses.kt` (456 lines) | part D: Android gives the readings of the sensors, the battery and the sound only to Java. It passes raw numbers on |
 | `*.glsl`, `*.frag`, `*.vert` | the contract between the parts is GLSL text. It is translated by the `glslc` of the Android NDK. Blood's own shader package speaks WGSL, which cannot be put together with the text of B and C |
 | `scripts/*.py`, `tests/phone.py`, `tests/senses/**/*.py`, `tests/*/run.sh` | download of the tools before Blood is there, the test key for the signature, the remote control of the virtual phone, the start of the tests. Nothing of it is in the app |
@@ -122,7 +123,7 @@ The engine tells Android how long each picture takes (performance hints), so the
 
 `shaders/engine/dream.frag`. People see faces and animals where two sides are alike, where two dark places lie side by side above a third one, and where a form has a light side and a dark side but no clear edge. So the land of dreams is made of soft masses, each a little mirrored around its own leaning axis and never quite even. Hints of sockets, a ridge and a shadow bend the masses; nothing is drawn. Two lands lie over each other and grow through each other within a minute; when one cannot be seen, it moves on to another place. Light and shadow have different colours of an even wheel.
 
-## What was measured (version 0.4.0; the older ones say so)
+## What was measured (0.4.0 and 1.0.0; the older ones say so)
 
 A computer without a graphics chip did this, so **the times say nothing about a real phone**. That is what "Copy report" in the app is for.
 

@@ -266,6 +266,25 @@ Philipi: "everything in blood". All native code is written in the Blood programm
 - No blood art theme (cancelled). Look stays as the original design: neutral balanced spectral
   colour, iridescent splitting, caustics.
 
+## Amendment 2026-12-29 22:15: version 1.0.0, permissions and touch
+Philipi says yes to: the merge into `main` as 1.0.0; the location, the step counter and the microphone. His words: "make sure it's
+super safe so i cant get hacked and these things accessed through that". And: both the shape and its colours react to touch, to its
+place, movement, speed and acceleration, and settle softly when the finger lifts. How it is made: `14-TOUCH-AND-PERMISSIONS.md`.
+This changes the line about channel 17 above: the microphone gives the loudness of the room, if its owner turned it on.
+
+## Privacy and safety
+
+| Sense | What is read | Why it is safe |
+|---|---|---|
+| Height (location) | one number: metres above the sea | where the phone is, is never looked at |
+| Steps (physical activity) | how many steps the phone has counted | one number |
+| Loudness (microphone) | one number, ten times a second: how loud it is | the sound itself is overwritten after a tenth of a second and never recorded |
+
+- **Nothing is sent.** The app has no permission for the internet, so Android refuses it any connection. No analytics, no crash reports, no accounts. The build stops if anybody adds it.
+- **Nothing is kept.** None of these numbers is written to the phone, and "Copy report" leaves them out.
+- **Off until its owner turns it on** in the app, one by one; only then Android asks. Refused or turned off: that sense stays quiet, all else goes on.
+- **Only while the picture can be seen,** never in the background. While the loudness is on, Android shows its green dot.
+
 ---
 
 # Added by A (engine): conventions, so that the four parts fit without asking

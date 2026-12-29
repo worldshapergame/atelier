@@ -4,7 +4,7 @@ Read this first. It says what Atelier is, what is where, how the parts work toge
 
 **Atelier** is a live wallpaper for Android, package `com.brainiac.atelier`, by Philipi Cenataro (developer name Brainiac). It has two modes:
 
-- **Fractal:** an endless smooth change through fractals that nobody listed anywhere. The app invents them. White light is taken apart into its colours on them. Everything the phone can feel changes the shape and the colours.
+- **Fractal:** an endless smooth change through fractals that nobody listed anywhere. The app invents them. White light is taken apart into its colours on them. Everything the phone can feel changes the shape and the colours, and so do your fingers on the screen.
 - **Dream:** slow soft masses in which people see faces and animals.
 
 The first phone is a Xiaomi 2510ERA8BG: Android 16, Adreno 810, 1280 x 2772, 120 pictures a second.
@@ -19,10 +19,26 @@ The first phone is a Xiaomi 2510ERA8BG: Android 16, Adreno 810, 1280 x 2772, 120
 | `11-FRACTAL.md` | part B: how fractals are invented, judged and changed into each other |
 | `12-LIGHT.md` | part C: the light and the colours |
 | `13-SENSES.md` | part D: the 24 channels, sensor by sensor |
+| `14-TOUCH-AND-PERMISSIONS.md` | touch, and the three senses that need a permission. Newer than 13 where the two differ |
 
 The same documents are in every APK, in `assets/docs/`. The source is `github.com/worldshapergame/atelier`.
 
 **Order of the orders:** later lines in `DESIGN.md` change earlier ones. What counts today: everything in the programming language Blood (blood-lang.org), a thin shell in Kotlin, the shaders in GLSL. Blood is only a language here: no blood in the picture, no red theme.
+
+## Privacy and safety
+
+| Sense | What is read | Why it is safe |
+|---|---|---|
+| Height (location) | one number: metres above the sea | where the phone is, is never looked at |
+| Steps (physical activity) | how many steps the phone has counted | one number |
+| Loudness (microphone) | one number, ten times a second: how loud it is | the sound itself is overwritten after a tenth of a second and never recorded |
+
+- **Nothing is sent.** The app has no permission for the internet, so Android refuses it any connection. No analytics, no crash reports, no accounts. The build stops if anybody adds it.
+- **Nothing is kept.** None of these numbers is written to the phone, and "Copy report" leaves them out.
+- **Off until its owner turns it on** in the app, one by one; only then Android asks. Refused or turned off: that sense stays quiet, all else goes on.
+- **Only while the picture can be seen,** never in the background. While the loudness is on, Android shows its green dot.
+
+All of it: `14-TOUCH-AND-PERMISSIONS.md`.
 
 ## What is where
 
@@ -58,7 +74,7 @@ shaders: thick rays → rays (shape of B, light of C) → surroundings → movem
 the window                               and back: time of the chip → governor; mean colour → light; load → senses
 ```
 
-**No part draws alone.** B gives a distance (`mapFractal`: how far is the nearest surface?), C gives the light at a place (`shadeSurface`, `shadeBackground`), A follows the rays, D decides nothing about the picture. A test turns each of the 24 channels alone and checks that both the shape and the light answer (`native/engine/contract_tests.blood`). Channel 17, the microphone, stays zero: it would need a permission.
+**No part draws alone.** B gives a distance (`mapFractal`: how far is the nearest surface?), C gives the light at a place (`shadeSurface`, `shadeBackground`), A follows the rays, D decides nothing about the picture. A test turns each of the 24 channels alone and checks that both the shape and the light answer (`native/engine/contract_tests.blood`). Channel 17, the loudness of the room, comes from part A and only when its owner turned it on. Fingers bend the rays and the colours (part A) and move the whole shape (B) and the light (C).
 
 ## How the fractals are invented (part B)
 
@@ -91,16 +107,13 @@ For a new version: `version.txt` **and** `native/core/core.blood`, documents, te
 
 Rules of Philipi for everyone who works here: documents always up to date and inside the APK; the version rises with each APK and the old one goes; always run what was built and read its log; look at every picture without mercy; report to him in a short list without technical words.
 
-## Where it stands: version 0.4.0
+## Where it stands: version 1.0.0
 
 | | |
 |---|---|
-| Parts | all four are in, nothing is a stand-in any more |
-| Branches | everything is on `atelier/engine`. `main` still holds only the plan; the final merge waits for Philipi's word, then comes 1.0.0 |
-| Checked | the tests of the four parts the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
+| Parts | all four are in, nothing is a stand-in any more. New in 1.0.0: touch, and the three senses that need a permission |
+| Branches | everything is on `main`, and the same on `atelier/engine` |
+| Checked | the tests of the four parts, the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
 | **Not known** | how fast, how warm and how sharp it is on the real phone. No computer here has such a chip. "Copy report" in the app answers it |
 
-Waits for a decision of Philipi:
-
-1. The final merge into `main`.
-2. Three senses need a question to the owner of the phone: the place (for the height; his phone has no air pressure sensor), the counting of steps, the microphone (Android then always shows a green dot). Without them these channels stay silent and nothing else suffers.
+Philipi's decisions of 2026-12-29: the merge into `main` as 1.0.0, the location (for the height; his phone has no air pressure sensor), the step counter and the microphone: all yes, "super safe". See "Privacy and safety" above.
