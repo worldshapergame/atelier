@@ -6,9 +6,9 @@ pub const CHANNELS: u64 = 24
 
 /// The readings, smoothed, and how sure it is that each channel is there.
 @derive(Copy)
-pub struct Feel { priv v: [f32; 96], priv sure: [f32; 24] }
+pub struct Feel { priv v: [f32; 96], priv sure: [f32; 24], priv gain: [f32; 24] }     // gain: how strongly each channel counts (tuned.blood)
 
-pub fn Feel.new() -> Feel { Feel { v: [0.0; 96], sure: [0.0; 24] } }
+pub fn Feel.new() -> Feel { Feel { v: [0.0; 96], sure: [0.0; 24], gain: [1.0; 24] } }
 
 priv fn sane(x: f32) -> f32 { if x.is_finite() { x.max(-4.0).min(4.0) } else { 0.0 } }
 
@@ -44,7 +44,7 @@ priv fn is_round(i: u64) -> bool {
 }
 
 /// Number j of channel c, weighed by how sure it is.
-priv fn Feel.at(f: Feel, c: u64, j: u64) -> f32 { f.v[c * 4 + j] * f.sure[c] }
+priv fn Feel.at(f: Feel, c: u64, j: u64) -> f32 { f.v[c * 4 + j] * f.sure[c] * f.gain[c] }
 
 /// Numbers 0, 1, 2 of a channel.
 priv fn Feel.three(f: Feel, c: u64) -> V3 { v3(f.at(c, 0), f.at(c, 1), f.at(c, 2)) }
@@ -52,7 +52,7 @@ priv fn Feel.three(f: Feel, c: u64) -> V3 { v3(f.at(c, 0), f.at(c, 1), f.at(c, 2
 /// A number that goes round, as a place on a circle.
 priv fn Feel.round(f: Feel, c: u64, j: u64) -> (f32, f32) {
     let (s, k) = std.f32.sin_cos(f.v[c * 4 + j] * std.f32.TAU)
-    (s * f.sure[c], k * f.sure[c])
+    (s * f.sure[c] * f.gain[c], k * f.sure[c] * f.gain[c])
 }
 
 /// Everything felt, as a touch.
@@ -115,7 +115,7 @@ pub fn Feel.touch(f: Feel) -> Touch {
     t.wave = t.wave.add(v3(0.02 * f.at(11, 1), 0.03 * f.at(11, 2), 0.02 * f.at(11, 1)))
     t.shift2 = t.shift2.add(v3(0.0, 0.05 * f.at(11, 2), 0.04 * f.at(11, 0)))
     // 12 battery: how full, how warm, whether it drinks and from what
-    t.grow -= 0.1 * (f.sure[12] - f.at(12, 0))
+    t.grow -= 0.1 * (f.sure[12] * f.gain[12] - f.at(12, 0))
     t.ball += 0.25 * f.at(12, 1)
     t.turn2 = t.turn2.add(v3(0.08 * f.at(12, 0), 0.08 * f.at(12, 1), 0.09 * f.at(12, 2)))
     t.shift = t.shift.add(v3(0.03 * f.at(12, 3), 0.05 * f.at(12, 1), 0.05 * f.at(12, 2)))

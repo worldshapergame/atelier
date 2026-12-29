@@ -31,6 +31,7 @@ layout(set = 0, binding = 2) uniform Eng {
   vec4 engDream[8];  // the last number is not for the dream: how much deeper the tones are, because the picture is bright everywhere
   vec4 engTouch[10]; // the fingers on the screen (native/core/touch.blood), five for this picture, then five for the one before. Two fingers of two: place xy, hold,
                      // whirl; pull xy, stretch xy. Then: turn of the whole, place of the rings of colour, strength of the movement, 1 if anything is touched
+  vec4 engTune[10];  // the sliders (part E): `Tuned.look` in native/settings/tuner.blood, and the first two as they were in the picture before
 };
 layout(set = 0, binding = 3) uniform sampler2D engConeMap;
 layout(set = 0, binding = 4) uniform sampler2D engInner;

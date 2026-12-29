@@ -1,0 +1,136 @@
+/// Draws what each slider does, and measures how much of the picture it changes:
+///
+///     $VULKAN build/desk --tour OUT FROM TO [SEED]       the sliders FROM up to TO (without it)
+///
+/// OUT-<first>.png: a column for each of ten sliders, from above: all the way left, home, all the way right. For both ends the text says how far the picture is
+/// from the one at home, 0 to 255 on the average, and how much of it looks different.
+namespace engine
+
+pub struct Shot { w: u64, h: u64, pixels: Vec<u8> }
+
+priv const WIDE: u64 = 126
+priv const HIGH: u64 = 273
+
+/// What the phone feels on the tour: something of everything, so that the sliders of the senses have something to turn up.
+priv const FEELS: [str; 19] = [
+    "light=9000", "gyro=0.8,0.9,-0.6", "accel=2,7,6", "gravity=3,7,6", "linear=2,3,-2", "magnet=20,-30,25", "rotvec=0.2,0.3,0.1,0.92,0.1", "pressure=955", "near=0,5", "steps=400"
+    "battery=0.35,41,1,1", "height=900", "audio=0.9,0.5,1", "frame=7,8.3", "clock=1100,20,200,365", "power=4.2,1.5,0", "uptime=300000,0.4", "room=0.8,1,1", "link=0.67,200,0.5"
+]
+
+/// One moment of the journey, to which the tour comes back for each slider.
+priv struct Moment { shape: fractal.FractalState, lit: light.LightState, dream: Dream, plain: [f32; 96] }
+
+priv const WHEN: f64 = 4.0
+
+priv fn moment(mut s: Studio, senses: u64) -> Moment {
+    s.anew(0)
+    s.numbers.dream = false
+    s.feel(senses)
+    let t = 0.0f64
+    while t < WHEN { go_on(mut s, t, 0.1, 0.0); t += 0.1 }
+    s.feel(0)
+    Moment { shape: s.shape.clone(), lit: s.lit.clone(), dream: s.dream.clone(), plain: s.plain }
+}
+
+/// One picture `long` seconds after that moment, with the sliders as `page` says all the while.
+priv fn shot(mut s: Studio, m: Moment, page: str, long: f64, dream: bool, finger: bool) -> Shot needs { std.Unsafe, VkCall } fails { GpuError } {
+    s.anew(settings.settings_open(page))
+    s.settled = true
+    s.shape = m.shape.clone()
+    s.lit = m.lit.clone()
+    s.dream = m.dream.clone()
+    s.plain = m.plain
+    s.numbers.dream = dream
+    s.ear = core.Ear.new()
+    s.ear.hear(0.5)
+    let many = 6u64
+    let step = 1.0 / 30.0
+    let t = 0.1f64
+    let begin = long - step * many.to_f64()
+    while t < begin { go_on(mut s, WHEN + t, 0.1, if finger { 1.0 - (long - t) / 0.7 } else { 0.0 }); t += 0.1 }
+    for i in 0..many {
+        let at = begin + step * (i + 1).to_f64()
+        go_on(mut s, WHEN + at, step, if finger { 1.0 - (long - at) / 0.7 } else { 0.0 })
+        s.draw(0, i + 1 == many)?
+    }
+    let c = s.canvases[0]
+    let (w, h) = (c.out_width.to_u64(), c.out_height.to_u64())
+    let pixels: Vec<u8> = Vec.with_capacity(w * h * 4)
+    let from = std.ffi.Ptr.from_raw<u8>(c.to_file.at)
+    for i in 0..w * h * 4 { pixels.push(from.read_at(i)) }
+    Shot { w, h, pixels: move pixels }
+}
+
+/// `stroke` above 0: a finger is so far (1 = all) on a curved stroke through the middle.
+priv fn go_on(mut s: Studio, time: f64, step: f64, stroke: f64) {
+    s.clock.seconds = time
+    s.clock.step = step
+    if stroke > 0.0 {
+        let (y, x) = (0.4 + 2.2 * stroke.to_f32()).sin_cos()
+        s.finger(0, 0, if s.touch.moving() { TOUCH_MOVE } else { TOUCH_DOWN }, 0.5 + 0.3 * x, 0.5 + 0.2 * y)
+    }
+    s.advance()
+}
+
+/// The mean difference of two pictures, 0 to 255, and how much of the picture changed by more than 12.
+priv fn differ(a: Shot, b: Shot) -> (f32, f32) {
+    let (sum, much) = (0u64, 0u64)
+    let n = a.w * a.h
+    for i in 0..n {
+        let most = 0u64
+        for k in 0..3u64 {
+            let d = a.pixels[4 * i + k].to_i64() - b.pixels[4 * i + k].to_i64()
+            sum += d.abs().to_u64()
+            most = std.num.max(most, d.abs().to_u64())
+        }
+        if most > 12 { much += 1 }
+    }
+    (sum.to_f32() / (3 * n).to_f32(), much.to_f32() / n.to_f32())
+}
+
+priv fn nth(a: Vec<str>, i: u64, other: u64) -> u64 { if i < a.len() { std.num.parse_u64(a[i]) catch { _ => other } } else { other } }
+
+pub fn tour(a: Vec<str>) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdio } fails { GpuError, std.sys.IoError, image.Error } {
+    let (first, last) = (nth(a, 2, 0), std.num.min(nth(a, 3, settings.COUNT), settings.COUNT))
+    let code: Vec<Vec<u8>> = []
+    for name in SHADERS { code.push(std.sys.Fs.read("build/spv/$name.spv")?) }
+    let none: Vec<u8> = []
+    let kept = std.sys.Fs.read("build/tour.kept") catch { _ => none }
+    let s = Studio.open(false, false, nth(a, 4, 7).to_u32(), core.Limits { fixed: 0.5, most: 0.5 }, 1.0, code, kept)?
+    if kept.len() == 0 { std.sys.Fs.write("build/tour.kept", s.gpu.kept())? }
+    s.canvases[0] = s.gpu.open_canvas(0, WIDE.to_u32(), HIGH.to_u32(), 1.0, 0.5)?
+    let feel = senses.senses_open()
+    let feels: Vec<str> = []
+    for f in FEELS { feels.push(f.clone()) }
+    push(feel, feels, 0.0)
+    let m = moment(mut s, feel)
+    let home = Shot { w: 0, h: 0, pixels: [] }
+    let known = 0u64
+    let i = first
+    while i < last {
+        let many = std.num.min(last - i, 10)
+        let (w, h) = (many * (WIDE + 4), 3 * (HIGH + 4))
+        let sheet: Vec<u8> = Vec.filled(w * h * 4, 255)
+        for k in 0..many {
+            let d = settings.SLIDERS[i + k]
+            let group = settings.GROUPS[d.group].name
+            let (dream, finger) = (group == "Dream", group == "Touch")
+            let long = if group == "Motion" || d.id == "dream.speed" { 4.0 } else { 1.2 }
+            let kind = 1 + (if dream { 1u64 } else { 0 }) + (if finger { 2u64 } else { 0 }) + (if long > 2.0 { 4u64 } else { 0 })
+            if kind != known { home = shot(mut s, m, "", long, dream, finger)?; known = kind }
+            let out = "${i + k} ${d.id}:"
+            for r in 0..3u64 {
+                let one = if r == 1 { home.clone() } else { shot(mut s, m, "${d.id} ${if r == 0 { d.least } else { d.most }}", long, dream, finger)? }
+                let (mean, much) = differ(one, home)
+                if r != 1 { out.push(" ${(mean * 10.0).round() / 10.0} (${(much * 100.0).round()} %)") }
+                for y in 0..HIGH { for x in 0..WIDE * 4 { sheet[((r * (HIGH + 4) + y) * w + k * (WIDE + 4)) * 4 + x] = one.pixels[y * WIDE * 4 + x] } }
+            }
+            std.sys.Stdio.write_out("$out\n")?
+        }
+        std.sys.Fs.write("${a[1]}-$i.png", image.png_encode(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move sheet })?)?
+        i += many
+    }
+    s.anew(0)
+    senses.senses_close(feel)
+    (move s).close()
+}

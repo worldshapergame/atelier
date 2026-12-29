@@ -53,5 +53,5 @@ void main() {
     c.r = mix(c.r, mix(texture(gPrev, wasA).r, texture(engInner, ia).r, anew.x ? 1.0 : engBefore.w), much);
     c.b = mix(c.b, mix(texture(gPrev, wasB).b, texture(engInner, ib).b, anew.y ? 1.0 : engBefore.w), much);
   }
-  engShow = vec4(c + grain / 255.0, 1.0);
+  engShow = vec4(tuneShown(c, texture(engMean, at).rgb, uv) + grain / 255.0, 1.0);
 }

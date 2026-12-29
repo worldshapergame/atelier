@@ -1,0 +1,87 @@
+/// The entries for the screen with the sliders (Sliders.kt). `desk` is the screen's side of the board (native/settings/board.blood): it may be used from any
+/// thread, and the pictures never wait for it. `board` is the side of the pictures; only `join` hands it on.
+namespace app.sliders
+
+/// The board with everything as it was left in `folder`. 0 when there is no room for one.
+@export("Java_com_brainiac_atelier_Sliders_open")
+pub fn sliders_open(env: u64, class: u64, folder: u64) -> u64 {
+    let _ = class
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { engine.Droid } { engine.sliders_read(env, folder) } } }
+}
+
+@export("Java_com_brainiac_atelier_Sliders_desk")
+pub fn sliders_desk(env: u64, class: u64, board: u64) -> u64 {
+    let _ = env + class
+    settings.settings_desk(board)
+}
+
+/// Gives the board to the engine `h`. Only on the thread of the pictures.
+@export("Java_com_brainiac_atelier_Sliders_join")
+pub fn sliders_join(env: u64, class: u64, h: u64, board: u64) -> i32 {
+    let _ = env + class
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
+    p.studio.board = board
+    let _ = std.hot.try_box_put(h, move p)
+    1
+}
+
+/// All groups and sliders as a text (`settings.table_text`).
+@export("Java_com_brainiac_atelier_Sliders_table")
+pub fn sliders_table(env: u64, class: u64) -> u64 {
+    let _ = class
+    provide { std.Unsafe } { provide { engine.LibC, engine.Droid } { engine.java_text(env, settings.table_text()) } }
+}
+
+/// Where slider `i` stands, 0 left to 1 right.
+@export("Java_com_brainiac_atelier_Sliders_place")
+pub fn sliders_place(env: u64, class: u64, desk: u64, i: i32) -> f32 {
+    let _ = env + class
+    settings.desk_place(desk, i.to_u64())
+}
+
+/// Its value as a text.
+@export("Java_com_brainiac_atelier_Sliders_words")
+pub fn sliders_words(env: u64, class: u64, desk: u64, i: i32) -> u64 {
+    let _ = class
+    provide { std.Unsafe } { provide { engine.LibC, engine.Droid } { engine.java_text(env, settings.desk_words(desk, i.to_u64())) } }
+}
+
+@export("Java_com_brainiac_atelier_Sliders_drag")
+pub fn sliders_drag(env: u64, class: u64, desk: u64, i: i32, place: f32) {
+    let _ = env + class
+    settings.desk_drag(desk, i.to_u64(), place)
+}
+
+/// A finger is on slider `i`, or left it.
+@export("Java_com_brainiac_atelier_Sliders_hold")
+pub fn sliders_hold(env: u64, class: u64, desk: u64, i: i32, yes: u8) {
+    let _ = env + class
+    settings.desk_hold(desk, i.to_u64(), yes != 0)
+}
+
+@export("Java_com_brainiac_atelier_Sliders_auto")
+pub fn sliders_auto(env: u64, class: u64, desk: u64, on: u8) {
+    let _ = env + class
+    settings.desk_auto(desk, on != 0)
+}
+
+@export("Java_com_brainiac_atelier_Sliders_isAuto")
+pub fn sliders_is_auto(env: u64, class: u64, desk: u64) -> u8 {
+    let _ = env + class
+    if settings.desk_is_auto(desk) { 1 } else { 0 }
+}
+
+/// Slider `i` goes home, or all of them (-1).
+@export("Java_com_brainiac_atelier_Sliders_home")
+pub fn sliders_home(env: u64, class: u64, desk: u64, i: i32) {
+    let _ = env + class
+    if i < 0 { settings.desk_reset(desk) } else { settings.desk_home(desk, i.to_u64()) }
+}
+
+/// Keeps everything in `folder`. 0 when that was not possible.
+@export("Java_com_brainiac_atelier_Sliders_save")
+pub fn sliders_save(env: u64, class: u64, desk: u64, folder: u64) -> u8 {
+    let _ = class
+    let page = settings.desk_page(desk)
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { engine.Droid } { if engine.sliders_write(env, folder, page) { 1 } else { 0 } } } }
+}

@@ -63,6 +63,7 @@ class AtelierActivity : Activity(), SurfaceHolder.Callback {
         first.addView(numbers)
         first.addView(modes)
         first.addView(button("Set as wallpaper") { set() })
+        first.addView(button("Sliders and auto-drag") { SlidersScreen(this, box).show() })
         first.addView(button("More senses") { page(true) })
         first.addView(button("Copy report") { copy() })
         second = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

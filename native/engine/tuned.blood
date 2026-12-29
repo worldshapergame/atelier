@@ -1,0 +1,78 @@
+/// Where the sliders (part E, native/settings) take hold of the engine. Without a board (0) nothing here changes anything.
+namespace engine
+
+/// Bytes of `engTune` in shaders/engine/preamble.glsl: the 32 numbers of `Tuned.look`, then the first 8 of the picture before.
+pub const TUNE: u64 = 160
+
+/// The sliders go on by one picture, and with them everything that they do before the shape and the light are asked.
+pub fn Studio.tune(mut s: Studio) {
+    let dt = s.clock.step
+    s.tuned = settings.settings_step(s.board, dt)
+    let t = s.tuned
+    s.numbers.tuned = t
+    s.numbers.wide = if s.numbers.dream { 1.0 } else { t.wide() }
+    if s.board == 0 { return }
+    fractal.fractal_tune(mut s.shape, t.touch(), t.gains())
+    light.light_tune(mut s.lit, t.gains())
+    let work = t.work(s.plain[48], s.plain[50])
+    s.governor.limits.cool = work.cool
+    s.governor.limits.most = work.most
+    s.numbers.detail = work.detail
+    s.pictures = work.pictures
+}
+
+/// Is it time for the next picture? With 60 pictures a second on a screen of 120 every other refresh goes by.
+pub fn Studio.is_time(mut s: Studio, now: i64) -> bool {
+    // The clock only knows the refreshes that got a picture. The shorter gap is the true one
+    let gap = (now - s.refresh).to_f64() / 1.0e9
+    s.refresh = now
+    if gap > 0.003 && gap < 0.75 * s.clock.beat { s.clock.beat = gap }
+    let rate = 1.0 / s.clock.beat
+    if s.board == 0 || s.pictures.to_f64() > rate - 2.0 { s.due = 0; return true }
+    let each = (1.0e9 / s.pictures.to_f64()).to_i64()
+    let half = (0.5e9 * s.clock.beat).to_i64()
+    if now < s.due - half && s.due - now < 200_000_000 { return false }
+    // so 90 a second come out as 90 on the average; after a pause it does not hurry to catch up
+    s.due = std.num.max(s.due, now - each) + each
+    true
+}
+
+/// The numbers for the shaders. `width`, `height`: of the calculated picture, `angle`: of one of its pixels. `anew`: there is no picture before this one.
+priv fn tune_numbers(mut n: Numbers, width: f32, height: f32, angle: f32, anew: bool) -> [f32; 40] {
+    let now = n.tuned.look(0.5 * width * angle, 0.5 * height * angle)
+    now[6] = n.wide
+    if anew { for i in 0..8 { n.tune_before[i] = now[i] } }
+    let out: [f32; 40] = [0.0; 40]
+    for i in 0..32 { out[i] = now[i] }
+    for i in 0..8 { out[32 + i] = n.tune_before[i] }
+    out[6] = n.wide / n.tune_before[6]
+    for i in 0..8 { n.tune_before[i] = now[i] }
+    out
+}
+
+/// A line for the report.
+pub fn Studio.sliders(s: Studio) -> str {
+    if s.board == 0 { return "" }
+    let moved = 0u64
+    for i in 0..settings.COUNT { if s.tuned.v[i] != settings.SLIDERS[i].usual { moved += 1 } }
+    "Sliders: $moved of ${settings.COUNT} moved, auto-drag ${if s.tuned.auto { "on" } else { "off" }}, no more than ${s.pictures.to_u32()} pictures a second\n"
+}
+
+/// Everything from the start, as if the app was opened again, but on the same chip. For tests.
+pub fn Studio.anew(mut s: Studio, board: u64) {
+    settings.settings_close(s.board)
+    s.board = board
+    s.shape = fractal.fractal_reset(s.seed)
+    s.lit = light.light_reset(s.seed)
+    s.dream = Dream.new(s.seed)
+    s.touch = core.Touch.new()
+    senses.senses_reset(s.senses)
+    s.settled = false
+    s.told = 0
+    s.took = NOTHING
+    s.gpu.looked = 0
+    s.numbers.pace = 0.0
+    s.observed = 0.0
+    s.deep = 0.0
+    for i in 0..SURFACES { s.canvases[i].fresh = true; s.canvases[i].pictures = 0 }
+}

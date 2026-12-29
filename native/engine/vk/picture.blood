@@ -4,7 +4,7 @@ namespace engine
 pub const BLOCK: u64 = 456              // numbers of the contract
 pub const GLOBALS: u64 = 3648           // bytes of `Globals` in shaders/engine/preamble.glsl: the numbers of this picture, then those of the one before
 pub const OWN_AT: u64 = 3840
-pub const OWN: u64 = 400                // bytes of `Eng`
+pub const OWN: u64 = 560                // bytes of `Eng`
 
 /// The numbers for one picture, in the form of the shaders.
 pub struct Numbers {
@@ -25,6 +25,9 @@ pub struct Numbers {
     pub touch: [f32; 20]                // the fingers (native/core/touch.blood)
     pub touched: u64                    // the canvas they are on
     pub touch_before: [f32; 20]
+    pub tuned: settings.Tuned           // the sliders (tuned.blood)
+    pub tune_before: [f32; 8]
+    pub wide: f32                       // how much of the world is seen, 1 = as usual
     pub block: [f32; 456]               // `Globals`, for this picture
     pub before: [f32; 456]              // and for the one before
     pub before_on: u64                  // the canvas it was on
@@ -215,7 +218,7 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
 priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (u32, u32), at: u64) needs { std.Unsafe } {
     let w = size.0.to_f32()
     let h = size.1.to_f32()
-    let angle = VIEW / std.f32.max(w, h)
+    let angle = VIEW * n.wide / std.f32.max(w, h)
     let first: [f32; 8] = [w, h, angle, n.time, (c.pictures & 0xFF_FFFF).to_f32(), n.steps, n.scale, if n.dream { 0.0 } else { 1.0 }]
     for i in 0..8 { n.block[i] = first[i] }
     for i in 0..96 { n.block[8 + i] = n.sense[i] }
@@ -230,6 +233,7 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     let detail = n.detail * std.f32.max(w, h) / std.f32.max(ow, oh)
     let none: [f32; 20] = [0.0; 20]
     let fingers = if n.touched == index { n.touch } else { none }
+    let tune = tune_numbers(mut n, w, h, angle, c.fresh || n.before_on != index)
     if c.fresh || n.before_on != index { n.before = n.block; n.touch_before = fingers }
     // only the shape is asked about the past, and for the same pixels
     for i in 0..3 { n.before[i] = n.block[i] }
@@ -249,6 +253,7 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     write_many(at + OWN_AT + 112, n.dreams)
     write_many(at + OWN_AT + 240, fingers)
     write_many(at + OWN_AT + 320, n.touch_before)
+    write_many(at + OWN_AT + 400, tune)
     n.touch_before = fingers
 }
 

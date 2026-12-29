@@ -5,7 +5,7 @@ namespace settings
 /// What the picture needs to know now.
 @derive(Copy)
 pub struct Tuned {
-    pub v: [f32; 111]       // the values, softly followed
+    pub v: [f32; 100]       // the values, softly followed
     pub auto: bool
     /// How far the clocks of the journey, the light and the dream are ahead of the time of the picture, in seconds. Negative: behind
     pub journey: f64
@@ -15,17 +15,16 @@ pub struct Tuned {
     pub spin: f32           // radians, all of these
     pub hue: f32
     pub lamps: f32
-    pub threads: f32
     pub ripples: f32        // turns, 0 to 1
     pub sway: [f32; 4]
     pub wind: [f32; 3]
     pub breath: f32
 }
 
-pub const PLAIN: Tuned = Tuned { v: usual_values(), auto: false, journey: 0.0, light: 0.0, dream: 0.0, spin: 0.0, hue: 0.0, lamps: 0.0, threads: 0.0, ripples: 0.0, sway: [0.0; 4], wind: [0.0; 3], breath: 0.0 }
+pub const PLAIN: Tuned = Tuned { v: usual_values(), auto: false, journey: 0.0, light: 0.0, dream: 0.0, spin: 0.0, hue: 0.0, lamps: 0.0, ripples: 0.0, sway: [0.0; 4], wind: [0.0; 3], breath: 0.0 }
 
-priv fn usual_values() -> [f32; 111] {
-    let v: [f32; 111] = [0.0; 111]
+priv fn usual_values() -> [f32; 100] {
+    let v: [f32; 100] = [0.0; 100]
     for i in 0..COUNT { v[i] = SLIDERS[i].usual }
     v
 }
@@ -37,22 +36,22 @@ priv struct Tuner {
     begun: bool
     seed: u64
     life: f64               // seconds since the start, for what moves by itself
-    place: [f32; 111]       // where each slider stands
-    left: [f32; 111]        // where a finger left it, or where it was when the hand of the app took over
-    since: [f32; 111]       // seconds since then
-    seen: [u32; 111]        // how many changes of the finger were followed
-    near: [f32; 111]        // the place, followed softly, and once more
-    soft: [f32; 111]
+    place: [f32; 100]       // where each slider stands
+    left: [f32; 100]        // where a finger left it, or where it was when the hand of the app took over
+    since: [f32; 100]       // seconds since then
+    seen: [u32; 100]        // how many changes of the finger were followed
+    near: [f32; 100]        // the place, followed softly, and once more
+    soft: [f32; 100]
     // the table as bare numbers, so that nothing has to be looked up in every picture
-    home: [f32; 111]
-    from: [f32; 111]
-    to: [f32; 111]
-    at: [u64; 111]          // its place in its group
-    of: [u64; 111]          // how many are in that group
+    home: [f32; 100]
+    from: [f32; 100]
+    to: [f32; 100]
+    at: [u64; 100]          // its place in its group
+    of: [u64; 100]          // how many are in that group
 }
 
 priv fn tuner_new(seed: u64) -> Tuner {
-    let t = Tuner { now: PLAIN, begun: false, seed, life: 0.0, place: [0.0; 111], left: [0.0; 111], since: [1000.0; 111], seen: [0; 111], near: [0.0; 111], soft: [0.0; 111], home: [0.0; 111], from: [0.0; 111], to: [0.0; 111], at: [0; 111], of: [0; 111] }
+    let t = Tuner { now: PLAIN, begun: false, seed, life: 0.0, place: [0.0; 100], left: [0.0; 100], since: [1000.0; 100], seen: [0; 100], near: [0.0; 100], soft: [0.0; 100], home: [0.0; 100], from: [0.0; 100], to: [0.0; 100], at: [0; 100], of: [0; 100] }
     let count: [u64; 16] = [0; 16]
     for i in 0..COUNT {
         t.home[i] = home_of(i)
@@ -73,7 +72,7 @@ priv const WAIT: f32 = 1.5
 priv const JOIN: f32 = 9.0
 
 /// The place where the hand of the app wants slider `i` at `time`.
-priv fn Tuner.dragged(t: Tuner, i: u64, time: f64, how: Habit) -> f32 {
+priv fn dragged(t: Tuner, i: u64, time: f64, how: Habit) -> f32 {
     let p = pull(t.seed, time, i, SLIDERS[i].group, t.at[i], t.of[i], SLIDERS[i].rare, how)
     let (middle, half) = (0.5 * (t.from[i] + t.to[i]), 0.5 * (t.to[i] - t.from[i]) * how.reach)
     let (low, high) = ((middle - half).max(0.0), (middle + half).min(1.0))
@@ -88,7 +87,7 @@ priv fn tuner_step(mut t: Tuner, b: Board, dt: f64) {
     let time = std.f64.from_bits(b.cells[HAND_TIME].load(.Relaxed))
     if auto { time += gone * t.now.v[A_SPEED].to_f64() }
     let turned = t.begun && auto != t.now.auto
-    let how = Habit { reach: t.now.v[A_REACH], join: t.now.v[A_JOIN], size: t.now.v[A_SIZE], variety: t.now.v[A_VARIETY], crowd: t.now.v[A_CROWD] }
+    let how = Habit { reach: t.now.v[A_REACH], join: t.now.v[A_JOIN], variety: t.now.v[A_VARIETY], crowd: t.now.v[A_CROWD] }
     for i in 0..COUNT {
         let hand = b.cells[i].load(.Acquire)
         if times_in(hand) != t.seen[i] || !t.begun {
@@ -102,7 +101,7 @@ priv fn tuner_step(mut t: Tuner, b: Board, dt: f64) {
             t.since[i] = (t.since[i] + d).min(1000.0)
             let mix = ease((t.since[i] - WAIT) / JOIN)
             // the finger left it somewhere: from there it glides into the pattern, which has been going on all the time
-            if mix > 0.0 { t.place[i] = t.left[i] + (t.dragged(i, time, how) - t.left[i]) * mix }
+            if mix > 0.0 { t.place[i] = t.left[i] + (dragged(t, i, time, how) - t.left[i]) * mix }
         } else if is_held(b, i) { t.since[i] = 0.0; t.left[i] = t.place[i] }
         b.cells[COUNT + i].store(packed(t.place[i], t.seen[i]), .Release)
     }
@@ -137,7 +136,6 @@ priv fn Tuner.run(mut t: Tuner, dt: f64) {
     t.now.spin = onward(t.now.spin, v[SPIN] * 0.0174532925, d)
     t.now.hue = onward(t.now.hue, v[HUE_SPEED] * 0.104719755, d)
     t.now.lamps = onward(t.now.lamps, v[LAMP_SPEED] * 0.0174532925, d)
-    t.now.threads = onward(t.now.threads, v[THREADS] * 0.104719755, d)
     t.now.ripples = part_of(t.now.ripples + v[WAVE_SPEED] / 60.0 * d)
     for i in 0..4u64 { t.now.sway[i] = v[SWAY] * curve(t.seed ^ (0x900 + i), t.life / (2.3 + 0.41 * i.to_f64())) }
     for i in 0..3u64 { t.now.wind[i] = v[WIND] * curve(t.seed ^ (0x910 + i), t.life / (3.1 + 0.53 * i.to_f64())) }
@@ -158,9 +156,9 @@ priv fn onward(angle: f32, rate: f32, dt: f32) -> f32 {
 
 /// How strongly each of the 24 channels of the senses counts, 1 = as usual.
 pub fn Tuned.gains(t: Tuned) -> [f32; 24] {
-    let which: [u64; 24] = [S_TURN, S_TILT, S_TILT, S_SHAKE, S_NORTH, S_TILT, S_NORTH, S_PLACE, S_PLACE, S_LIGHT, S_NEAR, S_STEPS, S_POWER, S_TIME, S_ROOM, S_SOUND, S_WORK, S_SOUND, S_TIME, S_POWER, S_WORK, S_ROOM, S_ROOM, S_ROOM]
+    let which: [u64; 24] = [S_TURN, S_TILT, S_TILT, S_SHAKE, S_NORTH, S_TILT, S_NORTH, S_PLACE, S_PLACE, S_LIGHT, S_NEAR, S_STEPS, S_POWER, S_TIME, S_ROOM, S_SOUND, S_POWER, S_SOUND, S_TIME, S_POWER, S_POWER, S_ROOM, S_ROOM, S_ROOM]
     let g: [f32; 24] = [1.0; 24]
-    for c in 0..24u64 { g[c] = t.v[S_ALL] * t.v[which[c]] }
+    for c in 0..24u64 { g[c] = (t.v[S_ALL] * t.v[which[c]]).min(6.0) }
     g
 }
 
@@ -176,12 +174,36 @@ pub fn Tuned.touch(t: Tuned) -> [f32; 29] {
         held(v[LEAN_X] - 0.2 * w[1], 0.6), held(v[LEAN_Y] + 0.2 * w[2], 0.6), held(v[LEAN_Z] - 0.25 * w[0], 0.6)
         v[SHIFT_X], v[SHIFT_Y], v[SHIFT_Z]
         v[PART_X], v[PART_Y], v[PART_Z]
-        v[GROW], v[BALL], v[SIDES], v[SPECIAL], v[STONE]
+        v[GROW], 1.5 * v[SPECIAL], v[SIDES], v[SPECIAL], 0.0
         v[WAVES], v[WAVES], v[WAVES]
         t.ripples, t.ripples, t.ripples
         held(v[STEP_X] + 0.13 * s[0], 0.3), held(v[STEP_Y] + 0.1 * s[1], 0.3), v[STEP_Z]
         held(v[LOOK_X] + v[STEP_X] + 0.13 * s[0] + 0.08 * s[2], 0.5), held(v[LOOK_Y] + v[STEP_Y] + 0.1 * s[1] + 0.05 * s[3], 0.5), 0.0
     ]
+}
+
+/// What a finger does: the 20 numbers of `core.Touch.fill`.
+pub fn Tuned.finger(t: Tuned, mut n: [f32]) {
+    for f in 0..2u64 {
+        n[8 * f + 2] *= t.v[T_GLOW]
+        n[8 * f + 3] *= t.v[T_WHIRL]
+        for k in 4..8u64 { n[8 * f + k] *= t.v[T_PULL] }
+    }
+    n[16] *= t.v[T_WHIRL]
+}
+
+/// How much of the finger the shape and the light feel. `sense`: with the finger, `plain`: without it.
+pub fn Tuned.reach(t: Tuned, mut sense: [f32], plain: [f32]) {
+    if t.v[T_SHAPE] == 1.0 { return }
+    for i in 0..sense.len() { if sense[i] != plain[i] { sense[i] = (plain[i] + (sense[i] - plain[i]) * t.v[T_SHAPE]).max(-1.0).min(1.0) } }
+}
+
+/// What the picture itself sees of the senses: how bright it is around, how loud, and how hot the phone is.
+pub fn Tuned.eyes(t: Tuned, mut sense: [f32]) {
+    let (light, sound, work) = (t.v[S_ALL] * t.v[S_LIGHT], t.v[S_ALL] * t.v[S_SOUND], t.v[S_ALL] * t.v[S_POWER])
+    if light != 1.0 { sense[36] = (0.42 + (sense[36] - 0.42) * light).max(0.0).min(1.0) }
+    if sound != 1.0 { sense[68] *= sound }
+    if work != 1.0 { sense[67] *= work.min(1.0) }
 }
 
 /// How often the long waves come, as part B has it.
@@ -243,38 +265,19 @@ pub fn Tuned.shine(t: Tuned, mut l: [f32]) {
         swung(mut l, 76, a, b)
         swung(mut l, 108, a, b)
     }
-    if v[SPLIT] != 1.0 {
-        for i in 0..8u64 {
-            let index = 1.0 / l[16 + i]
-            let apart = index - 1.56
-            let deep = l[24 + i] / (1.0 + 2.0 * apart / 0.56)
-            let more = (apart * v[SPLIT]).max(-0.4)
-            l[16 + i] = 1.0 / (1.56 + more)
-            l[24 + i] = deep * (1.0 + 2.0 * more / 0.56)
-        }
-    }
     if v[FILM] != 0.0 { l[0] = (l[0] + v[FILM]).max(200.0) }
-    times(mut l, 1, v[FILM_SWELL])
-    times(mut l, 3, v[FILM_SWELL])
     if v[FILM_STRENGTH] != SLIDERS[FILM_STRENGTH].usual { l[12] = v[FILM_STRENGTH] }
     if v[LAYERS] != 0.0 { l[4] = (l[4] + v[LAYERS]).max(200.0) }
     times(mut l, 130, v[PURITY])
-    for i in 0..4u64 {
-        times(mut l, 92 + i, v[CAUSTICS])
-        if t.threads != 0.0 { l[88 + i] += t.threads * (if i % 2 == 0 { 1.0 } else { -1.0 }) }
-    }
+    for i in 0..4u64 { times(mut l, 92 + i, v[CAUSTICS]) }
     times(mut l, 75, 1.0 / v[CAUSTIC_SIZE])
-    times(mut l, 112, v[CAUSTIC_SOFT])
     times(mut l, 142, v[SHADOW])
     times(mut l, 140, v[HOLLOWS])
-    if v[RELIEF] != SLIDERS[RELIEF].usual { l[14] = v[RELIEF] }
     if v[INNER] != SLIDERS[INNER].usual { l[123] = v[INNER] }
     if v[MIST] != 1.0 {
         l[138] *= v[MIST]
         l[135] /= v[MIST].max(1.0)
     }
-    if v[MIST_THREADS] != 1.0 { l[115] = 2.0 + 1.1 * (1.0 - v[MIST_THREADS]) }
-    times(mut l, 133, v[MIST_RINGS])
 }
 
 // ── For the picture and the dream (part A) ──────────────────────────────────────────────────────
@@ -284,7 +287,7 @@ pub const LOOKS: u64 = 32
 
 /// The numbers for the shaders. `half_x`, `half_y`: how much of the world each half of the picture covers at distance 1.
 ///   0..3   the mirrors: from the side x, z of its normal, from above y, z
-///   4      swirl, 5: what a distance is worth because of it, 6, 7: free
+///   4      swirl, 5: what a distance is worth because of it. 6: how much wider the view is than in the picture before (the engine writes it), 7: free
 ///   8..11  brightness, contrast, dark places, strength of the colours
 ///   12..14 the turn of the colours: own, next, next but one. 15: clarity
 ///   16..18 red, green, blue of the light that falls on it. 19: negative
@@ -296,7 +299,7 @@ pub fn Tuned.look(t: Tuned, half_x: f32, half_y: f32) -> [f32; 32] {
     let (a, b) = (mirror(v[MIRROR_X], half_x), mirror(v[MIRROR_Y], half_y))
     n[0] = a.0
     n[1] = a.1
-    n[2] = b.0
+    n[2] = -b.0         // (up is up)
     n[3] = b.1
     let s = v[SWIRL] * 0.9
     n[4] = s
@@ -311,7 +314,7 @@ pub fn Tuned.look(t: Tuned, half_x: f32, half_y: f32) -> [f32; 32] {
     n[13] = (1.0 - cos) / 3.0 - sin * 0.57735027
     n[14] = (1.0 - cos) / 3.0 + sin * 0.57735027
     n[15] = v[CLARITY]
-    let (r, g, u) = ((1.0 + 0.30 * v[WARM]) * (1.0 + 0.12 * v[TINT]), (1.0 + 0.03 * v[WARM]) * (1.0 - 0.2 * v[TINT]), (1.0 - 0.36 * v[WARM]) * (1.0 + 0.12 * v[TINT]))
+    let (r, g, u) = (1.0 + 0.36 * v[WARM], 1.0 + 0.03 * v[WARM], 1.0 - 0.42 * v[WARM])
     let y = 0.2126 * r + 0.7152 * g + 0.0722 * u
     n[16] = r / y
     n[17] = g / y
@@ -332,9 +335,9 @@ pub fn Tuned.look(t: Tuned, half_x: f32, half_y: f32) -> [f32; 32] {
     n
 }
 
-/// The normal of a mirror that goes through the eye: at 0 it lies behind it, then it comes in from the edge of the picture, and at 1 it stands in the middle.
+/// The normal of a mirror that goes through the eye: at 0 there is none, then it comes in from the edge of the picture, and at 1 it stands in the middle.
 priv fn mirror(how: f32, half: f32) -> (f32, f32) {
-    if how <= 0.0 { return (0.0, 1.0) }
+    if how <= 0.0 { return (0.0, 0.0) }
     let edge = half * 1.02 * (1.0 - how)
     let l = (1.0 + edge * edge).sqrt()
     (1.0 / l, edge / l)
@@ -345,21 +348,13 @@ priv fn mirror(how: f32, half: f32) -> (f32, f32) {
 pub struct Work {
     pub cool: f32           // part of a refresh that the chip may work
     pub most: f32           // largest scale of the calculated picture
-    pub steps: f32
     pub detail: f32         // finest detail, in shown pixels
-    pub blend: f32
     pub pictures: f32       // most pictures a second
 }
 
-/// `warm`: 0 cool, 1 the phone starts to slow itself down. `level`: of the battery, 0 to 1, `charging`: 0 or more than 0.
-pub fn Tuned.work(t: Tuned, warm: f32, level: f32, charging: f32) -> Work {
+/// `level`: of the battery, 0 to 1 (0: nobody knows), `charging`: 0 or more than 0.
+pub fn Tuned.work(t: Tuned, level: f32, charging: f32) -> Work {
     let v = t.v
-    // The governor by itself takes 45 % off when it is warm (native/core/governor.blood). Here that is taken back and the slider's share put in its place
-    let w = warm.max(0.0).min(1.0)
-    let heat = (1.0 - v[COOL] * w) / (1.0 - 0.45 * w)
     let low = if level > 0.0 && charging <= 0.0 { ((v[SAVE_BELOW] - level) / 0.03).max(0.0).min(1.0) } else { 0.0 }
-    Work {
-        cool: v[EFFORT] * (if v[COOL] == 0.45 { 1.0 } else { heat }) * (1.0 - 0.5 * low), most: v[MOST], steps: v[RAY_STEPS], detail: v[DETAIL], blend: v[MEMORY]
-        pictures: v[PICTURES].min(120.0 - 60.0 * low)
-    }
+    Work { cool: v[EFFORT] * (1.0 - 0.5 * low), most: v[MOST], detail: v[DETAIL], pictures: v[PICTURES].min(120.0 - 60.0 * low) }
 }

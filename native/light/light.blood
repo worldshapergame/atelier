@@ -36,6 +36,8 @@ pub struct LightState {
     falls: [f32; 8]
     mists: [f32; 8]
     probe: u32
+    /// How strongly each channel of the senses counts (tuned.blood).
+    gains: [f32; 24]
 }
 
 /// What the light feels: one number for each thing that can change the colour.
@@ -79,7 +81,7 @@ priv fn mixed(seed: u64) -> u64 {
 pub fn light_reset(seed: u32) -> LightState {
     let s = LightState {
         globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 80], nearly: [0.0; 80]
-        gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, falls: [1.5; 8], mists: [1.5; 8], probe: 0
+        gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, falls: [1.5; 8], mists: [1.5; 8], probe: 0, gains: [1.0; 24]
     }
     let at = seed.to_u64()
     for i in 0..8u64 {
@@ -103,7 +105,7 @@ priv fn find_balance(mut s: LightState) { for i in 0..240u64 { balance(mut s, 0.
 /// Moves the light on to `inputs.time`. Call it once for each frame.
 pub fn light_update(mut s: LightState, inputs: LightInputs) {
     let dt = if s.begun { (inputs.time - s.time).to_f32().clamp(0.0, 0.1) } else { 0.0 }
-    let feelings = feel(inputs.sense)
+    let feelings = weighed(feel(inputs.sense), s.gains)
     // (the first frame takes the world as it is; from then on nothing jumps)
     // Twice smoothed, so that nothing even starts to move with a jerk: how the phone is held at once, all else at leisure
     let (quick, slow): (f32, f32) = if s.begun { (1.0 - (-dt / 0.12).exp(), 1.0 - (-dt / 0.35).exp()) } else { (1.0, 1.0) }

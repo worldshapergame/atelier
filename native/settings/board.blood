@@ -239,7 +239,8 @@ pub fn words(i: u64, value: f32) -> str {
     out
 }
 
-/// The whole table for the screen: a line `g` for each group (name, about), and under it a line `s` for each slider (number, name, about, home).
+/// The whole table for the screen: a line `g` for each group (name, about), and under it a line `s` for each slider (number, name,
+/// about, its value at home, its place at home).
 pub fn table_text() -> str {
     let out = ""
     let group = COUNT
@@ -248,7 +249,7 @@ pub fn table_text() -> str {
             group = SLIDERS[i].group
             out.push("g\t${GROUPS[group].name}\t${GROUPS[group].about}\n")
         }
-        out.push("s\t$i\t${SLIDERS[i].name}\t${SLIDERS[i].about}\t${words(i, SLIDERS[i].usual)}\n")
+        out.push("s\t$i\t${SLIDERS[i].name}\t${SLIDERS[i].about}\t${words(i, SLIDERS[i].usual)}\t${home_of(i)}\n")
     }
     out
 }

@@ -42,7 +42,7 @@ void main() {
   // from a shift in space to a shift in the picture: where was the point that is here now
   vec2 q = bent * vec2(1.0, -1.0);
   vec2 was = (q + s.xy) / max(1.0 + s.z, 0.1);
-  vec2 v = (q - was) / side * vec2(1.0, -1.0);
+  vec2 v = (q - was * engTune[1].z) / side * vec2(1.0, -1.0);
   float l = length(v);
   v *= min(1.0, 0.03 / max(l, 1e-9));
   engV = vec4(engTouch[4].w + engTouch[9].w != 0.0 ? (q0 - engUnbend(bent - v * side, q0)) / side : v, v);

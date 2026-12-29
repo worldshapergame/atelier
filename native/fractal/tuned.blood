@@ -1,0 +1,14 @@
+/// What the sliders want from the shape (part E, native/settings). It goes the same way as what the phone feels, so the planner reckons with it, and it steps
+/// back like that when something comes too close to the eye.
+namespace fractal
+
+/// `touch`: 29 numbers in the order of `Touch`. `gains`: how strongly each channel of the senses counts, 1 = as usual. Call it before `fractal_update`.
+pub fn fractal_tune(mut s: FractalState, touch: [f32; 29], gains: [f32; 24]) {
+    s.tuned = Touch {
+        turn: three(touch, 0), turn2: three(touch, 3), shift: three(touch, 6), shift2: three(touch, 9), grow: touch[12], ball: touch[13], sides: touch[14], special: touch[15], stone: touch[16]
+        wave: three(touch, 17), wave_at: three(touch, 20), eye: three(touch, 23), at: three(touch, 26)
+    }
+    s.feel.gain = gains
+}
+
+priv fn three(n: [f32; 29], i: u64) -> V3 { v3(n[i], n[i + 1], n[i + 2]) }

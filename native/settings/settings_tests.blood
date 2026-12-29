@@ -1,0 +1,419 @@
+namespace settings
+
+/// How often the pictures come in these tests.
+priv const DT: f64 = 1.0 / 120.0
+
+/// A board with this text, after `seconds`.
+priv fn after(page: str, seconds: f64) -> Tuned {
+    let h = settings_open(page)
+    let t = PLAIN
+    let n = (seconds / 0.05).round().to_u64()
+    for _ in 0..std.num.max(n, 1) { t = settings_step(h, 0.05) }
+    settings_close(h)
+    t
+}
+
+priv fn set(i: u64, value: f32) -> str { "${SLIDERS[i].id} $value\n" }
+
+/// Numbers for the shape and the light, none of them nought.
+priv fn some_shape() -> [f32; 192] {
+    let g: [f32; 192] = [0.0; 192]
+    for i in 0..192u64 { g[i] = 0.31 + 0.017 * i.to_f32() }
+    g[13] = 14.4
+    g
+}
+priv fn some_light() -> [f32; 160] {
+    let l: [f32; 160] = [0.0; 160]
+    for i in 0..160u64 { l[i] = 0.29 + 0.013 * i.to_f32() }
+    l[0] = 420.0
+    l[4] = 510.0
+    for i in 0..8u64 { l[16 + i] = 1.0 / (1.48 + 0.02 * i.to_f32()) }
+    l
+}
+
+test "there are exactly 100 sliders, each with a name of its own, in clear groups" {
+    assert COUNT == 100 && SLIDERS.len() == 100
+    let group = 0u64
+    let seen: [u64; 16] = [0; 16]
+    for i in 0..COUNT {
+        let s = SLIDERS[i]
+        assert s.group == group || s.group == group + 1             // all of a group stand together
+        group = s.group
+        seen[group] += 1
+        assert s.least <= s.usual && s.usual <= s.most && s.least < s.most
+        assert s.even || s.least > 0.0
+        if is_dragged(i) { assert s.least <= s.from && s.from < s.to && s.to <= s.most && s.from <= s.usual && s.usual <= s.to }
+        assert s.name.len() > 2 && s.name.len() < 25 && s.about.len() > 8 && s.about.len() < 70
+        assert !s.id.contains(" ") && s.id.contains(".") && !s.name.contains("\t") && !s.about.contains("\t")
+        for k in 0..i { assert SLIDERS[k].id != s.id && SLIDERS[k].name != s.name && SLIDERS[k].about != s.about }
+    }
+    assert group + 1 == GROUPS.len()
+    for g in 0..GROUPS.len() { assert seen[g] >= 4 }
+    assert table_text().lines().len() == COUNT + GROUPS.len()
+}
+
+test "with every slider at home nothing changes, to the last bit" {
+    let t = after("", 3.0)
+    for i in 0..COUNT { assert t.v[i] == SLIDERS[i].usual }
+    let (g, l) = (some_shape(), some_light())
+    let (g2, l2) = (g, l)
+    t.shape(mut g2)
+    t.shine(mut l2)
+    for i in 0..192u64 { assert g2[i].to_bits() == g[i].to_bits() }
+    for i in 0..160u64 { assert l2[i].to_bits() == l[i].to_bits() }
+    for x in t.touch() { assert x == 0.0 }
+    for x in t.gains() { assert x == 1.0 }
+    assert t.wide() == 1.0 && t.journey == 0.0 && t.light == 0.0 && t.dream == 0.0
+    let look = t.look(0.3, 0.6)
+    for i in 0..5u64 { assert look[i] == 0.0 }
+    assert look[5] == 1.0 && look[23] == 0.0
+    for i in 24..30u64 { assert look[i] == 1.0 }
+    let w = t.work(0.8, 0.0)
+    assert w.cool == 0.6 && w.most == 0.5 && w.detail == 0.5 && w.pictures >= 120.0
+}
+
+/// Everything that the sliders say to the picture and to the app, in one long row.
+priv fn everything(page: str) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for seconds in [4.0f64, 5.1] { say_all(after(page, seconds), mut out) }
+    out
+}
+
+priv fn say_all(t: Tuned, mut out: Vec<f32>) {
+    let (g, l) = (some_shape(), some_light())
+    t.shape(mut g)
+    t.shine(mut l)
+    for x in g { out.push(x) }
+    for x in l { out.push(if x > 100.0 { x / 400.0 } else { x }) }
+    for x in t.touch() { out.push(x) }
+    for x in t.gains() { out.push(x) }
+    for x in t.look(0.3, 0.6) { out.push(x) }
+    let finger: [f32; 20] = [0.5; 20]
+    t.finger(mut finger)
+    for x in finger { out.push(x) }
+    let (felt, plain): ([f32; 8], [f32; 8]) = ([0.5; 8], [0.2; 8])
+    t.reach(mut felt, plain)
+    out.push(felt[0])
+    out.push(t.wide())
+    out.push(t.journey.to_f32())
+    out.push(t.light.to_f32())
+    out.push(t.dream.to_f32())
+    for level in [0.1f32, 0.5] {
+        let w = t.work(level, 0.0)
+        for x in [w.cool, w.most, w.detail, w.pictures / 120.0] { out.push(x) }
+    }
+}
+
+/// What the sliders of the auto-drag do is seen in all the others.
+priv fn dance(page: str) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let h = settings_open("auto 1\nhand 50\nseed 5\n$page")
+    for n in 0..500 {
+        let t = settings_step(h, 0.05)
+        if n % 50 == 49 { for i in 0..COUNT { if is_dragged(i) { out.push(place_of(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, t.v[i])) } } }
+    }
+    settings_close(h)
+    out
+}
+
+@timeout(ms: 120000)
+test "every slider does something, and no two do the same" {
+    let home = everything("")
+    let still = dance("")
+    let ways: Vec<Vec<f32>> = []
+    let (idle, twins) = ("", "")
+    for i in 0..COUNT {
+        let hand = GROUPS[SLIDERS[i].group].name == "Auto-drag"
+        for end in [SLIDERS[i].least, SLIDERS[i].most] {
+            if end == SLIDERS[i].usual { continue }
+            let now = if hand { dance(set(i, end)) } else { everything(set(i, end)) }
+            let long = 0.0f32
+            let way: Vec<f32> = []
+            for k in 0..now.len() {
+                assert now[k].is_finite()
+                let d = now[k] - (if hand { still[k] } else { home[k] })
+                way.push(d)
+                long += d * d
+            }
+            if long <= 0.001 { idle.push("${SLIDERS[i].id} ") }
+            for k in 0..way.len() { way[k] /= long.sqrt().max(1.0e-9) }
+            // two that do the same would go the same way (or the opposite one)
+            for other in ways {
+                if other.len() != way.len() { continue }
+                let same = 0.0f32
+                for k in 0..way.len() { same += other[k] * way[k] }
+                if same.abs() >= 0.995 { twins.push("${SLIDERS[i].id} ") }
+            }
+            if end == SLIDERS[i].most || SLIDERS[i].most == SLIDERS[i].usual { ways.push(way) }
+        }
+    }
+    assert idle == "" && twins == ""
+}
+
+test "what was kept comes back, and the picture has it from the first moment" {
+    let h = settings_open("")
+    let d = settings_desk(h)
+    for i in 0..COUNT { desk_drag(d, i, ((i * 37 % 100).to_f32() + 0.5) / 100.0) }
+    let page = desk_page(d)
+    let _ = settings_step(h, DT)
+    assert settings_page(h) == page
+    let again = settings_open(page)
+    let e = settings_desk(again)
+    for i in 0..COUNT { assert (desk_place(e, i) - desk_place(d, i)).abs() < 1.0e-4 }
+    let t = settings_step(again, DT)
+    for i in 0..COUNT { assert (place_of(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, t.v[i]) - ((i * 37 % 100).to_f32() + 0.5) / 100.0).abs() < 1.0e-3 }
+    assert desk_page(e) == page
+    settings_close(h)
+    settings_close(again)
+}
+
+test "the auto-drag and how far it got are kept too" {
+    let h = settings_open("seed 77\n")
+    let d = settings_desk(h)
+    desk_auto(d, true)
+    for _ in 0..1200 { let _ = settings_step(h, DT) }
+    let page = desk_page(d)
+    settings_close(h)
+    assert page.contains("auto 1\n") && page.contains("seed 77\n")
+    let again = settings_open(page)
+    assert desk_is_auto(settings_desk(again))
+    let before: [f32; 100] = [0.0; 100]
+    for i in 0..COUNT { before[i] = desk_place(settings_desk(again), i) }
+    let _ = settings_step(again, DT)
+    for i in 0..COUNT { assert (desk_place(settings_desk(again), i) - before[i]).abs() < 0.002 }        // no jump after a new start
+    settings_close(again)
+}
+
+test "a broken file breaks nothing" {
+    for page in ["", "\n\n", "nonsense", "atelier-sliders 9\nauto maybe\nhand -5\nseed x\n", "colour.brightness NaN\ncolour.contrast inf\nview.zoom\n view.zoom 2\nno.such 1\n", "\u{0}\u{0}\u{0} \u{0}"] {
+        let t = after(page, 0.1)
+        for i in 0..COUNT { assert t.v[i] == SLIDERS[i].usual }
+        assert !t.auto
+    }
+    // too much is as much as there is, and half a file is what is in it
+    let t = after("colour.brightness 1e30\ncolour.contrast -1e30\ncolour.warmth 0.5\nview.zo", 0.1)
+    assert (t.v[BRIGHT] - SLIDERS[BRIGHT].most).abs() < 1.0e-4 && t.v[CONTRAST] == SLIDERS[CONTRAST].least && (t.v[WARM] - 0.5).abs() < 1.0e-4 && t.v[ZOOM] == 1.0
+}
+
+test "a finger moves a slider, the picture follows softly, and reset brings everything home" {
+    let h = settings_open("")
+    let d = settings_desk(h)
+    let _ = settings_step(h, DT)
+    desk_drag(d, WARM, 1.0)
+    assert desk_place(d, WARM) == 1.0
+    let (last, fastest) = (SLIDERS[WARM].usual, 0.0f32)
+    for _ in 0..240 {
+        let v = settings_step(h, DT).v[WARM]
+        assert v >= last
+        fastest = fastest.max(v - last)
+        last = v
+    }
+    assert last > 0.999 && fastest < 0.05
+    desk_drag(d, HUE, 0.9)
+    desk_auto(d, true)
+    for _ in 0..600 { let _ = settings_step(h, DT) }
+    desk_reset(d)
+    assert !desk_is_auto(d)
+    for i in 0..COUNT { assert desk_place(d, i) == home_of(i) }
+    let t = PLAIN
+    for _ in 0..1200 { t = settings_step(h, DT) }
+    for i in 0..COUNT { assert t.v[i] == SLIDERS[i].usual }          // to the last bit
+    settings_close(h)
+}
+
+test "nobody is hurt by wrong numbers from the screen" {
+    let h = settings_open("")
+    let d = settings_desk(h)
+    desk_drag(d, 100000, 0.5)
+    desk_drag(d, 3, std.f32.NAN)
+    desk_drag(d, 4, 7.0)
+    desk_hold(d, 100000, true)
+    desk_home(d, 100000)
+    assert desk_place(d, 100000) == 0.0 && desk_words(d, 100000) == ""
+    assert desk_place(d, 3) == home_of(3) && desk_place(d, 4) == 1.0
+    for dt in [std.f64.NAN, -1.0, 1.0e9, 0.0] { let t = settings_step(h, dt); for x in t.v { assert x.is_finite() } }
+    desk_drag(0, 1, 0.5)
+    assert desk_page(0) == "" && settings_step(0, DT).v[ZOOM] == 1.0
+    settings_close(h)
+    settings_close(0)
+}
+
+test "a frame takes nothing from the heap" {
+    let h = settings_open("")
+    desk_auto(settings_desk(h), true)
+    let _ = settings_step(h, DT)
+    let before = std.perf.heap_allocs()
+    for _ in 0..200 {
+        let t = settings_step(h, DT)
+        let (g, l) = (some_shape(), some_light())
+        t.shape(mut g)
+        t.shine(mut l)
+        let _ = t.look(0.3, 0.6)
+        let _ = t.touch()
+    }
+    assert std.perf.heap_allocs() == before
+    settings_close(h)
+}
+
+test "the numbers are written as people read them" {
+    assert words(BRIGHT, 1.0) == "1.0×" && words(BRIGHT, 0.25) == "0.25×"
+    assert words(HUE, -90.0) == "−90°" && words(CONTRAST, 0.5) == "50%"
+}
+
+// ── The auto-drag ───────────────────────────────────────────────────────────────────────────────
+
+/// Where all dragged sliders are at a time of the hand, each from -1 to 1 of its way. No state: any moment can be asked.
+priv fn places(t: Tuner, time: f64, mut out: [f32; 100]) {
+    for i in 0..COUNT { out[i] = if is_dragged(i) { (dragged(t, i, time, USUAL) - t.home[i]) / (t.to[i] - t.from[i]) } else { 0.0 } }
+}
+
+@timeout(ms: 120000)
+test "the auto-drag is smooth: no jump, no corner, and it stays where it looks good" {
+    let h = settings_open("seed 3\n")
+    let d = settings_desk(h)
+    let a: [f32; 100] = [0.0; 100]
+    let step: [f32; 100] = [0.0; 100]
+    let far: [f32; 100] = [0.0; 100]
+    let _ = settings_step(h, DT)
+    for i in 0..COUNT { a[i] = desk_place(d, i) }
+    desk_auto(d, true)
+    for n in 0..120 * 60 {
+        let _ = settings_step(h, DT)
+        for i in 0..COUNT {
+            let p = desk_place(d, i)
+            let s = p - a[i]
+            assert s.abs() < 0.006                                  // at most 0.7 of the whole way in a second
+            assert (s - step[i]).abs() < 0.0006                     // and it neither starts nor stops with a jerk
+            if !is_dragged(i) { assert s == 0.0 }
+            a[i] = p
+            step[i] = s
+            if n > 120 * 15 {
+                let (from, to) = (place_of(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, SLIDERS[i].from), place_of(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, SLIDERS[i].to))
+                assert !is_dragged(i) || (p >= from - 1.0e-4 && p <= to + 1.0e-4)
+            }
+            far[i] = far[i].max((p - home_of(i)).abs())
+        }
+    }
+    // within a minute nearly all of them have been on their way
+    let moved = 0u64
+    let hands = 0u64
+    for i in 0..COUNT { if is_dragged(i) { hands += 1; if far[i] > 0.02 { moved += 1 } } }
+    assert hands >= 80 && moved * 10 >= hands * 7
+    settings_close(h)
+}
+
+@timeout(ms: 120000)
+test "it never repeats: in three weeks no moment looks like another" {
+    let t = tuner_new(9)
+    let all: Vec<[f32; 100]> = []
+    let nearest = 1.0e9f32
+    for n in 0..900u64 {
+        // every 2000 seconds or so, and never the same step
+        let now: [f32; 100] = [0.0; 100]
+        places(t, n.to_f64() * 2011.7 + (n * n % 97).to_f64() * 3.3, mut now)
+        for old in all {
+            let apart = 0.0f32
+            let i = 0u64
+            while i < 100 && apart < 0.6 { apart += (now[i] - old[i]) * (now[i] - old[i]); i += 1 }
+            nearest = nearest.min(apart)
+        }
+        all.push(now)
+    }
+    assert nearest >= 0.6
+}
+
+@timeout(ms: 120000)
+test "it has no short loop: the next minutes are never the last ones again" {
+    let t = tuner_new(4)
+    // one minute, every second; and then the same minute with every shift up to 40 minutes
+    let first: Vec<[f32; 100]> = []
+    for n in 0..2460u64 {
+        let now: [f32; 100] = [0.0; 100]
+        places(t, 1000.0 + n.to_f64(), mut now)
+        first.push(now)
+    }
+    let least = 1.0e9f32
+    for shift in 20..2400u64 {
+        let sum = 0.0f32
+        for n in 0..12u64 { for i in 0..100u64 { let d = first[n * 5][i] - first[n * 5 + shift][i]; sum += d * d } }
+        least = least.min(sum / 12.0)
+    }
+    assert least > 1.5
+}
+
+@timeout(ms: 120000)
+test "small patterns grow together into large ones and fall apart again" {
+    let t = tuner_new(12)
+    // how much the sliders of a group go the same way within five seconds: +1 all together, 0 each for itself
+    let (most, least) = (-1.0f32, 1.0f32)
+    let a: [f32; 100] = [0.0; 100]
+    places(t, 0.0, mut a)
+    for n in 1..400u64 {
+        let b: [f32; 100] = [0.0; 100]
+        places(t, n.to_f64() * 5.0, mut b)
+        for g in 0..6u64 {
+            let (sum, size) = (0.0f32, 0.0f32)
+            for i in 0..COUNT { if SLIDERS[i].group == g { sum += b[i] - a[i]; size += (b[i] - a[i]).abs() } }
+            if size > 0.5 { most = most.max(sum.abs() / size); least = least.min(sum.abs() / size) }
+        }
+        a = b
+    }
+    assert most > 0.8 && least < 0.1
+}
+
+test "speeds melt into each other: never backwards in time, never at rest, slow and fast" {
+    let (slow, fast) = (1.0e9f64, 0.0f64)
+    for key in 0..20u64 {
+        let last = walk(mixed(key), 0.0, 0.1, 1.0)
+        for n in 1..6000u64 {
+            let now = walk(mixed(key), n.to_f64() * 0.1, 0.1, 1.0)
+            let speed = (now - last) / 0.01
+            slow = slow.min(speed)
+            fast = fast.max(speed)
+            last = now
+        }
+    }
+    assert slow > 0.0 && slow < 0.4 && fast > 1.6 && fast < 2.2
+    // without variety there is one speed
+    assert (walk(5, 200.0, 0.1, 0.0) - 20.0).abs() < 1.0e-9
+}
+
+test "when the auto-drag goes off, every slider stays where it is, and a finger drags again" {
+    let h = settings_open("seed 21\n")
+    let d = settings_desk(h)
+    desk_auto(d, true)
+    for _ in 0..120 * 30 { let _ = settings_step(h, DT) }
+    desk_auto(d, false)
+    let was: [f32; 100] = [0.0; 100]
+    for i in 0..COUNT { was[i] = desk_place(d, i) }
+    let away = 0u64
+    for _ in 0..600 { let _ = settings_step(h, DT) }
+    for i in 0..COUNT { assert (desk_place(d, i) - was[i]).abs() < 0.006; if (was[i] - home_of(i)).abs() > 0.01 { away += 1 } }
+    assert away > 30
+    desk_drag(d, ZOOM, 0.9)
+    let _ = settings_step(h, DT)
+    assert (desk_place(d, ZOOM) - 0.9).abs() < 1.0e-6
+    settings_close(h)
+}
+
+test "while a finger holds a slider the hand of the app leaves it alone, and takes it back softly" {
+    let h = settings_open("seed 21\n")
+    let d = settings_desk(h)
+    desk_auto(d, true)
+    for _ in 0..120 * 20 { let _ = settings_step(h, DT) }
+    desk_hold(d, HUE, true)
+    desk_drag(d, HUE, 0.99)
+    for _ in 0..120 * 5 { let _ = settings_step(h, DT); assert (desk_place(d, HUE) - 0.99).abs() < 1.0e-6 }
+    desk_hold(d, HUE, false)
+    let last = desk_place(d, HUE)
+    let moved = 0.0f32
+    for _ in 0..120 * 25 {
+        let _ = settings_step(h, DT)
+        let now = desk_place(d, HUE)
+        assert (now - last).abs() < 0.006
+        moved = moved.max((now - 0.99).abs())
+        last = now
+    }
+    assert moved > 0.05
+    settings_close(h)
+}

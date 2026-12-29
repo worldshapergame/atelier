@@ -53,11 +53,11 @@ priv fn files(folder: str) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
 priv fn shaders(ndk: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Broken } {
     let _ = call(["mkdir", "-p", "build/spv"])?
     let first = text("shaders/engine/preamble.glsl")?
-    // #line keeps the numbers of the lines right in what the compiler says; the second number names the text: 1 engine, 2 shape, 3 light
-    let whole = "$first\n#line 1 1\n${text("shaders/engine/march.glsl")?}\n#line 1 2\n${text("shaders/fractal/fractal.glsl")?}\n#line 1 3\n${text("shaders/light/light.glsl")?}"
+    // #line keeps the numbers of the lines right in what the compiler says; the second number names the text: 1 engine, 2 shape, 3 light, 4 sliders
+    let whole = "$first\n#line 1 1\n${text("shaders/engine/march.glsl")?}\n#line 1 2\n#define mapFractal mapWhole\n${text("shaders/fractal/fractal.glsl")?}\n#undef mapFractal\n#line 1 4\n${text("shaders/settings/view.glsl")?}\n#line 1 3\n${text("shaders/light/light.glsl")?}"
     for name in SHADERS {
         let from = "build/spv/$name.${if name == "full" { "vert" } else { "frag" }}"
-        let body = if name == "full" { text("shaders/engine/full.vert")? } else if name == "cone" || name == "fractal" || name == "points" { whole.clone() } else { "$first\n#line 1 1\n${text("shaders/engine/$name.frag")?}" }
+        let body = if name == "full" { text("shaders/engine/full.vert")? } else if name == "cone" || name == "fractal" || name == "points" { whole.clone() } else { "$first\n${if name == "last" { "#line 1 4\n${text("shaders/settings/colour.glsl")?}\n" } else { "" }}#line 1 1\n${text("shaders/engine/$name.frag")?}" }
         write(from, std.bytes.of_str(body))?
         let words: Vec<str> = ["$ndk/shader-tools/linux-x86_64/glslc", "-O", "--target-env=vulkan1.1"]
         if name == "cone" { words.push("-DENG_CONE") }

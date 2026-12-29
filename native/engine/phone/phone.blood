@@ -97,7 +97,7 @@ pub fn Phone.open_window(mut p: Phone, i: u64, width: u32, height: u32) needs { 
     if p.droid.rate != 0 { let _ = Droid.i_qfb(p.droid.rate, w, 120.0, 0) }
     if p.studio.canvases[i].open { p.studio.gpu.close_canvas(mut p.studio.canvases[i]) }
     p.sizes[i] = (width, height)
-    let c = p.studio.gpu.open_canvas(w, width, height, p.studio.part, p.studio.governor.limits.most) catch { GpuError { what, code } => {
+    let c = p.studio.gpu.open_canvas(w, width, height, p.studio.part, std.f32.max(p.studio.governor.limits.most, 0.5)) catch { GpuError { what, code } => {
         if code == WINDOW_LOST || code == WINDOW_IN_USE { return }
         fail GpuError { what, code }
     } }
@@ -113,7 +113,7 @@ pub fn Phone.fail_with(mut p: Phone, what: str, code: i32) needs { std.Unsafe, D
 }
 
 pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
-    if now < p.rest { return }
+    if now < p.rest || !p.studio.is_time(now) { return }
     // the first readings need a moment to arrive, and the first way is planned with the first picture
     if !p.studio.settled {
         if p.begun == 0 { p.begun = now }

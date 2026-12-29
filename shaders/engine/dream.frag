@@ -32,7 +32,7 @@ DreamLand dreamLand(vec2 p, vec2 land, float along) {
     vec2 c = cell + vec2(k & 1, k >> 1), r = dreamHash(c + 17.0), s = dreamHash(c + 91.0), q0 = p - c - 0.5 - 0.3 * (r - 0.5);
     float in_ = max(1.0 - dot(q0, q0) * 1.38, 0.0), much_ = 0.35 + r.x, w = in_ * in_ * in_ * much_ + 1e-5;
     vec2 dw = -8.28 * in_ * in_ * much_ * q0;
-    float lean = (s.x - 0.5) * 0.8 + 0.2 * sin(6.28 * (dreamWave(int(4.0 * s.y)) + r.y)), co = cos(lean), si = sin(lean);
+    float lean = (s.x - 0.5) * 0.8 * engTune[7].y + 0.2 * sin(6.28 * (dreamWave(int(4.0 * s.y)) + r.y)), co = cos(lean), si = sin(lean);
     vec2 t = vec2(co * q0.x - si * q0.y, si * q0.x + co * q0.y);
     float even = sqrt(t.x * t.x + 0.0016);                           // the mirror, without an edge
     vec2 odd = 0.05 * (s - 0.4), q = vec2(even, t.y) + odd * t.x + 0.03 * vec2(wx.x, wy.x);      // nobody is quite even
@@ -42,7 +42,7 @@ DreamLand dreamLand(vec2 p, vec2 land, float along) {
     vec2 d1 = 2.2 * a.yz, d2 = 4.62 * a2.yz, d3 = 10.12 * a3.yz + (a3.y + a3.z) * d2;
     float form = a.x + 0.42 * a2.x + 0.12 * a3.x;
     // where two sockets, a ridge and a shadow below could be
-    float much = smoothstep(0.05, 0.6, s.y) * (0.65 + 0.35 * dreamWave(int(4.0 * r.x) + 4));
+    float much = engTune[6].y * smoothstep(0.05, 0.6, s.y) * (0.65 + 0.35 * dreamWave(int(4.0 * r.x) + 4));
     vec2 es = 1.0 / vec2(0.085 + 0.05 * s.x, 0.05 + 0.03 * r.x), e = (q - vec2(0.13 + 0.07 * s.y, -0.06 + 0.05 * a2.x)) * es;
     float eye = 1.12 * exp(-0.8 * dot(e, e) - 0.28 * a3.x);
     vec2 deye = -eye * (1.6 * (e * es - 0.05 * e.y * es.y * d2) + 0.28 * d3);
@@ -69,22 +69,22 @@ vec3 dreamPaint(float x) { vec3 c = 0.5 + 0.5 * cos(6.28318 * (x + vec3(0.0, 0.3
 
 void main() {
   vec2 place = (gl_FragCoord.xy + engJit.xy - 0.5 * engIn.xy) * gRes.z;
-  vec2 p = engBend(place, 0) / gRes.z / min(engIn.x, engIn.y) * 1.45 + 0.03 * engDream[5].xy;
+  vec2 p = engBend(place, 0) / gRes.z / min(engIn.x, engIn.y) * 1.45 * engTune[6].x + 0.03 * engDream[5].xy;
   // the brush: strokes that run along slow streams; the forms are a little torn by them, the colours more
   vec3 sx = dreamNoise(p * 1.3 + 31.0), sy = dreamNoise(p * 1.3 + 57.0), brush = dreamNoise(vec2(dot(p, vec2(4.8, 3.6)), dot(p, vec2(-12.6, 16.8))) + 5.0 * vec2(sx.x, sy.x));
-  vec2 dbrush = brush.y * (vec2(4.8, 3.6) + 6.5 * sx.yz) + brush.z * (vec2(-12.6, 16.8) + 6.5 * sy.yz), q = p + 0.007 * brush.x;
+  vec2 dbrush = brush.y * (vec2(4.8, 3.6) + 6.5 * sx.yz) + brush.z * (vec2(-12.6, 16.8) + 6.5 * sy.yz), q = p + 0.007 * engTune[6].z * brush.x;
   DreamLand a = dreamLand(q, engDream[0].xy, engDream[0].z), b = dreamLand(q * 1.15 + 0.3, engDream[1].xy, engDream[1].z);
   b.slope *= 1.15;
   // one form gives way to the other where it is low, so they grow through each other instead of fading
   float x = clamp((engDream[0].w - 0.5) * 3.0 + 0.7 * (a.height - b.height) + 0.5, 0.0, 1.0), m = x * x * (3.0 - 2.0 * x);
   float height = mix(b.height, a.height, m), warmth = mix(b.warm, a.warm, m), dark = mix(b.dark, a.dark, m);
   vec2 slope = mix(b.slope, a.slope, m) + (a.height - b.height) * 6.0 * x * (1.0 - x) * 0.7 * (a.slope - b.slope);
-  slope += 0.007 * (slope.x + slope.y) * dbrush + 0.05 * dbrush;     // the paint itself is a little thick
-  vec3 n = normalize(vec3(-slope * 0.21, 1.0));
+  slope += engTune[6].z * (0.007 * (slope.x + slope.y) * dbrush + 0.05 * dbrush);     // the paint itself is a little thick
+  vec3 n = normalize(vec3(-slope * 0.21 * engTune[6].w, 1.0));
   float light = max(dot(n, vec3(-0.4384, -0.6138, 0.6576)), 0.0), back = max(dot(n, vec3(0.8199, 0.5125, 0.2562)), 0.0), body = smoothstep(-0.7, 0.9, height);
   float turn = 0.42 * engDream[5].z + 1.25 * warmth + 0.30 * sx.x + 0.07 * brush.x + 0.12 * height;
   // light and shadow have different colours, so the picture as a whole stays grey while each place is rich
-  vec3 warm = mix(vec3(0.62), dreamPaint(turn), 0.42), cold = mix(vec3(0.42), dreamPaint(turn + 0.42), 0.50), deep = mix(vec3(0.3), dreamPaint(turn + 0.3), 0.45);
+  vec3 warm = mix(vec3(0.62), dreamPaint(turn), min(0.42 * engTune[7].x, 1.0)), cold = mix(vec3(0.42), dreamPaint(turn + 0.42), min(0.50 * engTune[7].x, 1.0)), deep = mix(vec3(0.3), dreamPaint(turn + 0.3), min(0.45 * engTune[7].x, 1.0));
   vec3 c = deep * (0.05 + 0.06 * body) + (0.15 + 0.85 * body) * (warm * (1.25 * light * light * light + 0.03) + cold * 0.34 * back * back) * (0.88 + 0.22 * brush.x);
   c *= 1.0 - 0.85 * clamp(dark, 0.0, 1.0);
   vec2 rim = gl_FragCoord.xy / engIn.xy - 0.5;

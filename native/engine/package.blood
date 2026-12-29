@@ -3,11 +3,11 @@ Package {
     name: "engine"
     entry: "engine.main"
     deps: [
-        Dep { name: "core" }, Dep { name: "fractal" }, Dep { name: "light" }, Dep { name: "senses" }
+        Dep { name: "core" }, Dep { name: "fractal" }, Dep { name: "light" }, Dep { name: "senses" }, Dep { name: "settings" }
         Dep { name: "image", source: .Blood }
     ]
     ffi: Ffi {
-        symbols: ["@indirect", "malloc", "free", "dlopen", "dlsym", "Java_com_brainiac_atelier_Native_*"]
+        symbols: ["@indirect", "malloc", "free", "dlopen", "dlsym", "Java_com_brainiac_atelier_Native_*", "Java_com_brainiac_atelier_Sliders_*"]
         linux: Link { libs: ["dl"] }
     }
 }

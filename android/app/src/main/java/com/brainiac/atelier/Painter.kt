@@ -107,12 +107,13 @@ object Painter : Choreographer.FrameCallback {
         if (handle == 0L) return
         Native.mode(handle, dream(app))
         for (i in seen.indices) Native.look(handle, i, seen[i])
+        Sliders.join(app, handle)
     }
 
     /** Starts or stops the clock and the senses, so that a hidden wallpaper costs nothing. */
     private fun beat() {
         val wanted = handle != 0L && places.indices.any { seen[it] && places[it] != null }
-        if (wanted && !feeling) hear() else if (!wanted && feeling) deaf()
+        if (wanted && !feeling) hear() else if (!wanted && feeling) { deaf(); Sliders.keep() }
         if (wanted && !beating) { beating = true; Choreographer.getInstance().postFrameCallback(this) }
         if (!wanted && beating) { beating = false; Choreographer.getInstance().removeFrameCallback(this) }
     }

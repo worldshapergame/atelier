@@ -1,0 +1,27 @@
+/// What the screen with the sliders needs of the phone: texts for Java, and the one small file in which the sliders are kept.
+namespace engine
+
+/// The file, in the folder that belongs to the app alone. It never leaves the phone.
+priv const KEPT: str = "sliders.txt"
+
+/// A new text of Java. Place 167 in the table of JNI: NewStringUTF.
+pub fn java_text(env: u64, text: str) -> u64 needs { std.Unsafe, LibC, Droid } {
+    let pad = Pad.open(text.len() + 64)
+    let out = Droid.q_qq(peek<u64>(peek<u64>(env) + 167 * 8), env, pad.text(text))
+    pad.close()
+    out
+}
+
+/// The board with the sliders as they were left. Without a file, or with one that cannot be read, all of them are at home.
+pub fn sliders_read(env: u64, folder: u64) -> u64 needs { std.Unsafe, Droid, std.sys.Fs } {
+    let none: Vec<u8> = []
+    let bytes = std.sys.Fs.read("${text_of(env, folder)}/$KEPT") catch { _ => none }
+    settings.settings_open(if bytes.len() < 100_000 { std.text.from_utf8_lossy(bytes) } else { "" })
+}
+
+/// Keeps them. The new file takes the place of the old one in one step, so it is always whole.
+pub fn sliders_write(env: u64, folder: u64, page: str) -> bool needs { std.Unsafe, Droid, std.sys.Fs } {
+    if page == "" { return false }
+    std.sys.Fs.write_atomic("${text_of(env, folder)}/$KEPT", std.bytes.of_str(page)) catch { _ => { return false } }
+    true
+}

@@ -30,6 +30,7 @@ pub struct FractalState {
     priv begun: bool
     priv feel: Feel
     priv felt: Touch        // what the phone feels now, as a touch
+    priv tuned: Touch       // and what the sliders want (tuned.blood)
     priv shy: f32           // how much of it is held back, because something is close to the eye or nothing is left to see. 0 to 1
     priv waits: f32         // 1 while it waits for the next way
     priv seen: u32          // what the last feelers met, one bit each
@@ -47,7 +48,7 @@ pub fn fractal_reset(seed: u32) -> FractalState {
     let (first, number) = first_of(seed.to_u64())
     let plan = Planner.new(seed.to_u64(), first, number)
     let way = Way.Plan.new(first, first, false)
-    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), felt: UNTOUCHED, shy: 0.0, waits: 0.0, seen: 0xff_ffff, feeler: 0, leapt: 0, care: 0.0, gaze: v3(0.0, 0.0, 0.0), passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
+    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), felt: UNTOUCHED, tuned: UNTOUCHED, shy: 0.0, waits: 0.0, seen: 0xff_ffff, feeler: 0, leapt: 0, care: 0.0, gaze: v3(0.0, 0.0, 0.0), passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
 }
 
 /// Goes on to `inputs.time`.
@@ -60,7 +61,7 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
         // The first way is planned within seconds, so the planner must know at once what the phone feels, not only after a while
         let settled = s.feel.clone()
         settled.update(inputs.sense, 1000.0)
-        let felt = settled.touch()
+        let felt = settled.touch().plus(s.tuned)
         s.plan.felt = felt
         s.plan.known = felt
         s.way.felt = felt
@@ -69,7 +70,7 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
     s.begun = true
     s.clock += dt
     s.feel.update(inputs.sense, dt.to_f32())
-    s.felt = s.feel.touch()
+    s.felt = s.feel.touch().plus(s.tuned)
     // the planner reckons with what stays: how full the battery is, what time it is, how the phone lies
     let slow = 1.0 - std.f32.exp(-dt.to_f32() / (2.0 + s.clock.to_f32()).min(40.0))
     s.plan.felt = s.plan.felt.scale(1.0 - slow).plus(s.felt.scale(slow))

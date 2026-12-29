@@ -42,20 +42,20 @@ pub fn curve(key: u64, x: f64) -> f32 {
 pub struct Habit {
     pub reach: f32      // how far it goes, 1 = all of what looks good
     pub join: f32       // -1: each slider for itself. 1: large patterns
-    pub size: f32       // how many neighbours are in a wave, 1 = as many as usual
     pub variety: f32    // 0: all at one speed. 1: speeds from nearly nothing to twice as fast
     pub crowd: f32      // how many sliders are away from home at the same time, 0 to 1
 }
 
-pub const USUAL: Habit = Habit { reach: 0.75, join: 0.0, size: 1.0, variety: 0.85, crowd: 0.75 }
+pub const USUAL: Habit = Habit { reach: 0.75, join: 0.0, variety: 0.85, crowd: 0.75 }
 
-/// A place on a curve that is walked at `rate` steps a second, with a speed that itself is a smooth random curve: between a twentieth and twice as fast.
-/// `variety` 0: always the same speed.
+/// A place on a curve that is walked at `rate` steps a second on the average. The speed itself is a smooth random curve, and that one is walked at another
+/// random speed: mostly between a quarter and twice as fast, never backwards, never at rest. `variety` 0: always the same speed.
 priv fn walk(key: u64, time: f64, rate: f64, variety: f32) -> f64 {
-    let v = variety.to_f64()
-    let (slow, quick) = (5.0 / rate, 1.7 / rate)
-    // The slope of a curve is never above 2, so these two take at most 0.95 of the speed away
-    time * rate + v * (0.32 * rate * slow * curve(key ^ 0x51, time / slow).to_f64() + 0.155 * rate * quick * curve(key ^ 0x52, time / quick).to_f64())
+    let v = 0.475 * variety.to_f64()
+    let (slow, quick) = (4.0 / rate, 1.5 / rate)
+    // the slope of a curve is never above 2, so each of these two takes or gives at most 0.95 of the speed
+    let t = time + v * slow * curve(key ^ 0x51, time / slow).to_f64()
+    (t + v * quick * curve(key ^ 0x52, t / quick).to_f64()) * rate
 }
 
 priv fn soft(x: f32) -> f32 { x / (1.0 + x * x).sqrt() }
@@ -77,14 +77,13 @@ pub fn pull(seed: u64, time: f64, i: u64, group: u64, at: u64, of: u64, rare: f3
     let cluster = keyed(seed ^ 0xC1, group * 64 + at / (3 + keyed(seed ^ 0xC0, group) % 3))
     let family = keyed(seed ^ 0xF1, group)
     let all = seed ^ 0xA1
-    let size = how.size.max(0.1).to_f64()
     let along = at.to_f64() / std.num.max(of, 1).to_f64()
 
     // The four patterns. Those behind others are a little later on the same curve, so a wave runs through them
     let own = curve(me, walk(me, time, 1.0 / (11.0 + (me >> 60).to_f64() * 0.8), how.variety))
-    let few = curve(cluster, walk(cluster, time, 1.0 / 13.0, how.variety) - (at % 5).to_f64() * 0.22 / size)
-    let many = curve(family, walk(family, time, 1.0 / 17.0, how.variety) - along * 1.6 / size)
-    let whole = curve(all, walk(all, time, 1.0 / 23.0, how.variety) - (group.to_f64() + along) * 0.45 / size)
+    let few = curve(cluster, walk(cluster, time, 1.0 / 13.0, how.variety) - (at % 5).to_f64() * 0.22)
+    let many = curve(family, walk(family, time, 1.0 / 17.0, how.variety) - along * 1.6)
+    let whole = curve(all, walk(all, time, 1.0 / 23.0, how.variety) - (group.to_f64() + along) * 0.45)
 
     // How much each counts here and now. Squares, so that one of them usually leads
     let j = how.join.max(-1.0).min(1.0)

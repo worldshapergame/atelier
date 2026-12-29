@@ -79,6 +79,7 @@ pub fn Phone.report(p: Phone) -> str needs { std.sys.Fs } {
     out.push(if p.hurry.session != 0 { "Asking for speed: ${p.hurry.told} times, ${p.hurry.refused} refused\n" } else { "Asking for speed: not possible on this phone\n" })
     out.push("Shaders ready after ${p.ready} ms${if p.knew { " (kept from the last time)" } else { " (made anew)" }}\n")
     out.push("Seed: ${s.seed}, time ${round(s.clock.seconds.to_f32(), 0)} s\n")
+    out.push(s.sliders())
     out.push("Touches felt: ${s.touch.count}\n")
     out.push(feelings(s.plain))
     if p.failed != "" { out.push("Problem: ${p.failed}\n") }

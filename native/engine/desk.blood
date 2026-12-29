@@ -1,15 +1,16 @@
 /// The same picture without a phone: draws into a PNG on a computer. For tests, and to look at the work.
 ///
 /// What a phone would feel can be given too, with the names and numbers of docs/13-SENSES.md: `--feel light=320 --feel gravity=6.9,0,6.9`
+/// The sliders (docs/14-SETTINGS.md): `--slide colour.brightness=1.5 --slide shape.growth=0.2`, `--drag 90`: the auto-drag is on and has been for 90 seconds
 /// `--then light=40000 --after 4`: the same journey, but 4 seconds before the picture this changes
 namespace engine
 
-priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64, feels: Vec<str>, then: Vec<str>, after: f64, finger: Vec<str>, loud: f32 }
+priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64, feels: Vec<str>, then: Vec<str>, after: f64, finger: Vec<str>, loud: f32, slide: str, drag: f64 }
 
 priv fn number(text: str) -> f64 { std.num.parse_f64(text) catch { _ => 0.0 } }
 
 priv fn wishes(a: Vec<str>) -> Wish {
-    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0, feels: [], then: [], after: 4.0, finger: [], loud: -1.0 }
+    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0, feels: [], then: [], after: 4.0, finger: [], loud: -1.0, slide: "", drag: -1.0 }
     let i = 0u64
     while i < a.len() {
         let value = if i + 1 < a.len() { a[i + 1].clone() } else { "" }
@@ -33,6 +34,8 @@ priv fn wishes(a: Vec<str>) -> Wish {
             "--feel" => { w.feels.push(value) }
             "--then" => { w.then.push(value) }
             "--finger" => { w.finger.push(value) }
+            "--slide" => { w.slide.push("${value.replace("=", " ")}\n") }
+            "--drag" => { w.drag = number(value) }
             "--loud" => { w.loud = number(value).to_f32() }
             "--after" => { w.after = number(value) }
             "--dream" => { w.dream = true; step = 1 }
@@ -95,6 +98,7 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
     push(h, w.feels, 0.0)
     s.feel(h)
     if w.loud >= 0.0 { s.ear.hear(w.loud) }
+    if w.slide != "" || w.drag >= 0.0 { s.board = settings.settings_open("${if w.drag >= 0.0 { "auto 1\nhand ${w.drag}\n" } else { "" }}seed ${w.seed}\n${w.slide}") }
     let step = 1.0 / w.fps
     let start = std.f64.max(w.time - step * w.pictures.to_f64(), 0.0)
     // the parts remember things: let their time run there in larger steps
@@ -128,6 +132,7 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
     let m = s.measured.march.spread()
     std.sys.Stdio.write_out("${s.gpu.name}: calculated ${size.0} x ${size.1}, shown ${s.canvases[0].out_width} x ${s.canvases[0].out_height}, $ms ms for one picture (rays ${m.half}, help ${s.measured.help.spread().half}, last ${s.measured.last.spread().half}), ${s.gpu.taken / 1048576} MB of pictures\n")?
     if means > 0 { std.sys.Stdio.write_out("mean colour of ${means * 64} points, of 100: red ${(mean[0] / means.to_f32() * 1000.0).round() / 10.0}, green ${(mean[1] / means.to_f32() * 1000.0).round() / 10.0}, blue ${(mean[2] / means.to_f32() * 1000.0).round() / 10.0}\n")? }
+    settings.settings_close(s.board)
     (move s).close()
     senses.senses_close(h)
 }
@@ -143,8 +148,13 @@ priv fn save(c: Canvas, path: str) needs { std.Unsafe, std.sys.Fs } fails { std.
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let w = wishes(std.os.args())
+        let a = std.os.args()
+        let w = wishes(a)
         provide { std.Unsafe } { provide { LibC, VkCall } {
+            if a.len() > 1 && a[0] == "--tour" {
+                tour(a) catch { _ => { std.sys.Stdio.eprintln("the tour broke off"); return 1 } }
+                return 0
+            }
             draw(w) catch {
                 GpuError { what, code } => { std.sys.Stdio.eprintln("$what: Vulkan says $code"); return 1 }
                 _ => { std.sys.Stdio.eprintln("a file could not be read or written: ${w.spv}, ${w.out}"); return 1 }
