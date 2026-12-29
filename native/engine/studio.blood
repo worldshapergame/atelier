@@ -17,6 +17,7 @@ pub struct Studio {
     priv shape: fractal.FractalState
     priv lit: light.LightState
     priv senses: u64
+    pub settled: bool                   // what is felt has glided in, so the journey may begin
     priv dream: Dream
 }
 
@@ -43,12 +44,16 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
         measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
         took: NOTHING, observed: 0.0, deep: 0.0, told: 0
-        shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, dream: Dream.new(seed)
+        shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, settled: false, dream: Dream.new(seed)
     }
 }
 
 /// The handle of part D. 0: no senses.
 pub fn Studio.feel(mut s: Studio, senses: u64) { s.senses = senses }
+
+/// What the phone feels glides in over seconds. But the first way of the journey is planned with the very first picture and must know it. So here the
+/// senses live through four seconds before `time`.
+pub fn settle(h: u64, time: f64) { for i in 0..80 { senses.senses_update(h, time - 4.0 + i.to_f64() * 0.05) } }
 
 /// Lets the time go on by one picture: the senses, the shape, the light and the dream.
 pub fn Studio.advance(mut s: Studio) {
@@ -59,9 +64,11 @@ pub fn Studio.advance(mut s: Studio) {
     s.numbers.pace += (s.numbers.step - s.numbers.pace) * 0.1
     s.numbers.late = std.f32.clamp((std.f32.min(s.numbers.step, s.numbers.pace) - 0.034) * 12.0, 0.0, 1.0)
     if s.senses != 0 {
+        if !s.settled { settle(s.senses, time) }
         senses.senses_update(s.senses, time)
         senses.senses_fill(s.senses, mut s.numbers.sense)
     }
+    s.settled = true
     let long = std.num.max(s.canvases[0].width, s.canvases[0].height)
     for c in s.canvases { if c.open { long = std.num.max(c.width, c.height) } }
     fractal.fractal_update(mut s.shape, fractal.FractalInputs { time, sense: s.numbers.sense, pixel_angle: VIEW / std.num.max(long, 1).to_f32(), seed: s.seed })

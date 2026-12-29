@@ -23,7 +23,7 @@ Everything that thinks or draws is written in **Blood v0.0.26** (pinned in `work
 
 ```
 . scripts/env.sh                     # downloads the pinned tools once, about 1.5 GB in the temporary folder
-blood test native/engine native/core # governor, clock, statistics, struct sizes, and the contract with B, C and D
+blood test native/engine native/core --release # governor, clock, statistics, struct sizes, and the contract with B, C and D
 blood run build.main -- desk         # build/desk: pictures on this computer
 build/desk --out a.png --time 200 --width 640 --height 1386 --part 1 --scale 0.27        # --dream for the other mode
 build/desk --out b.png --time 200 --feel light=40000 --feel gravity=5.5,7.5,3            # what the phone would feel; names as in 13-SENSES.md
@@ -71,6 +71,9 @@ Two pictures are on their way at the same time. No memory is taken while it runs
 
 When one picture takes very long, Android may take a window away before the engine let go of it (`VK_ERROR_SURFACE_LOST_KHR`). Then only this window is closed, the journey goes on in the others, and the engine tries it again
 every 0.3 seconds until Kotlin brings a new window or none. Only when the chip itself is gone does `Painter` start the whole engine anew: after 1 second, after 2, 3 … when it happens again within a minute.
+
+**The first picture** already knows what the phone feels. The first way of the journey is planned with it, and part B checks that way with the senses as they are. So the engine waits 0.3 seconds for the first readings
+(only once, at the start) and lets them glide in (`settle` in `native/engine/studio.blood`) before the journey begins. Until 0.4.0 the first pictures were planned with zeros.
 
 **What comes back from the chip.** Two pictures later the processor reads how long each step took, and every 12th picture also 64 points of the mean picture.
 The times go to the governor and, every 30 pictures, to the senses (channel 16: the picture feels how hard the phone works for it). The colours go to
@@ -125,7 +128,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 
 | What | Result |
 |---|---|
-| Tests in the merged whole | part A 19, B 15 of 16, C 17, D 40: passed. The one that did not is B's quarter of an hour of journey 21: at 2 of its 180 moments (seconds 470 and 475) 15 and 6 % of the rays got stuck, 5 % are allowed. B's own runs were green. Drawn with the engine, those two seconds show nothing wrong. They include: each of the 23 channels that can speak changes the shape and the light |
+| Tests in the merged whole | part A 20, B 17, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
 | Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
 | Memory (0.3.0) while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
 | Android takes a window away while a picture hangs for 12 seconds (0.3.0, a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
@@ -149,14 +152,11 @@ Pictures: `images/README.md`, the newest first.
 
 ## For the other parts
 
-- **B:** the thin edges where a distance was 3 to 5 times too long are answered: since cbb22df your planner follows its rays as the engine does, and drops ways where they jam or leap.
-  `11-FRACTAL.md` was missing, so part A wrote it from your code (1301791). Please correct it where it is wrong.
+- **B:** thank you for the dress rehearsal: it checks with our 96 steps and strides of 1.35, so `march.glsl` and your `stride()` must change together. The look at the place where the wall was stays.
 - **C:** you were right about the blocks of 8 x 8 pixels, they were from the thick rays. They are gone (picture 13). `gLight[35].w` is scaled as you
   describe it, up to 1 on slow phones. `gFine` is gone. The test of the 24 channels no longer runs close to its limit.
   New in 0.4.0: before `engTone` the picture goes through `engMood` (see "The tones" above). `light_shown` in your part does not know it; it changes brightness and depth, not the balance, and
   `light_observe` sees the result. Measured over 10 minutes it is as even as before.
-- **B:** `tests/fractal/gpu_tests.blood` with 1301791 on this computer: "a quarter of an hour …" fails at 470 s (0.150 gave up, 73 steps, Mirrors + Bulb > Square, part 0.337, trust 0.486) and at 475 s (0.056). Both shader tests now need more than 30 s here;
-  please give them a `@timeout` like the others.
 - **B, C:** `gRes.w` is a 32-bit number and gets coarse after hours. Whatever must stay smooth is calculated in Blood with `time: f64` and handed over in
   `gFractal` / `gLight`.
 - **D:** all four entries for `Senses.kt` are in the library, because the engine is built as `app` (your second way). The build stops if one is missing.

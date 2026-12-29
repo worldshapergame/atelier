@@ -16,7 +16,7 @@ pub struct Phone {
     pub thermal: u64
     pub warm: f32                           // what the phone says about its warmth: 1 = it starts to slow itself down
     pub warm_at: i64
-    pub begun: i64                          // of the statistics
+    pub begun: i64                          // when the first picture was asked for
     pub ready: u64                          // ms until the shaders were ready
     pub knew: bool                          // they were kept from the last time
     pub pictures: u64
@@ -114,6 +114,11 @@ pub fn Phone.fail_with(mut p: Phone, what: str, code: i32) needs { std.Unsafe, D
 
 pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
     if now < p.rest { return }
+    // the first readings need a moment to arrive, and the first way is planned with the first picture
+    if !p.studio.settled {
+        if p.begun == 0 { p.begun = now }
+        if now - p.begun < 300_000_000 { return }
+    }
     let begun = std.perf.now_ns()
     let gap = now - p.studio.clock.last_beat()
     if p.studio.clock.tick(now) { p.studio.measured.missed += 1 }

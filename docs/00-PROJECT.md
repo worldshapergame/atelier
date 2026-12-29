@@ -67,7 +67,7 @@ In short; all of it is in `11-FRACTAL.md`. There is no list of fractals. There i
 - **The machine** repeats levels. Each level folds space and makes it larger: box fold, one mirror, one special operation (square, bulb, endless mirrored rooms, waves, a fold in a pipe, one more mirror), sphere fold, then turn, scale and shift. Two kinds of levels take turns. For every operation there are numbers at which it does nothing, so any fractal can slide into any other without a cut. It stops as soon as what is left is smaller than a pixel.
 - **The dreamer** (`dream.blood`) makes up the numbers from a random stream. The same seed gives the same journey. Two fractals in a row never use the same way of growing.
 - **The judge** (`judge.blood`) looks at each dreamt fractal through a very small picture before anybody sees it: does it fill the picture, does it have forms and fine detail, is it grain or mud, can its distances be believed, do rays get lost?
-- **The planner** (`plan.blood`) also walks the whole way to the next fractal and keeps it only if every part of the way is worth seeing: each way is looked at in 33 moments, exactly as it will be shown. It works a few rays with each picture, two fractals ahead. Ways that rush, or where rays get stuck, are dropped. If nothing good is found for long, it takes a way with weaker moments, or a new way to a fractal from long ago, rather than the same way back.
+- **The planner** (`plan.blood`) also walks the whole way to the next fractal and keeps it only if every part of the way is worth seeing: each way is looked at in 33 moments, and at the end once more every 3 seconds, exactly as it will be shown. It works a few rays with each picture, two fractals ahead. Ways that rush, or where rays get stuck, are dropped. If nothing good is found for long, it takes a way with weaker moments, or a new way to a fractal from long ago, rather than the same way back.
 - **The morph** (`morph.blood`) goes through the sizes like a wave: only one level changes at a time, so the picture is a whole fractal at every moment. One way takes about 200 seconds, longer where much changes. The pace is measured, so the change looks equally fast everywhere.
 - **What the phone feels** (`feel.blood`) changes a few of the numbers of the machine, each channel in its own way. Beside it runs a slow inner life, so the picture never stands still.
 
@@ -77,7 +77,7 @@ Linux, about 4 GB of memory. The tools are pinned and are downloaded once into t
 
 ```
 . scripts/env.sh                          # the tools
-blood test native/engine native/core      # part A, and the contract with the real parts
+blood test native/engine native/core --release   # part A, and the contract with the real parts
 tests/fractal/run.sh                      # part B   (also needs glslangValidator)
 tests/light/run.sh                        # part C   (also needs glslangValidator and spirv-opt)
 tests/senses/run.sh                       # part D
