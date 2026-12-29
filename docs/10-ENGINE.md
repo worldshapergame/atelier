@@ -59,7 +59,7 @@ Ways around things that Blood 0.0.26 does not have:
 | Step | Size | What it does |
 |---|---|---|
 | thick rays | I / 8 | How far can 8 x 8 rays go together before anything is near? |
-| rays | I | The main shader: ray, shape (B), light (C). Starts where the picture before found the shape, so it needs 9 looks at the shape instead of 20. 1 pixel in 16 goes the whole way to find what is new |
+| rays | I | The main shader: ray, shape (B), light (C). Starts where the picture before found the shape, so it needs 9 looks at the shape instead of 20. 1 pixel in 16 goes the whole way to find what is new, but never past the old place without a look |
 | surroundings | I | Mean and spread of the colours around each pixel |
 | points, movement | I / 2, 80 wide | How did the shape move? It is asked with the numbers of this picture and of the one before (`Globals` lies in memory twice) at the same point. Error: 0.03 of a pixel |
 | last step | S | Each small picture was measured at other places inside its pixels. The large picture collects them over time, moved along with the shape. It is `gPrev` for the next picture |
@@ -71,9 +71,13 @@ Two pictures are on their way at the same time. No memory is taken while it runs
 The times go to the governor and, every 30 pictures, to the senses (channel 16: the picture feels how hard the phone works for it). The colours go to
 `light_observe`: the light then knows what was really shown and holds back a colour that comes too often.
 
-**Detail or noise?** Part C makes light softer where the way a surface faces changes within a pixel. But one small picture is not what is shown: about 6 of
-them fill one large picture. So the engine makes C's number for this (`gLight[35].w`) smaller by the share of the pixels that are calculated, `(I / S)²`.
-The large picture comes closer to the best possible one (table below).
+**Detail or noise?** One small picture is not what is shown: about 6 of them fill one large picture. So what differs between neighbours is detail. The engine
+tells part C how wide a pixel of the screen is in calculated pixels (`gFine`), and C softens the light of fine ground only by that share (12-LIGHT.md).
+
+**Holes and blocks.** A distance says how far a ray may jump. At the edges of thin sheets the distance of part B is sometimes 3 to 5 times too long, and a ray jumps
+through the wall. When a thick ray does it, all of its 8 x 8 rays do, and the hole gets stairs. Being that careful everywhere would cost three times the
+work. But from close by a wall is always found. So every ray looks once at the place where the wall was in the picture before (the nearest of 6 x 6
+pixels). A wall that one pixel has found spreads over its neighbours, and the stairs are gone after about 10 pictures. It costs nothing that could be measured.
 
 **On a slow phone** the picture before is of another moment, and there are not many of them to put together. When pictures usually come more than 34 ms
 apart, each one counts more and more by itself: it is spread softly between the measured points, and the shape and the light leave out what is finer than
@@ -108,31 +112,31 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 
 | What | Result |
 |---|---|
-| Tests in the merged whole | part A 18, B 13, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
+| Tests in the merged whole | part A 18, B 14, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
 | Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
 | Memory while the screen went off and on and the app came and went | 4 rounds: 53 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
 | A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
-| Large picture out of small ones, compared with the best possible picture (SSIM, 1 = equal), three moments | 0.71 / 0.65 / 0.75; without the smaller number for detail 0.67 / 0.64 / 0.69 |
-| The same on a slow phone | 4 pictures a second, scale 0.10: no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
-| Colours over 10 minutes, three journeys, red / green / blue of 100 | 43.3 / 42.9 / 43.6, 30.7 / 30.2 / 30.3, 25.1 / 25.0 / 24.9 |
+| A slow phone, 4 pictures a second, scale 0.10 | no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
+| Colours over 10 minutes, three journeys, red / green / blue of 100 | 34.2 / 34.3 / 35.0, 26.0 / 25.4 / 25.3, 20.5 / 20.6 / 20.6 |
 | Colours of the Dream over 24 moments, red / green / blue of 255 | 76.5 / 73.2 / 75.0 |
-| Rays that stop after 96 steps instead of 1500 tiny ones | up to 0.6 % of a picture is different in four of five moments; see "For the other parts" for the fifth. Not measured again with the newest part B |
+| Does each ray find the right wall? Compared with rays of tiny steps, 8 moments | right in 99 % of the picture and more in six of them. In two (seed 350 at 55 s, seed 64 at 20 s) 6 and 8 % were wrong, with stairs; now 5 and 6 %, without stairs (picture 13) |
 | Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
 | Looks at the shape for one ray (measured with 0.2.0 and an earlier part B) | 20 before, 9 now |
 | Size | APK 0.7 MB, engine in it 0.55 MB |
 
 Still open, because only the real phone can answer it: speed, warmth, how much battery it takes, and how much of the start the kept shaders save.
 
-Pictures: `images/`, the newest has the highest number.
+Pictures: `images/README.md`, the newest first.
 
 ## For the other parts
 
-- **B:** your answer about rays that get lost is in (480015f). Before it, at seed 40, 300 s, about 8 % of the picture differed from one with tiny steps: the
-  distance was sometimes too long and rays slipped through thin walls. In the four other moments that were compared it was 0.6 % or less.
-- **C:** `light_observe` is connected. The blocks of 8 x 8 pixels at seed 11, 60 s came from distances of an older version of B; they are gone, and the
-  stairs that are left there are real shape (they are the same with tiny steps).
+- **B:** at the edges of thin sheets the distance is 3 to 5 times too long, also in 5a56917: `build/desk --seed 350 --time 55 --pictures 1` and `--seed 64 --time 20`.
+  With steps of 0.6 of the distance half of the holes close, with 0.2 nearly all. The engine now hides the stairs, but the holes themselves can only be closed by the
+  distance: `Trust.answer` takes the third worst place of 24 rays; such edges are rare, so the rays seldom meet them.
+- **C:** you were right about the blocks of 8 x 8 pixels, they were from the thick rays. They are gone (picture 13). `LIGHT_SPARKLE` is taken out as you said,
+  and `gFine` is 1 where pictures come so slowly that each stands for itself.
 - **B, C:** `gRes.w` is a 32-bit number and gets coarse after hours. Whatever must stay smooth is calculated in Blood with `time: f64` and handed over in
   `gFractal` / `gLight`.
 - **D:** all four entries for `Senses.kt` are in the library, because the engine is built as `app` (your second way). The build stops if one is missing.

@@ -60,14 +60,18 @@ void main() {
   float foot = max(t * pixel, 1e-5);
   // Most of the way is known from the picture before: the shape cannot be much nearer than it was around here. One pixel in 16 does not believe that
   // and goes the whole way, each time another one, so that nothing new stays unseen; its neighbours see it in the next picture.
+  // But each of them looks at the place where the wall was. A distance is sometimes too long, and a long jump goes through a thin wall; from close by it is
+  // always found. So a wall that one pixel has found spreads over its neighbours, and a hole closes within a few pictures.
   ivec2 px = ivec2(gl_FragCoord.xy);
   int turn = (px.x & 3) + ((px.y & 3) << 2);
-  if (sure < ENG_FAR && engTime.y < 0.5 && turn != (int(gMeta.x) * 7 & 15)) {
+  float wall = 0.0;
+  if (engTime.y < 0.5) {
     vec2 at = gl_FragCoord.xy / gRes.xy * engBefore.xy;
     vec4 a = textureGatherOffset(engDepthPrev, at, ivec2(-1, -1)), b = textureGatherOffset(engDepthPrev, at, ivec2(1, -1));
     vec4 c = textureGatherOffset(engDepthPrev, at, ivec2(-1, 1)), d = textureGatherOffset(engDepthPrev, at, ivec2(1, 1));
     a = min(min(a, b), min(c, d));
-    t = max(sure, min(min(min(a.x, a.y), min(a.z, a.w)), ENG_FAR) * engBefore.z);
+    wall = min(min(min(a.x, a.y), min(a.z, a.w)), ENG_FAR) * engBefore.z;
+    if (turn != (int(gMeta.x) * 7 & 15)) t = wall;
   }
   int most = int(gMeta.y);
   float d = 0.0, before = 0.0, went = 0.0, more = 1.35;
@@ -81,6 +85,7 @@ void main() {
     }
     before = d;
     went = d * more;                                                                                    // a little too far, as long as the next free ball touches this one
+    if (t < wall && t + went > wall) went = max(wall - t, 0.25 * foot);                                 // never past the place of the wall without a look
     t += went;
   }
   vec3 c;

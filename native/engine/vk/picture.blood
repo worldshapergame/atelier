@@ -217,11 +217,6 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     for i in 0..160 { n.block[296 + i] = n.light[i] }
     let ow = c.out_width.to_f32()
     let oh = c.out_height.to_f32()
-    // What differs between neighbours of the calculated picture is not all noise: each is measured many times at other places, and the large picture shows it.
-    // So the light softens fine ground (its number 35 w) by how it will be seen.
-    // Where pictures come slowly there are not many, and it would only sparkle.
-    let fine = std.f32.min(w / c.out_width.to_f32(), 1.0)
-    n.block[LIGHT_SPARKLE] *= fine * fine + (1.0 - fine * fine) * n.late
     let detail = n.detail * std.f32.max(w, h) / std.f32.max(ow, oh)
     if c.fresh || n.before_on != index { n.before = n.block }
     // only the shape is asked about the past, and for the same pixels
@@ -241,9 +236,6 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     ])
     write_many(at + OWN_AT + 112, n.dreams)
 }
-
-/// Place in `Globals` of gLight[35].w: how much the light softens ground that is finer than a pixel (docs/12-LIGHT.md).
-priv const LIGHT_SPARKLE: u64 = 296 + 35 * 4 + 3
 
 /// The long side of the screen covers this much at distance 1.
 pub const VIEW: f32 = 1.2
