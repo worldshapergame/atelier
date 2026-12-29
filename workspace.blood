@@ -1,12 +1,15 @@
-// A part that does not exist yet has a stand-in of the engine in its place. When the real folder comes, its line changes here, for example to "native/fractal".
+/// Atelier: the engine and the app (part A), the fractals (B), the light (C), the senses (D), their tests and the build tool.
 Workspace {
     toolchain: "0.0.26"
     members: [
         "native/core"
         "native/engine"
-        "native/engine/standin/fractal"
-        "native/engine/standin/light"
-        "native/engine/standin/senses"
+        "native/fractal"
+        "native/light"
+        "native/senses"
+        "tests/fractal"
+        "tests/light"
+        "tests/senses"
         "tools/build"
     ]
 }
