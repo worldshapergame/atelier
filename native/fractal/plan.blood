@@ -56,6 +56,9 @@ pub struct Planner {
     priv steps: u64         // where the trail ends
     priv walked: u64        // how many ways of it are known. One gone back is not in it any more
     pub returns: u32        // how often it had to go back
+    pub drops: u32          // how often it dropped a way nobody had seen yet, because nothing led on from its end
+    priv now: Way.Plan      // the last way it kept
+    priv before: Way.Plan   // and the one before it
     pub olds: u32           // how often it asked for an old one
     priv r: Rand
     pub g: [f32; 192]       // what the judge looks at now
@@ -103,16 +106,17 @@ priv fn Planner.desperate(p: Planner) -> bool { p.looked.to_f32() > (if p.walked
 /// At the start everybody waits for the first way, so there it has less.
 priv fn Planner.patience(p: Planner) -> f32 { if p.walked == 0 { 220_000.0 } else { PATIENCE } }
 
-/// After so many rays it is content with less, and looks for a way to a fractal from long ago. After half as many more it goes back on the
-/// way it came. The journey uses up one way every `SPAN * 120 * RAYS` rays, about 290,000, and some are in store. The usual search takes 110,000.
+/// After so many rays it is content with less, and looks for a way to a fractal from long ago. The journey uses up one way every `SPAN * 120 * RAYS` rays, about 290,000, and some are in store. The usual search takes 110,000.
 priv const PATIENCE: f32 = 300_000.0
+/// So many times that it searches on, before it goes back.
+priv const LAST_RESORT: f32 = 10.0
 
 /// A planner whose journey starts at `first`.
 pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     let way = Way.Plan.new(first, first, false)
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 9], stage: .Dream, last: first, ready: [way; 2], waiting: 0
-        lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
+        lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, drops: 0, now: way, before: way, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
         trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, severe: 0, lowered: 0, proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
     }
 }
@@ -178,14 +182,21 @@ pub fn Planner.work(mut p: Planner, rays: u32) {
 /// One ray of work. `walk`: also the way from the last fractal is judged.
 @overflow(wrap)
 priv fn Planner.ray(mut p: Planner, walk: bool) {
-    if walk && p.walked > 0 && p.looked.to_f32() > 1.8 * PATIENCE {
-        // A dead end. Better a new way that is not quite good than pictures that were there before
-        if p.spare_bad == NONE { return p.go_back() }
-        p.way = p.spare
-        p.dream = p.way.to
-        p.spare_bad = NONE
-        p.mending = false
-        return p.start_pace()
+    if walk && p.walked > 0 && p.looked.to_f32() > 0.8 * PATIENCE {
+        // Hard to get on from here. Nobody has seen yet where that is if the way there still waits, so that one is dropped before it has to be content
+        // with less. Good ways lead to halls only now and then, so those get more time
+        let long = p.looked.to_f32() > 1.8 * PATIENCE
+        if p.waiting > 0 && p.walked > 1 && p.left == 0 && (long || !p.last.endless()) { return p.drop() }
+        if long && p.spare_bad != NONE {
+            // Better a new way that is not quite good than none
+            p.way = p.spare
+            p.dream = p.way.to
+            p.spare_bad = NONE
+            p.mending = false
+            return p.start_pace()
+        }
+        // Else it goes on searching for as long as it can: nothing is in store now, so it gets many more rays with every picture
+        if p.looked.to_f32() > LAST_RESORT * PATIENCE { return p.go_back() }
     }
     if walk && p.looked.to_f32() > p.patience() * (if p.last.endless() { 0.3 } else { 1.0 }) && p.stage is .Dream && p.asked < OLD { p.ask_old() }
     p.spent[p.stage.index()] += 1
@@ -377,7 +388,21 @@ priv fn Planner.ask_old(mut p: Planner) {
     }
 }
 
-/// Nothing good leads on from here in time: a dead end. Back to the fractal before, to look for another way from there.
+/// A dead end nobody has seen yet: it forgets the last way it had planned, and looks for another one from where that began.
+priv fn Planner.drop(mut p: Planner) {
+    p.waiting -= 1
+    p.made[p.last.ways.to_u64()] -= 1
+    p.steps -= 1
+    p.walked -= 1
+    p.drops += 1
+    p.now = p.before
+    p.last = p.now.to
+    p.old[(p.kept - 1) % OLD] = p.last      // it was never there
+    p.arrive(p.now)
+}
+
+/// Nothing leads on from here, however long it searched. Back to the fractal before, to look for another way from there. That shows what was there
+/// some minutes ago, so it is the very last resort.
 priv fn Planner.go_back(mut p: Planner) {
     p.way = p.trail[(p.steps - 1) % TRAIL].back()
     p.dream = p.way.to
@@ -392,21 +417,28 @@ priv fn Planner.go_back(mut p: Planner) {
 }
 
 priv fn Planner.keep(mut p: Planner) {
-    p.spare_bad = NONE
-    p.left = 0
     p.trail[p.steps % TRAIL] = p.way
     p.steps += 1
     p.walked = std.num.min(p.walked + 1, TRAIL)
     p.ready[p.waiting] = p.way
+    p.before = p.now
+    p.now = p.way
     p.made[p.dream.ways.to_u64()] += 1
     p.waiting += 1
-    p.age = p.way.until
-    p.known = p.way.felt
-    p.asked = 0
     p.old[p.kept % OLD] = p.dream
     p.kept += 1
     p.last = p.dream
-    p.down = p.way.large_first
+    p.arrive(p.way)
+}
+
+/// It plans on from the end of this way.
+priv fn Planner.arrive(mut p: Planner, way: Way.Plan) {
+    p.spare_bad = NONE
+    p.left = 0
+    p.age = way.until
+    p.known = way.felt
+    p.asked = 0
+    p.down = way.large_first
     p.tries = 0
     p.looked = 0
     p.lead = 0
