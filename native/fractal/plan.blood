@@ -74,6 +74,8 @@ pub struct Planner {
     priv looked: u32        // rays since the last one that was kept
     priv twice: bool        // it looks at a place for the second time
     priv once: f32          // what it said the first time
+    priv spare: Way.Plan    // the best way that did not quite pass the proof
+    priv spare_bad: u32     // and how far it was from passing. NONE: there is none
     priv walks: u32         // how many rays of real pixels it has followed at this moment of the proof
     priv tired: u32         // how many of them did not come to an end
     priv leaps: u32         // and how many leapt through something
@@ -92,12 +94,17 @@ pub struct Planner {
 /// How good a fractal and its way must be. After many tries it gets less strict, but it never takes just anything.
 priv fn Planner.wanted(p: Planner) -> f32 {
     let good = (0.62 - 0.008 * p.tries.to_f32()).max(0.24)
-    good * mix(1.0, if p.walked == 0 { 0.15 } else { 0.4 }, glide((p.looked.to_f32() / PATIENCE - 0.15) / 0.6))
+    good * mix(1.0, if p.walked == 0 { 0.15 } else { 0.4 }, glide((p.looked.to_f32() / p.patience() - 0.15) / 0.6)) * (if p.walked > 0 && p.desperate() { 0.4 } else { 1.0 })
 }
+/// Nothing leads back from the first fractal, and it must not stand there for long. Later a way back would show what was there before. So then it
+/// takes a way with some weaker moments, rather than none.
+priv fn Planner.desperate(p: Planner) -> bool { p.looked.to_f32() > (if p.walked == 0 { 110_000.0 } else { 1.2 * PATIENCE }) }
+/// At the start everybody waits for the first way, so there it has less.
+priv fn Planner.patience(p: Planner) -> f32 { if p.walked == 0 { 220_000.0 } else { PATIENCE } }
 
 /// After so many rays it is content with less, and looks for a way to a fractal from long ago. After half as many more it goes back on the
-/// way it came. The journey uses up one way every `SPAN * 120 * RAYS` rays, about 192,000, and some are in store. The usual search takes 80,000.
-priv const PATIENCE: f32 = 220_000.0
+/// way it came. The journey uses up one way every `SPAN * 120 * RAYS` rays, about 290,000, and some are in store. The usual search takes 110,000.
+priv const PATIENCE: f32 = 300_000.0
 
 /// A planner whose journey starts at `first`.
 pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
@@ -105,7 +112,7 @@ pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 9], stage: .Dream, last: first, ready: [way; 2], waiting: 0
         lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
-        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, lowered: 0, proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
+        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, lowered: 0, proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
     }
 }
 
@@ -170,8 +177,16 @@ pub fn Planner.work(mut p: Planner, rays: u32) {
 /// One ray of work. `walk`: also the way from the last fractal is judged.
 @overflow(wrap)
 priv fn Planner.ray(mut p: Planner, walk: bool) {
-    if walk && p.walked > 0 && p.looked.to_f32() > 1.5 * PATIENCE { return p.go_back() }
-    if walk && p.looked.to_f32() > PATIENCE * (if p.last.endless() { 0.3 } else { 1.0 }) && p.stage is .Dream && p.asked < OLD { p.ask_old() }
+    if walk && p.walked > 0 && p.looked.to_f32() > 1.8 * PATIENCE {
+        // A dead end. Better a new way that is not quite good than pictures that were there before
+        if p.spare_bad == NONE { return p.go_back() }
+        p.way = p.spare
+        p.dream = p.way.to
+        p.spare_bad = NONE
+        p.mending = false
+        return p.start_pace()
+    }
+    if walk && p.looked.to_f32() > p.patience() * (if p.last.endless() { 0.3 } else { 1.0 }) && p.stage is .Dream && p.asked < OLD { p.ask_old() }
     p.spent[p.stage.index()] += 1
     p.looked += 1
     match p.stage {
@@ -373,6 +388,7 @@ priv fn Planner.go_back(mut p: Planner) {
 }
 
 priv fn Planner.keep(mut p: Planner) {
+    p.spare_bad = NONE
     p.left = 0
     p.trail[p.steps % TRAIL] = p.way
     p.steps += 1
@@ -505,10 +521,15 @@ priv fn Planner.next_proof(mut p: Planner) {
             }
         }
     }
-    let late = p.looked.to_f32() > PATIENCE
+    let late = p.looked.to_f32() > p.patience()
     // at the very start nothing leads back, and the first fractal must not stand there for long
-    let stuck = p.walked == 0 && p.looked.to_f32() > 0.5 * PATIENCE
+    let stuck = p.desperate()
     if weak <= (if stuck { 8 } else if late { 5 } else if p.dream.endless() || p.last.endless() { 4 } else { 3 }) && worst <= (if stuck { 4 } else { 2 }) && p.proof[32] >= WEAK && jams <= (if stuck { 2 } else if late { 1 } else { 0 }) { return p.start_pace() }
+    let bad = weak + worst + 3 * jams.to_u32()
+    if p.proof[32] >= WEAK && weak <= 10 && worst <= 5 && jams <= 2 && bad < p.spare_bad {
+        p.spare = p.way
+        p.spare_bad = bad
+    }
     // the end cannot be mended, and neither can a way that is weak everywhere
     if p.proof[32] < WEAK || weak > 14 || middle == 0 { return p.other_way() }
     p.mended |= 1 << middle.to_u32()
