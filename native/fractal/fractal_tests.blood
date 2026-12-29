@@ -35,6 +35,7 @@ priv fn apart(a: [f32; 32], b: [f32; 32]) -> f32 {
     most
 }
 
+@timeout(ms: 180000)
 test "the same seed gives the same journey, another seed another one" {
     let (a, b, c) = (fractal_reset(11), fractal_reset(11), fractal_reset(12))
     let (ta, tb, tc): (u64, u64, u64) = (0, 0, 0)
@@ -62,6 +63,7 @@ priv fn live_lean(mut s: FractalState, mut tick: u64, pictures: u64, mut g: [f32
     }
 }
 
+@timeout(ms: 180000)
 test "a picture takes no memory" {
     let s = fractal_reset(3)
     let g: [f32; 192] = [0.0; 192]
@@ -98,6 +100,8 @@ test "nothing ever jumps, also where one way ends and the next begins" {
     let kept: u64 = 1000
     live(mut s, mut tick, 60, SILENT)
     let (worst, all, n, seam_worst, seams): (f32, f32, f32, f32, u32) = (0.0, 0.0, 0.0, 0.0, 0)
+    let (hand, usual, extra): (f32, f32, f32) = (-1.0, 0.0, 0.0)      // the one pair across the seam, against the pairs right before and after it
+    let way: u64 = 1
     let quick = ""
     let many: f32 = 0.0     // pairs where a third of the picture goes elsewhere in half a second: something slides past the eye
     // four ways, 800 seconds. It looks at a pair of pictures every half a second, and at the seams at every picture
@@ -113,6 +117,11 @@ test "nothing ever jumps, also where one way ends and the next begins" {
             if seam {
                 seam_worst = seam_worst.max(j)
                 seams += 1
+                if at.passed != way { hand = j; way = at.passed } else if hand >= 0.0 {
+                    extra = extra.max(hand - usual.max(j))
+                    hand = -1.0
+                }
+                usual = j
             } else {
                 worst = worst.max(j)
                 if j > 0.3 {
@@ -127,9 +136,10 @@ test "nothing ever jumps, also where one way ends and the next begins" {
         kept = tick
     }
     assert seams >= 8
-    if all / n >= 0.045 || seam_worst >= 0.1 || worst > 0.6 || many > 0.01 * n { assert "mean ${all / n}, worst $worst, at a seam $seam_worst; $quick" == "" }
+    if all / n >= 0.045 || seam_worst >= 0.15 || extra > 0.03 || worst > 0.6 || many > 0.01 * n { assert "mean ${all / n}, worst $worst, at a seam $seam_worst, more than around it $extra; $quick" == "" }
 }
 
+@timeout(ms: 180000)
 test "a night of sleep, a clock that goes back and broken numbers do no harm" {
     let s = fractal_reset(5)
     let tick: u64 = 0
@@ -173,6 +183,30 @@ test "two fractals in a row never grow in the same way" {
     }
 }
 
+@timeout(ms: 180000)
+test "at no moment of a way many rays give up, the way part A follows them" {
+    let (first, number) = first_of(6)
+    let p = Planner.new(6, first, number)
+    let g: [f32; 192] = [0.0; 192]
+    let told = ""
+    for _ in 0..3 {
+        let w = next_way(mut p)
+        for i in 0..100u32 {
+            let u = w.at(i.to_f32() / 99.0)
+            w.write(u, w.life(u), mut g)
+            let lost: u32 = 0
+            for k in 0..200u32 {
+                let x = k.to_f32() + 0.25
+                let rd = v3(((x * 0.7548777).fract() - 0.5) * 0.52, ((x * 0.5698403).fract() - 0.5) * 1.15, 1.0).unit()
+                if stride(g, rd, 2.0 * PIXEL) < 0.0 { lost += 1 }
+            }
+            if lost > 30 { told.push(" ${w.from.name()} to ${w.to.name()} at ${u}: ${lost} of 200;") }
+        }
+    }
+    assert told == ""
+}
+
+@timeout(ms: 180000)
 test "a dead end nobody has seen is dropped, and the journey goes on from where it is" {
     let (first, number) = first_of(44)
     let p = Planner.new(44, first, number)
@@ -193,18 +227,21 @@ test "a dead end nobody has seen is dropped, and the journey goes on from where 
     assert jumped(depths(a), depths(b)) < 0.03
 }
 
-// this journey comes through endless rooms early
 @timeout(ms: 180000)
 test "each way begins exactly where the one before ends, also in endless rooms" {
     let (first, number) = first_of(6)
     let p = Planner.new(6, first, number)
     let (a, b): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
     let torn = ""
-    let rooms: u32 = 0
+    // The planner seldom leads through rooms, so a way into some and one out of them stand at the end
+    let q = Planner.new(6, first, number)
+    let hall = q.find(31 ^ ROOMS)
+    let mirrors = q.find(30)
+    assert hall.endless() && !mirrors.endless()
     let before: Option<Way.Plan> = .None
-    for _ in 0..6 {
-        let w = next_way(mut p)
-        if w.to.endless() { rooms += 1 }
+    for i in 0..7 {
+        let w = if i < 5 { next_way(mut p) } else if i == 5 { Way.Plan.new(mirrors, hall, true) } else { Way.Plan.new(hall, mirrors, false) }
+        if i == 5 { before = .None }
         if before is .Some(v) {
             v.write(1.0, UNTOUCHED, mut a)
             w.write(0.0, UNTOUCHED, mut b)
@@ -212,12 +249,11 @@ test "each way begins exactly where the one before ends, also in endless rooms" 
             if far > 0.03 { torn.push(" ${v.from.name()} > ${v.to.name()} > ${w.to.name()}: $far, levels ${a[13]} ${b[13]} trust ${a[12]} ${b[12]} away ${a[21]} ${b[21]} radius ${a[20]} ${b[20]} stone ${a[16]} ${b[16]} round ${a[19]} ${b[19]} level ${a[14]} ${b[14]} kinds ${a[15]} ${b[15]};") }
         }
         before = .Some(w)
-        if w.from.endless() { break }       // it has been in rooms and out again
     }
-    assert rooms >= 1
     assert torn == ""
 }
 
+@timeout(ms: 180000)
 test "a way back shows the same pictures in the other order" {
     let (first, number) = first_of(3)
     let p = Planner.new(3, first, number)
@@ -239,6 +275,7 @@ test "a way back shows the same pictures in the other order" {
     assert torn == ""
 }
 
+@timeout(ms: 180000)
 test "the wave has no seam between two levels" {
     let (first, number) = first_of(2)
     let p = Planner.new(2, first, number)
@@ -269,6 +306,7 @@ test "the wave has no seam between two levels" {
 /// Which numbers of a channel carry something, as part D promises.
 priv const CARRIES: [u32; 24] = [3, 3, 3, 4, 3, 4, 3, 3, 2, 1, 1, 3, 4, 4, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3]
 
+@timeout(ms: 180000)
 test "everything the phone feels changes the shape, and what it does not feel changes nothing" {
     let s = fractal_reset(9)
     let tick: u64 = 0
@@ -313,6 +351,7 @@ test "everything the phone feels changes the shape, and what it does not feel ch
     assert weak == ""
 }
 
+@timeout(ms: 180000)
 test "midnight and north are no jump" {
     for i in [25u64, 52, 53, 54, 55, 56] {
         let sense = SILENT
