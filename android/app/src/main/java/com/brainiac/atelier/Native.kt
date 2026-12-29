@@ -13,6 +13,8 @@ object Native {
     @JvmStatic external fun look(handle: Long, place: Int, seen: Boolean): Int
     @JvmStatic external fun mode(handle: Long, dream: Boolean): Int
     @JvmStatic external fun feel(handle: Long, senses: Long): Int
+    @JvmStatic external fun touch(handle: Long, place: Int, finger: Int, what: Int, x: Float, y: Float): Int
+    @JvmStatic external fun tell(handle: Long, what: Int, known: Boolean, value: Float, seconds: Double): Int
     @JvmStatic external fun frame(handle: Long, nanos: Long): Int
     @JvmStatic external fun report(handle: Long): String?
     @JvmStatic external fun close(handle: Long): Int

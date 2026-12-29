@@ -6,6 +6,7 @@ import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.Choreographer
 import android.view.Surface
 import java.util.concurrent.CountDownLatch
@@ -49,6 +50,32 @@ object Painter : Choreographer.FrameCallback {
 
     fun mode() = hand.post { if (handle != 0L) Native.mode(handle, dream(app)) }
 
+    /** Fingers on the picture in this place. The wallpaper and the window of the app both bring them here, so both answer in the same way. */
+    fun touch(place: Int, e: MotionEvent, width: Int, height: Int) {
+        if (place < 0 || width <= 0 || height <= 0) return
+        val one = e.actionIndex
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> finger(place, e.getPointerId(one), 1, e.getX(one) / width, e.getY(one) / height)
+            MotionEvent.ACTION_POINTER_UP -> finger(place, e.getPointerId(one), 0, 0f, 0f)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> finger(place, -1, 0, 0f, 0f)
+            MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) finger(place, e.getPointerId(i), 2, e.getX(i) / width, e.getY(i) / height)
+        }
+    }
+
+    private fun finger(place: Int, finger: Int, what: Int, x: Float, y: Float) { hand.post { if (handle != 0L) Native.touch(handle, place, finger, what, x, y) } }
+
+    /** What [Asked] hears. null: this sense is off. */
+    fun tell(what: Int, value: Float?) { hand.post { if (handle != 0L) Native.tell(handle, what, value != null, value ?: 0f, SystemClock.elapsedRealtimeNanos() / 1e9) } }
+
+    /** The owner turned a sense on or off: all of them begin anew. */
+    fun senses() = hand.post {
+        if (!Asked.on(app, Asked.HEIGHT)) tell(Asked.HEIGHT, null)
+        if (feeling) { deaf(); hear() }
+    }
+
+    private fun hear() { feeling = true; Native.feel(handle, Senses.start(Asked.Fence(app))); Asked.start(app, hand) }
+    private fun deaf() { feeling = false; if (handle != 0L) Native.feel(handle, 0); Asked.stop(); Senses.stop() }
+
     /** The report goes to [then] on the thread of the pictures. */
     fun report(then: (String) -> Unit) { hand.post { then(if (handle != 0L) Native.report(handle) ?: "" else "") } }
 
@@ -85,14 +112,7 @@ object Painter : Choreographer.FrameCallback {
     /** Starts or stops the clock and the senses, so that a hidden wallpaper costs nothing. */
     private fun beat() {
         val wanted = handle != 0L && places.indices.any { seen[it] && places[it] != null }
-        if (wanted && !feeling) {
-            feeling = true
-            Native.feel(handle, Senses.start(app))
-        } else if (!wanted && feeling) {
-            feeling = false
-            if (handle != 0L) Native.feel(handle, 0)
-            Senses.stop()
-        }
+        if (wanted && !feeling) hear() else if (!wanted && feeling) deaf()
         if (wanted && !beating) { beating = true; Choreographer.getInstance().postFrameCallback(this) }
         if (!wanted && beating) { beating = false; Choreographer.getInstance().removeFrameCallback(this) }
     }

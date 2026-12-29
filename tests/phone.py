@@ -6,6 +6,8 @@
   phone.py show [folder]      the same, but every picture is drawn as a phone draws it that manages 120 a second (slow motion): so sharp is it on a fast phone
   phone.py morph [folder]     after `try`: four pictures of the home screen, 50 seconds apart
   phone.py feel [folder]      after `try`: tilts, lights, covers and shakes the virtual phone, and takes a picture of the home screen each time
+  phone.py touch [folder]     after `try`: fingers on the window and on the home screen, at different places and speeds, and a picture of each
+  phone.py ask [folder]       after `try`: turns on the senses that need a permission, once refused and once allowed, and looks what Android says about it
   phone.py live [rounds]      after `try`: screen off and on, app in front and away, again and again, and watches the memory
   phone.py off                ends the phone and deletes everything about it
 
@@ -43,13 +45,13 @@ avd.ini.encoding=UTF-8
 fastboot.forceColdBoot=yes
 hw.accelerometer=yes
 hw.gyroscope=yes
-hw.audioInput=no
+hw.audioInput=yes
 hw.battery=yes
 hw.camera.back=none
 hw.camera.front=none
 hw.cpu.arch=x86_64
 hw.cpu.ncore=CORES
-hw.gps=no
+hw.gps=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=lavapipe
 hw.keyboard=yes
@@ -372,6 +374,170 @@ def feel(folder):
     phone.shell('input keyevent HOME')
 
 
+def apart(a, b, box=(0.0, 0.05, 1.0, 0.62)):
+    """Which part of this piece of the screen (left, top, right, bottom) is clearly another in two pictures, in percent."""
+    import subprocess as sp
+    def points(file):
+        return sp.run(['ffmpeg', '-v', 'error', '-i', file, '-vf', f'crop=iw*{box[2] - box[0]}:ih*{box[3] - box[1]}:iw*{box[0]}:ih*{box[1]},scale=72:-1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True, stdin=sp.DEVNULL).stdout
+    x, y = points(a), points(b)
+    n = len(x) // 3
+    return round(100 * sum(sum(abs(x[i * 3 + k] - y[i * 3 + k]) for k in range(3)) > 45 for i in range(n)) / max(n, 1))
+
+
+STROKES = [                            # name, from x y, to x y (parts of the screen), ms, seconds until the picture is taken
+    ('swipe-slow', 0.25, 0.42, 0.75, 0.30, 2500, 1.6),
+    ('swipe-fast', 0.20, 0.45, 0.80, 0.25, 350, 0.5),
+    ('swipe-right-side', 0.85, 0.15, 0.80, 0.55, 700, 0.7),
+    ('swipe-left-side', 0.15, 0.15, 0.20, 0.55, 700, 0.7),
+]
+
+
+def touch(folder):
+    """Sharp pictures in slow motion: each small picture counts for a tenth of a second."""
+    phone = device()
+    if not is_set(phone):
+        sys.exit('first: phone.py try')
+    folder.mkdir(parents=True, exist_ok=True)
+    wide, high = 720, 1560
+    phone.shell(f'setprop debug.atelier.fast 10; am force-stop {APP}; logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
+    wait_for(phone, 'Mode: ')
+    phone.shell(f'input tap {wide // 2} {high // 4}')                  # hides the buttons
+    time.sleep(14)
+
+    def shot(name, before=None):
+        phone.picture(folder / f'touch-{name}.png')
+        if before:
+            print(f'   clearly another than before: {apart(folder / f"touch-{before}.png", folder / f"touch-{name}.png")} %', flush=True)
+    shot('window-0-before')
+    phone.shell(f'input motionevent DOWN {wide // 2} {int(high * 0.35)}')
+    time.sleep(3)
+    shot('window-1-held', 'window-0-before')
+    phone.shell(f'input motionevent UP {wide // 2} {int(high * 0.35)}')
+    time.sleep(12)
+    last = 'window-2-after'
+    shot(last, 'window-0-before')
+    for i, (name, x, y, x2, y2, ms, wait) in enumerate(STROKES):
+        run = subprocess.Popen([*phone.command, 'shell', f'input swipe {int(x * wide)} {int(y * high)} {int(x2 * wide)} {int(y2 * high)} {ms}'], env=phone.env, stdin=subprocess.DEVNULL)
+        time.sleep(wait)
+        shot(f'window-{i + 3}-{name}', last)
+        run.wait()
+        time.sleep(9)
+        last = f'window-{i + 3}-settled'
+        shot(last)
+    well(phone)
+    phone.shell('input keyevent HOME')
+    time.sleep(8)
+    shot('home-0-before')
+    phone.shell(f'input tap {wide // 2} {int(high * 0.45)}')
+    shot('home-1-tap', 'home-0-before')
+    time.sleep(8)
+    shot('home-2-after')
+    for name, order in (('home-3-swipe', f'input swipe {int(wide * 0.8)} {int(high * 0.5)} {int(wide * 0.2)} {int(high * 0.35)} 600'), ):
+        run = subprocess.Popen([*phone.command, 'shell', order], env=phone.env, stdin=subprocess.DEVNULL)
+        time.sleep(0.7)
+        shot(name, 'home-2-after')
+        run.wait()
+    time.sleep(6)
+    phone.shell(f'input keyevent HOME; logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
+    press(phone, 'Copy report')
+    time.sleep(1)
+    said = phone.shell('logcat -d -s atelier-report:I -v raw')
+    print('\n'.join(l for l in said.split('\n') if re.match(r'Touches|Pictures a|Calculated|Between|The app|Problem', l)))
+    felt = re.search(r'Touches felt: (\d+)', said)
+    if not felt or int(felt.group(1)) < 8:
+        sys.exit('FAILED: the picture did not feel all touches')
+    phone.shell(f'input keyevent HOME; setprop debug.atelier.fast 0; am force-stop {APP}')
+    time.sleep(6)
+    well(phone)
+
+
+def ask(folder):
+    """The senses that need a yes: first refused, then allowed. What counts is what Android itself says."""
+    phone = device()
+    if not is_set(phone):
+        sys.exit('first: phone.py try')
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def granted():
+        said = phone.shell(f'dumpsys package {APP}')
+        return sorted({n for n, yes in re.findall(r'android\.permission\.(\w+): granted=(true|false)', said) if yes == 'true'} - {'ACCESS_NETWORK_STATE'})
+
+    def recording():
+        """What Android says about who listens to the microphone: '' nobody."""
+        said = phone.shell('dumpsys audio', check=False)
+        part = said[said.find('RecordActivityMonitor'):][:6000]
+        now = [l.strip() for l in part.split('\n') if APP in l and 'session' in l and 'rec stop' not in l and 'rec start' not in l and 'rec update' not in l]
+        return ' | '.join(now)
+
+    def report():
+        phone.shell(f'logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
+        for _ in range(3):
+            if wait_for(phone, 'Copy report', 6, must=False):
+                break
+            press(phone, 'Back')
+        press(phone, 'Copy report')
+        time.sleep(1)
+        said = phone.shell('logcat -d -s atelier-report:I -v raw')
+        return '\n'.join(l for l in said.split('\n') if re.match(r' (7|8|11|17) |Asked|The app|Problem', l))
+    asked = sorted(set(re.findall(r'android\.permission\.(\w+)', phone.shell(f'dumpsys package {APP}').split('requested permissions:')[1].split('install permissions')[0])))
+    print('Android knows these wishes of the app:', ', '.join(asked))
+    if 'INTERNET' in asked or any('BACKGROUND' in a or 'FOREGROUND' in a for a in asked):
+        sys.exit('FAILED: too many permissions')
+    if granted():
+        sys.exit(f'FAILED: it already may do {granted()}')
+    phone.shell(f'logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
+    press(phone, 'More senses', then='Loudness')
+    phone.shot(folder / 'ask-1-page.png')
+    press(phone, 'Loudness', then='allow')
+    phone.shot(folder / 'ask-2-android-asks.png')
+    place = next((x, y) for t, x, y in phone.words() if re.fullmatch(r"Don.{1,6}t allow", t))
+    phone.shell(f'input tap {place[0]} {place[1]}')
+    time.sleep(4)
+    print('refused: may', granted() or 'nothing', '| microphone:', recording() or 'nobody listens')
+    phone.picture(folder / 'ask-3-refused.png')
+    well(phone)
+    for sense, yes in (('Loudness', 'While using the app'), ('Height', 'While using the app'), ('Steps', 'Allow')):
+        press(phone, sense, then=yes)
+        x, y = next((x, y) for t, x, y in phone.words() if t.lower() == yes.lower())
+        phone.shell(f'input tap {x} {y}')
+        time.sleep(4)
+        print(f'{sense} allowed: may {granted()}', flush=True)
+    phone.adb('emu', 'geo', 'fix', '8.0', '46.5', '1850', check=False)
+    time.sleep(6)
+    phone.shot(folder / 'ask-4-allowed.png')
+    print('in the window, microphone:', recording() or 'NOBODY')
+    phone.shell('input keyevent HOME')
+    time.sleep(8)
+    phone.adb('emu', 'geo', 'fix', '8.0', '46.5', '1850', check=False)
+    phone.shot(folder / 'ask-5-home.png')
+    home = recording()
+    print('as wallpaper, microphone:', home or 'NOBODY')
+    print(phone.shell(f'dumpsys activity processes {APP} | grep -iE "capabil|curProcState" | head -4', check=False).strip())
+    print(phone.shell(f'dumpsys location | grep -iE "{APP}" | head -8', check=False).strip())
+    phone.shell('input keyevent SLEEP')
+    time.sleep(4)
+    off = recording()
+    print('screen off, microphone:', off or 'nobody listens')
+    phone.shell('input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 3')
+    print(report())
+    well(phone)
+    if off:
+        sys.exit('FAILED: it listens while nobody sees the picture')
+    press(phone, 'More senses', then='Loudness')
+    for sense in ('Loudness', 'Height', 'Steps'):
+        press(phone, sense)
+        time.sleep(2)
+    print('all off again, microphone:', recording() or 'nobody listens')
+    phone.shot(folder / 'ask-6-off.png')
+    print(report())
+    phone.shell('input keyevent HOME; sleep 1; input keyevent SLEEP; sleep 12; input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 6')
+    print('later: may', granted() or 'nothing', '| still the wallpaper:', is_set(phone))
+    phone.picture(folder / 'ask-7-later.png', 20)
+    well(phone)
+    if not is_set(phone):
+        sys.exit('FAILED: it is not the wallpaper any more')
+
+
 def live(rounds):
     """Screen off and on, app in front and away, again and again. The memory must stay where it is, and the chip must get every picture back."""
     phone = device()
@@ -408,6 +574,10 @@ if __name__ == '__main__':
         morph(Path(args[1] if len(args) > 1 else BUILD / 'phone'))
     elif args[:1] == ['feel']:
         feel(Path(args[1] if len(args) > 1 else BUILD / 'phone'))
+    elif args[:1] == ['touch']:
+        touch(Path(args[1] if len(args) > 1 else BUILD / 'phone-touch'))
+    elif args[:1] == ['ask']:
+        ask(Path(args[1] if len(args) > 1 else BUILD / 'phone-ask'))
     elif args[:1] == ['live']:
         live(int(args[1]) if len(args) > 1 else 5)
     else:

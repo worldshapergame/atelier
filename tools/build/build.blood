@@ -12,6 +12,7 @@ priv const PACKAGE: str = "com.brainiac.atelier"
 priv const SDK: str = "36"
 priv const LEAST: str = "31"                 // Android 12
 priv const MAIN: str = "android/app/src/main"
+priv const PERMISSIONS: [str; 5] = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACTIVITY_RECOGNITION", "RECORD_AUDIO", "ACCESS_NETWORK_STATE"]
 priv const SHADERS: [str; 8] = ["full", "cone", "fractal", "dream", "stats", "points", "flow", "last"]
 
 /// Runs a program and gives what it says. Its whole answer is in the error if it fails.
@@ -157,6 +158,17 @@ priv fn check(apk: str, version: str, ndk: str, tools: str, java: str) needs { s
     let wanted: Vec<str> = ["name='$PACKAGE'", "versionName='$version'", "minSdkVersion:'$LEAST'", "targetSdkVersion:'$SDK'", "launchable-activity: name='$PACKAGE.AtelierActivity'", "native-code: 'arm64-v8a'"]
     for want in wanted { if !about.contains(want) { fail Broken { what: "the app lacks $want:\n$about" } } }
     if about.contains("application-isGame") { fail Broken { what: "the app calls itself a game" } }
+    // Safety: the app asks for exactly these permissions. Above all it has no INTERNET, so nothing it feels can ever leave the phone.
+    let asked = call(["$tools/aapt2", "dump", "permissions", apk.clone()])?
+    let count = 0u64
+    for line in asked.lines() {
+        if !line.contains("permission: ") && !line.contains("permission-sdk-23: ") { continue }
+        count += 1
+        let known = false
+        for p in PERMISSIONS { if line.contains("name='android.permission.$p'") { known = true } }
+        if !known { fail Broken { what: "the app may not ask for this: $line" } }
+    }
+    if count != PERMISSIONS.len() || asked.contains("INTERNET") || asked.contains("BACKGROUND") { fail Broken { what: "the permissions are not the ones that were agreed on:\n$asked" } }
     let inside = zip.Archive.from_bytes(read(apk)?) catch { _ => { fail Broken { what: "the package cannot be read" } } }
     for f in papers()? {
         let at = "assets/${if f.starts_with("docs/") { "" } else { "docs/" }}$f"
