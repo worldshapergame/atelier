@@ -93,6 +93,7 @@ pub const RGB10A2: u32 = 64
 pub const R16F: u32 = 76
 pub const RG16F: u32 = 83
 pub const R32F: u32 = 100
+pub const RGBA16F: u32 = 97
 pub const LAYOUT_READ: u32 = 5
 pub const LAYOUT_COPY: u32 = 6
 pub const LAYOUT_SHOW: u32 = 1_000_001_002

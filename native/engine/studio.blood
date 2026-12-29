@@ -34,7 +34,7 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
         gpu, canvases: [no_canvas(); 4]
         numbers: Numbers {
             time: 0.0, step: 0.0, steps: limits.steps, scale: 0.0, dream: false, place: (0.0, 0.0), detail: 0.5, sharp: 1.0
-            sense: [0.0f32; 96], fractal: [0.0f32; 192], light: [0.0f32; 160], dreams: [0.0f32; 32]
+            sense: [0.0f32; 96], fractal: [0.0f32; 192], light: [0.0f32; 160], dreams: [0.0f32; 32], block: [0.0f32; 456], before: [0.0f32; 456], before_on: 99
         }
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
         measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
@@ -71,7 +71,7 @@ pub fn Studio.draw(mut s: Studio, index: u64, wait: bool) needs { std.Unsafe, Vk
     s.numbers.place = core.jitter(i)
     s.numbers.scale = s.governor.scale
     s.numbers.steps = s.governor.steps
-    let took = s.gpu.picture(mut s.canvases[index], index, s.numbers, wait)?
+    let took = s.gpu.picture(mut s.canvases[index], index, mut s.numbers, wait)?
     s.took = took
     if took.known {
         s.measured.march.add(took.march)

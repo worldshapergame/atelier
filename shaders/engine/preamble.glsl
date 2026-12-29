@@ -3,13 +3,16 @@
 precision highp float;
 precision highp int;
 
-layout(set = 0, binding = 0) uniform Globals {
-  vec4 gRes;         // xy = size of the calculated picture, z = angle of one of its pixels, w = time in seconds
-  vec4 gMeta;        // x = number of the picture, y = most steps of a ray, z = scale (0..1), w = mode (0 dream, 1 fractal)
-  vec4 gSense[24];
-  vec4 gFractal[48];
-  vec4 gLight[40];
-};
+// `Globals` lies here twice: as it is for this picture, and as it was for the picture before. `engWhen` chooses; it is 0 all the time, except where
+// part A asks the shape where it was a moment ago, to know how it moves. The names of the contract are the ones below.
+struct EngAll { vec4 res, meta, sense[24], fractal[48], light[40]; };
+layout(set = 0, binding = 0) uniform Globals { EngAll engAll[2]; };
+int engWhen = 0;
+#define gRes (engAll[engWhen].res)          // xy = size of the calculated picture, z = angle of one of its pixels, w = time in seconds
+#define gMeta (engAll[engWhen].meta)        // x = number of the picture, y = most steps of a ray, z = scale (0..1), w = mode (0 dream, 1 fractal)
+#define gSense engAll[engWhen].sense
+#define gFractal engAll[engWhen].fractal
+#define gLight engAll[engWhen].light
 layout(set = 0, binding = 1) uniform sampler2D gPrev;   // the picture before, as it was shown
 
 // Only for part A
@@ -19,15 +22,15 @@ layout(set = 0, binding = 2) uniform Eng {
   vec4 engJit;       // xy = where in its pixel this picture is measured, zw = the same for the picture before
   vec4 engTime;      // x = seconds since the picture before, y = 1 for the first picture, z = finest detail in calculated pixels, w = how sharp
   vec4 engCone;      // xy = 1 / size of the memory of the thick rays, z = how far a thick ray reaches to the side at distance 1, w = pixels of a thick ray
-  vec4 engGuide;     // xy = size of the small grey picture, zw = size of the field of movement
+  vec4 engField;     // xy = size of the field of points, zw = size of the field of movement
   vec4 engDream[8];
 };
 layout(set = 0, binding = 3) uniform sampler2D engConeMap;
 layout(set = 0, binding = 4) uniform sampler2D engInner;
 layout(set = 0, binding = 5) uniform sampler2D engMean;
 layout(set = 0, binding = 6) uniform sampler2D engSigma;
-layout(set = 0, binding = 7) uniform sampler2D engGuideNow;
-layout(set = 0, binding = 8) uniform sampler2D engGuidePrev;
+layout(set = 0, binding = 7) uniform sampler2D engDepth;
+layout(set = 0, binding = 8) uniform sampler2D engPoints;
 layout(set = 0, binding = 9) uniform sampler2D engFlowNow;
 layout(set = 0, binding = 10) uniform sampler2D engFlowPrev;
 

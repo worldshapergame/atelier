@@ -12,8 +12,8 @@ pub const PAIRS: u64 = 2                // two of each remembered picture: the o
 @derive(Copy) pub struct Image { pub image: u64, pub memory: u64, pub view: u64, pub width: u32, pub height: u32, pub format: u32, pub bytes: u64 }
 
 /// The passes, in the order of a picture.
-@derive(Copy) pub struct Passes { pub cone: u64, pub inner: u64, pub stats: u64, pub guide: u64, pub flow: u64, pub last_screen: u64, pub last_file: u64 }
-@derive(Copy) pub struct Pipes { pub cone: u64, pub fractal: u64, pub dream: u64, pub stats: u64, pub guide: u64, pub flow: u64, pub last: u64 }
+@derive(Copy) pub struct Passes { pub cone: u64, pub inner: u64, pub stats: u64, pub points: u64, pub flow: u64, pub last_screen: u64, pub last_file: u64 }
+@derive(Copy) pub struct Pipes { pub cone: u64, pub fractal: u64, pub dream: u64, pub stats: u64, pub points: u64, pub flow: u64, pub last: u64 }
 
 pub struct Gpu {
     pub lib: u64
@@ -71,8 +71,8 @@ pub fn Gpu.open(window: bool, checked: bool) -> Gpu needs { std.Unsafe, LibC, Vk
         lib, i: zero_i, d: no_device(), instance: 0, chip: 0, device: 0, queue: 0, family: 0, name: "", software: false, stamp_bits: 0, stamp_step: 0.0, kinds: [0u32; 32], kind_count: 0, align: 256, has_past: false
         pad: Pad.open(65536), commands: 0, queries: 0, slots: [Slot { commands: 0, done: 0, busy: false, stamped: 0, pixels: 0.0, window: 0.0, canvas: 0 }; 2], now: 0, set_layout: 0, layout: 0, pool: 0, sampler: 0, sharp: 0
         numbers: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }
-        passes: Passes { cone: 0, inner: 0, stats: 0, guide: 0, flow: 0, last_screen: 0, last_file: 0 }
-        pipes: Pipes { cone: 0, fractal: 0, dream: 0, stats: 0, guide: 0, flow: 0, last: 0 }
+        passes: Passes { cone: 0, inner: 0, stats: 0, points: 0, flow: 0, last_screen: 0, last_file: 0 }
+        pipes: Pipes { cone: 0, fractal: 0, dream: 0, stats: 0, points: 0, flow: 0, last: 0 }
         taken: 0
     }
     let app = g.pad.put(VkApp { name: std.ffi.CStr.as_ptr(c"Atelier"), version: 1, api: 0x0040_1000 })
@@ -357,10 +357,10 @@ priv fn Gpu.make_shared(mut g: Gpu, window: bool) needs { std.Unsafe, VkCall } f
     g.pad.clear()
     g.passes = Passes {
         cone: g.pass([R32F], [LAYOUT_READ])?
-        inner: g.pass([RGB10A2], [LAYOUT_READ])?
+        inner: g.pass([RGB10A2, R32F], [LAYOUT_READ, LAYOUT_READ])?
         stats: g.pass([RGB10A2, RGB10A2], [LAYOUT_READ, LAYOUT_READ])?
-        guide: g.pass([R16F], [LAYOUT_READ])?
-        flow: g.pass([RG16F], [LAYOUT_READ])?
+        points: g.pass([RGBA16F], [LAYOUT_READ])?
+        flow: g.pass([RGBA16F], [LAYOUT_READ])?
         last_screen: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, if window { LAYOUT_SHOW } else { LAYOUT_COPY }])?
         last_file: g.pass([RGB10A2, R8G8B8A8], [LAYOUT_READ, LAYOUT_COPY])?
     }
@@ -398,8 +398,8 @@ pub fn Gpu.idle(mut g: Gpu) needs { std.Unsafe, VkCall } { let _ = VkCall.i_q(g.
 
 pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
     g.idle()
-    for p in [g.pipes.cone, g.pipes.fractal, g.pipes.dream, g.pipes.stats, g.pipes.guide, g.pipes.flow, g.pipes.last] { if p != 0 { VkCall.v_qqq(g.d.drop_pipeline, g.device, p, 0) } }
-    for p in [g.passes.cone, g.passes.inner, g.passes.stats, g.passes.guide, g.passes.flow, g.passes.last_screen, g.passes.last_file] { VkCall.v_qqq(g.d.drop_pass, g.device, p, 0) }
+    for p in [g.pipes.cone, g.pipes.fractal, g.pipes.dream, g.pipes.stats, g.pipes.points, g.pipes.flow, g.pipes.last] { if p != 0 { VkCall.v_qqq(g.d.drop_pipeline, g.device, p, 0) } }
+    for p in [g.passes.cone, g.passes.inner, g.passes.stats, g.passes.points, g.passes.flow, g.passes.last_screen, g.passes.last_file] { VkCall.v_qqq(g.d.drop_pass, g.device, p, 0) }
     for i in 0..SLOTS { VkCall.v_qqq(g.d.drop_fence, g.device, g.slots[i].done, 0) }
     g.drop_buffer(g.numbers)
     VkCall.v_qqq(g.d.drop_queries, g.device, g.queries, 0)
@@ -415,7 +415,7 @@ pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
 }
 
 /// The finished shaders, in the order in which `Gpu.make_pipes` wants them.
-pub const SHADERS: [str; 8] = ["full", "cone", "fractal", "dream", "stats", "guide", "flow", "last"]
+pub const SHADERS: [str; 8] = ["full", "cone", "fractal", "dream", "stats", "points", "flow", "last"]
 
 /// Makes the picture shaders. `code` holds the SPIR-V in the order of `SHADERS`.
 pub fn Gpu.make_pipes(mut g: Gpu, code: Vec<Vec<u8>>) needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
@@ -430,10 +430,10 @@ pub fn Gpu.make_pipes(mut g: Gpu, code: Vec<Vec<u8>>) needs { std.Unsafe, LibC, 
     defer { for i in 0..8 { LibC.free(at[i].0) } }
     g.pipes = Pipes {
         cone: g.pipe(at[0], at[1], g.passes.cone, 1, "the shader for thick rays")?
-        fractal: g.pipe(at[0], at[2], g.passes.inner, 1, "the fractal shader")?
-        dream: g.pipe(at[0], at[3], g.passes.inner, 1, "the dream shader")?
+        fractal: g.pipe(at[0], at[2], g.passes.inner, 2, "the fractal shader")?
+        dream: g.pipe(at[0], at[3], g.passes.inner, 2, "the dream shader")?
         stats: g.pipe(at[0], at[4], g.passes.stats, 2, "the shader for the surroundings")?
-        guide: g.pipe(at[0], at[5], g.passes.guide, 1, "the shader for the grey picture")?
+        points: g.pipe(at[0], at[5], g.passes.points, 1, "the shader for the points")?
         flow: g.pipe(at[0], at[6], g.passes.flow, 1, "the shader for the movement")?
         last: g.pipe(at[0], at[7], g.passes.last_file, 2, "the last shader")?
     }

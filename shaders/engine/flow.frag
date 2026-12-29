@@ -1,24 +1,45 @@
-// Part A: how far each part of the picture moved since the picture before (in parts of the picture). Starts from the last answer and improves it once.
-layout(location = 0) out vec2 engV;
+// Part A: how far each part of the picture moved since the picture before (xy, in parts of the picture).
+// Each point near here says: the old shape was so far away in this direction. One small shift in space that fits all of them is the movement.
+#ifndef ENG_AROUND
+#define ENG_AROUND 3
+#define ENG_FALL 0.2
+#endif
+layout(location = 0) out vec4 engV;
 void main() {
-  vec2 px = 1.0 / engGuide.xy, uv = gl_FragCoord.xy / engGuide.zw, cell = 1.0 / engGuide.zw;
-  if (engTime.y > 0.5) { engV = vec2(0.0); return; }
-  vec2 v = texture(engFlowPrev, uv).xy * 0.4;
-  v += 0.15 * (texture(engFlowPrev, uv + vec2(cell.x, 0)).xy + texture(engFlowPrev, uv - vec2(cell.x, 0)).xy + texture(engFlowPrev, uv + vec2(0, cell.y)).xy + texture(engFlowPrev, uv - vec2(0, cell.y)).xy);
-  float xx = 0.0, xy = 0.0, yy = 0.0, xe = 0.0, ye = 0.0;
-  for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++) {
-    vec2 a = uv + vec2(i, j) * px, b = a - v;
-    float w = exp(-0.09 * float(i * i + j * j));
-    float l = texture(engGuidePrev, b - vec2(px.x, 0)).r, r = texture(engGuidePrev, b + vec2(px.x, 0)).r;
-    float u = texture(engGuidePrev, b - vec2(0, px.y)).r, d = texture(engGuidePrev, b + vec2(0, px.y)).r;
-    float gx = 0.5 * (r - l), gy = 0.5 * (d - u), e = texture(engGuideNow, a).r - texture(engGuidePrev, b).r;
-    xx += w * gx * gx; xy += w * gx * gy; yy += w * gy * gy; xe += w * gx * e; ye += w * gy * e;
+  vec2 uv = gl_FragCoord.xy / engField.zw;
+  if (engTime.y > 0.5 || gMeta.w < 0.5) { engV = vec4(0.0); return; }
+  ivec2 mid = ivec2(uv * engField.xy), most = ivec2(engField.xy) - 1;
+  float xx = 0.0, yy = 0.0, zz = 0.0, xy = 0.0, xz = 0.0, yz = 0.0, near = 0.0, all = 0.0;
+  vec3 b = vec3(0.0);
+  for (int j = -ENG_AROUND; j <= ENG_AROUND; j++) for (int i = -ENG_AROUND; i <= ENG_AROUND; i++) {
+    ivec2 at = clamp(mid + ivec2(i, j), ivec2(0), most);
+    vec4 q = texelFetch(engPoints, at, 0);
+    if (q == vec4(0.0)) continue;
+    float t = texelFetch(engDepth, min(at * 2, ivec2(engIn.xy) - 1), 0).r;
+    float w = exp(-ENG_FALL * float(i * i + j * j));
+    vec3 g = q.xyz;
+    float r = q.w * t * gRes.z;                        // in the measure of the world again
+    // the shift is counted in parts of the distance, so that near and far points agree about the picture
+    g *= t;
+    w /= t * t;
+    xx += w * g.x * g.x; yy += w * g.y * g.y; zz += w * g.z * g.z; xy += w * g.x * g.y; xz += w * g.x * g.z; yz += w * g.y * g.z;
+    b -= w * g * r;
+    all += w * t * t; near += w * t * t * t;
   }
-  float soft = 0.002;                                   // where nothing can be seen, believe the neighbours
-  xx += soft; yy += soft;
-  float det = xx * yy - xy * xy;
-  vec2 dv = -vec2(yy * xe - xy * ye, xx * ye - xy * xe) / det;      // in pixels of the grey picture
-  float l = length(dv);
-  dv *= min(1.0, 1.5 / max(l, 1e-6));
-  engV = v + dv * px;
+  if (all < 0.5) { engV = vec4(0.0); return; }         // sky
+  // Where the points do not say enough, the movement of the picture before counts.
+  vec2 old = texture(engFlowPrev, uv).xy;
+  vec2 side = engIn.xy * gRes.z;                       // how much the picture covers at distance 1
+  float soft = 0.01 * (xx + yy + zz) + 1e-6;
+  b += soft * vec3(-old.x * side.x, old.y * side.y, 0.0);
+  xx += soft; yy += soft; zz += soft;
+  vec3 c0 = vec3(yy * zz - yz * yz, xz * yz - xy * zz, xy * yz - xz * yy);
+  float det = xx * c0.x + xy * c0.y + xz * c0.z;
+  vec3 s = vec3(dot(c0, b), dot(vec3(c0.y, xx * zz - xz * xz, xy * xz - xx * yz), b), dot(vec3(c0.z, xy * xz - xx * yz, xx * yy - xy * xy), b)) / det;
+  // from a shift in space to a shift in the picture: where was the point that is here now
+  vec2 q = (uv - 0.5) * side * vec2(1.0, -1.0);
+  vec2 was = (q + s.xy) / max(1.0 + s.z, 0.1);
+  vec2 v = (q - was) / side * vec2(1.0, -1.0);
+  float l = length(v);
+  engV = vec4(v * min(1.0, 0.03 / max(l, 1e-9)), near / all, 1.0);
 }

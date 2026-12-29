@@ -17,6 +17,7 @@ pub struct Phone {
     warm_at: i64
     begun: i64                          // of the statistics
     pictures: u64
+    rest: i64                           // no picture before this time: only for chips made of software, so that the virtual phone of the tests can breathe
 }
 
 priv fn read_shader(droid: Android, manager: u64, i: u64) -> Vec<u8> needs { std.Unsafe, Droid } {
@@ -26,7 +27,7 @@ priv fn read_shader(droid: Android, manager: u64, i: u64) -> Vec<u8> needs { std
         2 => droid.asset(manager, c"shaders/fractal.spv")
         3 => droid.asset(manager, c"shaders/dream.spv")
         4 => droid.asset(manager, c"shaders/stats.spv")
-        5 => droid.asset(manager, c"shaders/guide.spv")
+        5 => droid.asset(manager, c"shaders/points.spv")
         6 => droid.asset(manager, c"shaders/flow.spv")
         _ => droid.asset(manager, c"shaders/last.spv")
     }
@@ -47,7 +48,7 @@ priv fn begin(env: u64, assets: u64, seed: u32) -> u64 needs { std.Unsafe, LibC,
     let thermal = if droid.thermal != 0 && droid.headroom != 0 { Droid.q_(droid.thermal) } else { 0 }
     let p = Phone {
         studio, droid, hurry: Hurry.new(), pad, seen: [false; 4], windows: [0u64; 4], failed: "", model, system
-        thermal, warm: 0.0, warm_at: 0, begun: 0, pictures: 0
+        thermal, warm: 0.0, warm_at: 0, begun: 0, pictures: 0, rest: 0
     }
     p.pad.clear()
     match std.hot.try_box_new(p) { .Ok(h) => h, .Err(_) => 0 }
@@ -77,6 +78,7 @@ priv fn Phone.fail_with(mut p: Phone, what: str, code: i32) needs { std.Unsafe, 
 }
 
 priv fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
+    if now < p.rest { return }
     let begun = std.perf.now_ns()
     let gap = now - p.studio.clock.last_beat()
     if p.studio.clock.tick(now) { p.studio.measured.missed += 1 }
@@ -91,6 +93,7 @@ priv fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Dr
         p.studio.draw(i, false)?
     }
     p.pictures += 1
+    if p.studio.gpu.software { p.rest = now + std.num.min(((p.studio.took.march + p.studio.took.help + p.studio.took.last) * 2.0e6).to_i64(), 500_000_000) }
     let cpu = (std.perf.now_ns() - begun).to_i64()
     p.studio.measured.cpu.add((cpu.to_f64() / 1.0e6).to_f32())
     let gpu = p.studio.took.march + p.studio.took.help + p.studio.took.last
