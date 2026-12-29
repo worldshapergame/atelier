@@ -1,0 +1,180 @@
+/// The dreamer: invents fractals from the random stream. It knows operations and sensible sizes, no fractal by name.
+namespace fractal
+
+/// How a level makes things larger. Two of them take turns in a fractal, each invented by itself.
+@derive(Copy, Eq, Show)
+pub enum Way { Mirrors, Returning, Rooms, Square, Bulb }
+
+pub fn Way.tag(w: Way) -> u32 {
+    match w { .Mirrors => 0, .Returning => 1, .Rooms => 2, .Square => 3, .Bulb => 4 }
+}
+
+priv fn any_way(mut r: Rand) -> Way {
+    let x = r.unit()
+    if x < 0.34 { .Mirrors } else if x < 0.54 { .Returning } else if x < 0.70 { .Rooms } else if x < 0.87 { .Square } else { .Bulb }
+}
+
+/// A direction that mirrors like: often one of the simple ones, that give order, sometimes any.
+priv fn mirror(mut r: Rand) -> V3 {
+    let x = r.unit()
+    let (s, t) = (r.sign(), r.sign())
+    let n = v3(1.0, s, 0.0)
+    if x < 0.3 { n = v3(1.0, s, 0.0) } else if x < 0.45 { n = v3(1.0, s, t) } else if x < 0.6 {
+        // a corner of the five-sided world
+        n = v3(1.0, s * 1.618034, t * 0.618034)
+    } else {
+        n = r.direction()
+    }
+    match r.pick(3) {
+        0 => n.unit(),
+        1 => v3(n.y, n.z, n.x).unit(),
+        _ => v3(n.z, n.x, n.y).unit(),
+    }
+}
+
+/// A turn: often none, a simple one or a small one, sometimes any.
+priv fn some_turn(mut r: Rand) -> Quat {
+    let x = r.unit()
+    if x < 0.2 { return STILL }
+    if x < 0.65 { return r.turn(0.5) }
+    if x < 0.8 { return Quat.around(mirror(mut r), std.f32.PI * 0.5) }
+    r.turn(std.f32.PI)
+}
+
+/// Mirrors at the sides: per axis a mirror through the middle, a box, one side only, or nothing.
+priv fn sides(mut r: Rand, mut s: Step, middle: f32, box: f32, size: f32) {
+    let same = r.chance(0.45)
+    let lo: [f32; 3] = [-OPEN, -OPEN, -OPEN]
+    let hi: [f32; 3] = [OPEN, OPEN, OPEN]
+    let x = r.unit()
+    let half = size * r.between(0.7, 1.3)
+    let off = size * r.between(-0.15, 0.3) * (if r.chance(0.5) { 1.0 } else { 0.0 })
+    for i in 0..3u64 {
+        if !same {
+            x = r.unit()
+            half = size * r.between(0.6, 1.4)
+        }
+        if x < middle {
+            lo[i] = -off
+        } else if x < middle + box {
+            lo[i] = -half
+            hi[i] = half
+        } else if x < middle + box + 0.1 {
+            hi[i] = half
+        }
+    }
+    s.lo = v3(lo[0], lo[1], lo[2])
+    s.hi = v3(hi[0], hi[1], hi[2])
+}
+
+priv fn second_mirror(mut r: Rand, mut s: Step) {
+    s.kind = 6
+    s.a = mirror(mut r).scale(std.f32.sqrt(2.0))
+    s.w = r.between(-0.1, 0.25) * std.f32.sqrt(2.0)
+}
+
+/// One level that grows in the given way.
+priv fn dream_step(mut r: Rand, way: Way) -> Step {
+    let s = PLAIN
+    s.turn = some_turn(mut r)
+    if r.chance(0.6) {
+        s.n = mirror(mut r)
+        s.d = r.between(-0.1, 0.3)
+    }
+    match way {
+        .Mirrors => {
+            sides(mut r, mut s, 0.7, 0.15, 1.0)
+            if r.chance(0.6) { second_mirror(mut r, mut s) }
+            if r.chance(0.35) {
+                s.r2 = r.between(0.5, 1.4)
+                s.most = r.between(0.4, 1.6)
+            }
+            s.grow = r.between(0.65, 1.55)
+            let lean = v3(r.between(0.3, 1.0), r.between(0.3, 1.0), r.between(0.3, 1.0))
+            if r.chance(0.35) { lean = v3(1.0, 1.0, 1.0) }
+            let far = (pow2(s.grow) - 1.0) * r.between(0.8, 1.15)
+            s.shift = lean.scale(-far)
+        }
+        .Returning => {
+            sides(mut r, mut s, 0.1, 0.8, 1.0)
+            s.d = OPEN
+            if r.chance(0.25) { s.d = r.between(0.1, 0.8) }
+            s.r2 = r.between(0.7, 1.5)
+            s.most = r.between(1.0, 3.2)
+            s.grow = r.between(0.55, 1.5)
+            if r.chance(0.6) {
+                s.flip = -1.0
+                s.turn = s.turn.after(Quat.around(v3(1.0, 0.0, 0.0), std.f32.PI))
+            }
+            s.add = 1.0
+            if r.chance(0.3) {
+                s.add = r.between(0.0, 0.6)
+                s.shift = r.direction().scale(r.between(0.2, 1.4))
+            }
+        }
+        .Rooms => {
+            s.kind = 3
+            let h = r.between(0.8, 1.2)
+            s.a = v3(h, h, h)
+            if r.chance(0.5) { s.a = v3(r.between(0.6, 1.3), r.between(0.6, 1.3), r.between(0.6, 1.3)) }
+            s.r2 = r.between(0.9, 1.5)
+            s.least = -4.0
+            s.most = 6.0
+            s.grow = 0.0
+            s.d = OPEN
+            s.turn = if r.chance(0.5) { STILL } else { r.turn(0.4) }
+            if r.chance(0.5) { s.shift = r.direction().scale(r.between(0.0, 0.5)) }
+        }
+        .Square => {
+            s.kind = 1
+            s.w = 1.0
+            s.a = mirror(mut r)
+            sides(mut r, mut s, 0.55, 0.05, 1.2)
+            s.grow = r.between(-0.1, 0.35)
+            s.add = if r.chance(0.5) { 1.0 } else { 0.0 }
+            s.shift = r.direction().scale(r.between(0.1, 0.9) * (if s.add > 0.5 { 0.5 } else { 1.0 }))
+        }
+        .Bulb => {
+            s.kind = 2
+            s.w = 1.0
+            s.a = v3(1.0, 0.0, 0.0)
+            sides(mut r, mut s, 0.2, 0.05, 1.2)
+            s.grow = r.between(-0.05, 0.25)
+            s.add = if r.chance(0.6) { 1.0 } else { 0.0 }
+            s.shift = r.direction().scale(r.between(0.1, 0.8) * (if s.add > 0.5 { 0.4 } else { 1.0 }))
+        }
+    }
+    s
+}
+
+/// Which two ways a fractal uses.
+@derive(Copy, Eq)
+pub struct Ways { pub a: Way, pub b: Way }
+
+/// Invents a fractal. It still has no measured size and no place to look from.
+pub fn dream(seed: u64) -> (Genome, Ways) {
+    let r = Rand.new(seed)
+    let ways = Ways { a: any_way(mut r), b: .Mirrors }
+    let alike = r.chance(0.4)
+    ways.b = if alike { ways.a } else { any_way(mut r) }
+    let a = dream_step(mut r, ways.a)
+    let b = if r.chance(if alike { 0.55 } else { 0.0 }) { a } else { dream_step(mut r, ways.b) }
+    let grows = ways.a is .Square | .Bulb || ways.b is .Square | .Bulb
+    let back = ways.a is .Returning || ways.b is .Returning
+    let stone = v3(0.0, 0.0, 0.0)
+    let round = r.between(0.0, 0.3)
+    if r.chance(0.6) { stone = v3(r.between(0.0, 0.6), r.between(0.0, 0.6), r.between(0.0, 0.6)) }
+    if ways.a is .Rooms || ways.b is .Rooms {
+        // endless rooms need something in them: a sheet, a rod or a ball
+        round = r.between(0.0, 0.05)
+        stone = match r.pick(3) {
+            0 => v3(OPEN, 0.0, OPEN),
+            1 => v3(OPEN, 0.0, 0.0),
+            _ => v3(0.3, 0.3, 0.3),
+        }
+    }
+    if grows { round = 1.0 }
+    let whole = Whole { stone, round, radius: 1.0, away: if back || grows { 6.0 } else { 4.0 }, power: if grows { 1.0 } else { 0.0 }, trust: 0.6 }
+    let g = Genome { seed, a, b, whole, view: View { eye: v3(0.0, 0.0, -2.0), turn: STILL, zoom: 4.0 } }
+    (g, ways)
+}

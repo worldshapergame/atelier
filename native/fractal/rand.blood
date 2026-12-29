@@ -1,0 +1,44 @@
+/// The random stream everything is dreamt from. The same seed always gives the same endless journey.
+namespace fractal
+
+@derive(Copy)
+pub struct Rand { priv s: u64 }
+
+@overflow(wrap)
+pub fn Rand.new(seed: u64) -> Rand {
+    let r = Rand { s: seed * 0x9e37_79b9_7f4a_7c15 + 0x1234_5678_9abc_def1 }
+    let _ = r.bits()
+    let _ = r.bits()
+    r
+}
+
+@overflow(wrap)
+pub fn Rand.bits(mut r: Rand) -> u32 {
+    let old = r.s
+    r.s = old * 6364136223846793005 + 1442695040888963407
+    let x: u32 = ((old >> 18 ^ old) >> 27).to_u32()
+    x.rotate_right((old >> 59).to_u32())
+}
+
+/// Evenly from 0 up to 1.
+pub fn Rand.unit(mut r: Rand) -> f32 { (r.bits() >> 8).to_f32() * 5.960464477539063e-8 }
+pub fn Rand.between(mut r: Rand, a: f32, b: f32) -> f32 { a + (b - a) * r.unit() }
+pub fn Rand.chance(mut r: Rand, p: f32) -> bool { r.unit() < p }
+/// One of 0 .. n - 1.
+pub fn Rand.pick(mut r: Rand, n: u32) -> u32 { r.bits() % n }
+pub fn Rand.sign(mut r: Rand) -> f32 { if r.chance(0.5) { 1.0 } else { -1.0 } }
+
+/// A direction, none more likely than another.
+pub fn Rand.direction(mut r: Rand) -> V3 {
+    let z = r.between(-1.0, 1.0)
+    let a = r.between(0.0, std.f32.TAU)
+    let c = (1.0 - z * z).max(0.0).sqrt()
+    let (sn, cs) = std.f32.sin_cos(a)
+    V3 { x: c * cs, y: c * sn, z }
+}
+
+/// A turn around a direction by at most `most` radians.
+pub fn Rand.turn(mut r: Rand, most: f32) -> Quat {
+    let axis = r.direction()
+    Quat.around(axis, r.between(-most, most))
+}
