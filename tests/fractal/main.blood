@@ -332,7 +332,7 @@ priv fn ticks(seed: u64, seconds: u64) needs { std.sys.Stdio } {
         fractal.fractal_update(mut s, fractal.FractalInputs { time, sense, pixel_angle: 0.0009, seed: seed.to_u32() })
         fractal.fractal_fill(s, mut g)
         took.push(std.perf.now_ns().to_i64() - a)
-        if first == 0 && fractal.fractal_where(s).planned > 0 { first = tick.to_i64() }
+        if first == 0 && fractal.fractal_where(s).passed > 0 { first = tick.to_i64() }
     }
     took.sort()
     let n = took.len()

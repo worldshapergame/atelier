@@ -157,6 +157,10 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
     let longest: u64 = 0        // pictures with nothing planned and the way at its end
     let hands: u64 = 0
     let (tired, tiredest, false_, falsest, toil): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)    // rays that give up the way part A follows them, and how much of the picture is wrong because of that
+    let album: Vec<Seen> = []
+    let album_at: Vec<u64> = []
+    let again: u64 = 0          // looks that show nearly what another one showed long before
+    let nearest: f32 = 1.0
     let thin: u64 = 0           // seconds with less than a third of the picture filled
     let (near, aside): (f32, f32) = (9.0, 0.0)
     let close: u64 = 0          // pictures with something very close to the eye
@@ -236,6 +240,18 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
                     dull += 1
                     told.push("\n  dull at ${ticks / 120} s: part ${at.part} ${at.from.name()} to ${at.to.name()} filled ${a.cover}, the judge had seen ${v.cover} when it gave up, busy ${v.busy} quiet ${v.quiet} relief ${v.relief} open ${v.open} grit ${v.grit}")
                 }
+                // was there a picture like this before? Not counting the last minute
+                let same: f32 = 1.0
+                let when: u64 = 0
+                for i in 0..album.len() {
+                    if album_at[i] + 60 > ticks / 120 { continue }
+                    let c = change(album[i], a)
+                    if c < same { same = c; when = album_at[i] }
+                }
+                if same < 0.4 { again += 1; told.push("\n  again at ${ticks / 120} s: like ${when} s, only ${same} of it is different. ${at.from.name()} to ${at.to.name()} part ${at.part}") }
+                if same < nearest { nearest = same }
+                album.push(a.clone())
+                album_at.push(ticks / 120)
                 if kept is .Some(k) {
                     let moved = change(k, a)
                     if moved < least_change { least_change = moved }
@@ -251,6 +267,7 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
     }
     tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs at most ${hand} more than the picture after\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}
   nearest thing at least ${near} away, below 0.18 in ${close} of ${ticks} pictures, the eye stepped aside by at most ${aside}, less than a third filled for ${thin} seconds
+  seen again: ${again} looks, the most alike two are still different in ${nearest} of the picture
   as part A follows rays, 96 steps: gave up mean ${tired / looks.max(1.0)}, most ${tiredest}. Wrong part of the picture: mean ${false_ / looks.max(1.0)}, most ${falsest}. Most steps for a mean ray ${toil}
   in endless rooms ${halls} looks, dull ${dull_halls}, mean score ${hall_score / halls.to_f32().max(1.0)}${told}")
 }
