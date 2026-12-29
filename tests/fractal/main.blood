@@ -307,7 +307,7 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
         most = std.num.max(most, rays)
         all += rays
     }
-    told.push("\n${plan.returns} times back, ${plan.olds} old ones asked; two in a row share ${shared} of their surface, at most ${most_shared}")
+    told.push("\n${plan.returns} times back, ${plan.drops} dropped, ${plan.olds} old ones asked; two in a row share ${shared} of their surface, at most ${most_shared}")
     told.push("\nseed $seed: rays each ${all / n}, most $most, dreams ${plan.number}, lost at each stage:")
     for x in plan.lost { told.push(" $x") }
     for lead in [1u64, 2, 4, 8, 16] {

@@ -155,6 +155,8 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
     let hall_score: f32 = 0.0
     let passed: u64 = 0
     let longest: u64 = 0        // pictures with nothing planned and the way at its end
+    let (at_first, bare): (u64, u64) = (0, 0)     // those of them before the first way, and all pictures with nothing in store
+    let (back, dropped): (u32, u32) = (0, 0)
     let hands: u64 = 0
     let (tired, tiredest, false_, falsest, toil): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)    // rays that give up the way part A follows them, and how much of the picture is wrong because of that
     let album: Vec<Seen> = []
@@ -172,7 +174,10 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
         fractal.fractal_update(mut s, fractal.FractalInputs { time, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
         ticks += 1
         let at = fractal.fractal_where(s)
-        if at.part >= 1.0 { longest += 1 }
+        if at.part >= 1.0 { longest += 1; if at.passed == 0 { at_first += 1 } }
+        if at.planned == 0 { bare += 1 }
+        back = at.returns
+        dropped = at.drops
         if at.near < near { near = at.near }
         if at.full < 0.3 && ticks % 120 == 0 { thin += 1 }
         if at.near < 0.18 { close += 1 }
@@ -265,7 +270,7 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: 
             }
         }
     }
-    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs at most ${hand} more than the picture after\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}
+    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan, ${at_first} of them at the start, nothing in store in ${bare}, went back ${back} times, dropped ${dropped}\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs at most ${hand} more than the picture after\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}
   nearest thing at least ${near} away, below 0.18 in ${close} of ${ticks} pictures, the eye stepped aside by at most ${aside}, less than a third filled for ${thin} seconds
   seen again: ${again} looks, the most alike two are still different in ${nearest} of the picture
   as part A follows rays, 96 steps: gave up mean ${tired / looks.max(1.0)}, most ${tiredest}. Wrong part of the picture: mean ${false_ / looks.max(1.0)}, most ${falsest}. Most steps for a mean ray ${toil}
