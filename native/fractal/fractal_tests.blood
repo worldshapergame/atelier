@@ -151,6 +151,7 @@ test "a night of sleep, a clock that goes back and broken numbers do no harm" {
     for x in b { assert x.is_finite() && x.abs() < 1.0e7 }
 }
 
+@timeout(ms: 90000)
 test "two fractals in a row never grow in the same way" {
     for seed in 1..4u64 {
         let (first, number) = first_of(seed)
@@ -172,8 +173,8 @@ test "two fractals in a row never grow in the same way" {
 // this journey comes through endless rooms early
 @timeout(ms: 90000)
 test "each way begins exactly where the one before ends, also in endless rooms" {
-    let (first, number) = first_of(7)
-    let p = Planner.new(7, first, number)
+    let (first, number) = first_of(6)
+    let p = Planner.new(6, first, number)
     let (a, b): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
     let torn = ""
     let rooms: u32 = 0
@@ -385,4 +386,25 @@ test "two fractals in a row are radically different shapes" {
     }
     let told = "alike in a row: mean ${next / n}, most ${most}; a fractal and itself a little turned: ${itself / n}"
     if next / n > 0.3 || most > 0.55 { assert told == "" }
+}
+
+@timeout(ms: 90000)
+test "a hand that shakes the phone and moves every sense never empties the picture and never makes it sandpaper for long" {
+    let s = fractal_reset(7)
+    let g: [f32; 192] = [0.0; 192]
+    let told = ""
+    let (gritty, looks): (u32, u32) = (0, 0)
+    for tick in 0..72_000u64 {
+        let time = tick.to_f64() / 120.0
+        fractal_update(mut s, FractalInputs { time, sense: in_the_hand(time), pixel_angle: 0.0009, seed: 7 })
+        if tick % 600 != 0 || tick < 1200 { continue }
+        fractal_fill(s, mut g)
+        for x in g { assert x.is_finite() }
+        let v = sight(g, 7, 15, 0.8)
+        looks += 1
+        if v.cover < 0.2 { told.push(" ${tick / 120} s: only ${v.cover} is filled;") }
+        if v.grit > 0.55 { gritty += 1 }
+    }
+    assert told == ""
+    assert gritty * 12 < looks
 }

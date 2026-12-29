@@ -1,0 +1,26 @@
+/// For tests and measurements only: made-up readings of a phone that is carried about.
+namespace fractal
+
+/// A phone in a hand, on the way through a day: every channel says something, and most of them change.
+pub fn in_the_hand(t: f64) -> [f32; 96] {
+    let s: [f32; 96] = [0.0; 96]
+    for c in 0..24u64 {
+        for j in 0..3u64 {
+            let k = (c * 3 + j).to_f64()
+            // each with a rhythm of its own, from seconds to minutes, around a middle of its own
+            let period = 3.0 + (k * 7.31) % 90.0
+            let x = t / period + k * 0.37
+            s[c * 4 + j] = 0.35 * std.f32.sin(((x - x.floor()) * std.f64.TAU).to_f32()) + 0.35 * std.f32.sin((k * 2.4).to_f32())
+        }
+        s[c * 4 + 3] = 1.0
+    }
+    // how it is held, slowly turning
+    let half = 0.35 * std.f32.sin((t % 41.0 / 41.0 * std.f64.TAU).to_f32())
+    s[20] = std.f32.sin(half)
+    s[21] = 0.0
+    s[22] = 0.0
+    s[23] = std.f32.cos(half)
+    for (i, period) in [(52u64, 60.0f64), (53, 3600.0), (54, 86400.0)] { s[i] = (t / period - (t / period).floor()).to_f32() }
+    s[55] = 0.99
+    s
+}

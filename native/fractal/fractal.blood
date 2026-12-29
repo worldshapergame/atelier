@@ -10,7 +10,7 @@ pub const SPAN: f32 = 200.0
 /// How many rays the planner may use for each picture. It rests once its plan is full.
 pub const RAYS: u32 = 8
 /// And how many while nothing is planned at all, as in the first seconds.
-pub const HASTE: u32 = 64
+pub const HASTE: u32 = 96
 
 pub struct FractalInputs {
     pub time: f64           // seconds, from any start
@@ -27,6 +27,11 @@ pub struct FractalState {
     priv last: f64
     priv begun: bool
     priv feel: Feel
+    priv felt: Touch        // what the phone feels now, as a touch
+    priv shy: f32           // how much of it is held back, because something is close to the eye or nothing is left to see. 0 to 1
+    priv waits: f32         // 1 while it waits for the next way
+    priv seen: u32          // what the last feelers met, one bit each
+    priv feeler: u32
     priv passed: u64        // how many fractals it has left behind
     priv aside: V3          // how far the eye has stepped aside from what came close to it
     priv going: V3          // and how fast it does
@@ -37,7 +42,7 @@ pub fn fractal_reset(seed: u32) -> FractalState {
     let (first, number) = first_of(seed.to_u64())
     let plan = Planner.new(seed.to_u64(), first, number)
     let way = Way.Plan.new(first, first, false)
-    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
+    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), felt: UNTOUCHED, shy: 0.0, waits: 0.0, seen: 0xff_ffff, feeler: 0, passed: 0, aside: v3(0.0, 0.0, 0.0), going: v3(0.0, 0.0, 0.0) }
 }
 
 /// Goes on to `inputs.time`.
@@ -49,7 +54,10 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
     s.begun = true
     s.clock += dt
     s.feel.update(inputs.sense, dt.to_f32())
-    s.plan.felt = s.feel.touch()
+    s.felt = s.feel.touch()
+    // the planner reckons with what stays: how full the battery is, what time it is, how the phone lies
+    let slow = 1.0 - std.f32.exp(-dt.to_f32() / 40.0)
+    s.plan.felt = s.plan.felt.scale(1.0 - slow).plus(s.felt.scale(slow))
     s.plan.work(if s.plan.waiting == 0 { HASTE } else { RAYS })
     s.u += dt.to_f32() / (SPAN * s.way.long)
     if s.u >= 1.0 {
@@ -58,14 +66,16 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
             s.u = 0.0
             s.passed += 1
         } else {
-            s.u = 1.0       // the next one is not found yet: this one lives on
+            s.u = 1.0       // the next one is not found yet: this one lives on, and breathes deeper
         }
     }
+    s.waits += ((if s.u >= 1.0 { 1.0 } else { 0.0 }) - s.waits) * (1.0 - std.f32.exp(-dt.to_f32() / 4.0))
     s.step_aside(dt.to_f32())
 }
 
-/// The planner keeps the eye off every wall, but it cannot know what the phone will feel. When something comes closer than
-/// `NEAR`, the eye gives way, the faster the closer it is, and goes back slowly afterwards.
+/// The planned way is free of walls and never empty, but it cannot know what the phone will feel. When something comes
+/// closer than `NEAR`, or less than half of the picture is filled, what the phone feels steps back, towards the way that is proven,
+/// and the eye gives way a little. Both return slowly.
 priv fn FractalState.step_aside(mut s: FractalState, dt: f32) {
     let g: [f32; 192] = [0.0; 192]
     s.way.write(s.way.at(s.u), touch_now(s), mut g)
@@ -75,8 +85,17 @@ priv fn FractalState.step_aside(mut s: FractalState, dt: f32) {
         // where there is more room. In the middle between two walls that is nowhere, and it stays
         let e: f32 = 0.06
         let room = v3(open_at(g, v3(e, 0.0, 0.0)) - open_at(g, v3(-e, 0.0, 0.0)), open_at(g, v3(0.0, e, 0.0)) - open_at(g, v3(0.0, -e, 0.0)), open_at(g, v3(0.0, 0.0, e)) - open_at(g, v3(0.0, 0.0, -e)))
-        go = go.add(room.scale(0.5 / e * (NEAR - d).min(0.3)))
+        go = go.add(room.scale(0.5 / e * (NEAR - d).min(0.3)).at_most(0.1))
     }
+    // One ray per picture, each to another part of it: is there still enough to see?
+    let (i, j) = (s.feeler % 4, s.feeler / 4)
+    let ray = march(g, v3((i.to_f32() / 3.0 - 0.5) * 0.46, (j.to_f32() / 5.0 - 0.5) * 1.0, 1.0).unit(), 0.004, 60)
+    let bit = 1u32 << s.feeler
+    s.seen = if ray.hit { s.seen | bit } else { s.seen ^ (s.seen & bit) }
+    s.feeler = (s.feeler + 7) % 24
+    let full = s.seen.popcount().to_f32() / 24.0
+    let hold = ((NEAR - d) / (0.6 * NEAR)).max((0.5 - full) / 0.25).max(0.0).min(1.0)
+    s.shy += (hold - s.shy) * (1.0 - std.f32.exp(-dt / (if hold > s.shy { 0.5 } else { 6.0 })))
     s.going = s.going.add(go.sub(s.going).scale(1.0 - std.f32.exp(-dt / 0.12)))
     s.aside = s.aside.add(s.going.scale(dt))
 }
@@ -93,7 +112,11 @@ priv fn free(g: [f32; 192]) -> f32 { open_at(g, v3(0.0, 0.0, 0.0)) }
 
 /// Everything that touches the shape now. The inner life goes with the journey, so that the planner knows it before. Only its breath has a clock of its own.
 priv fn touch_now(s: FractalState) -> Touch {
-    s.way.life(s.way.at(s.u)).plus(breath(s.clock)).plus(s.plan.felt).plus(stepped(s.aside))
+    let u = s.way.at(s.u)
+    // shy: from what it feels towards what it felt when this was planned
+    let k = 0.9 * s.shy
+    let halls = s.way.strength(u)
+    s.way.life(u).plus(breath(s.clock).scale(1.0 + 4.0 * s.waits)).plus(s.felt.scale(halls * (1.0 - k))).plus(s.way.known(u).scale(halls * k)).plus(stepped(s.aside))
 }
 
 /// The eye and what it looks at, both moved, so that it looks the same way.
