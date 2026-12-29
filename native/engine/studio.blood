@@ -36,7 +36,7 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
     Studio {
         gpu, canvases: [no_canvas(); 4]
         numbers: Numbers {
-            time: 0.0, step: 0.0, steps: limits.steps, scale: 0.0, dream: false, place: (0.0, 0.0), detail: 0.5, sharp: 1.0
+            time: 0.0, step: 0.0, pace: 0.0, late: 0.0, steps: limits.steps, scale: 0.0, dream: false, place: (0.0, 0.0), detail: 0.5, sharp: 1.0
             sense: [0.0f32; 96], fractal: [0.0f32; 192], light: [0.0f32; 160], dreams: [0.0f32; 32], block: [0.0f32; 456], before: [0.0f32; 456], before_on: 99
         }
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
@@ -54,6 +54,9 @@ pub fn Studio.advance(mut s: Studio) {
     let time = s.clock.seconds
     s.numbers.time = time.to_f32()
     s.numbers.step = s.clock.step.to_f32()
+    // one late picture does not count, only a slow phone
+    s.numbers.pace += (s.numbers.step - s.numbers.pace) * 0.1
+    s.numbers.late = std.f32.clamp((std.f32.min(s.numbers.step, s.numbers.pace) - 0.034) * 12.0, 0.0, 1.0)
     if s.senses != 0 {
         senses.senses_update(s.senses, time)
         senses.senses_fill(s.senses, mut s.numbers.sense)

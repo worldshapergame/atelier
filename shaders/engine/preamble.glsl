@@ -27,7 +27,7 @@ layout(set = 0, binding = 2) uniform Eng {
   vec4 engTime;      // x = seconds since the picture before, y = 1 for the first picture, z = finest detail in calculated pixels, w = how sharp
   vec4 engCone;      // xy = 1 / size of the memory of the thick rays, z = how far a thick ray reaches to the side at distance 1, w = pixels of a thick ray
   vec4 engField;     // xy = size of the field of points, zw = size of the field of movement
-  vec4 engBefore;    // xy = size of the calculated picture before, in parts of the memory it lies in; z = how much nearer the shape may have come since then
+  vec4 engBefore;    // xy = size of the calculated picture before, in parts of the memory it lies in; z = how much nearer the shape may have come since then, w = 0: many pictures make up what is seen, 1: they come so slowly that each stands for itself
   vec4 engDream[8];
 };
 layout(set = 0, binding = 3) uniform sampler2D engConeMap;

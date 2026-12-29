@@ -75,8 +75,10 @@ The times go to the governor and, every 30 pictures, to the senses (channel 16: 
 them fill one large picture. So the engine makes C's number for this (`gLight[35].w`) smaller by the share of the pixels that are calculated, `(I / S)²`.
 The large picture comes closer to the best possible one (table below).
 
-**On a slow phone** the picture before is of another moment. From 34 ms between two pictures on, the new one counts more and more, and it is spread softly
-between the measured points. Without this, a grid of dots showed at 4 pictures a second. At 30 pictures a second and more nothing changes.
+**On a slow phone** the picture before is of another moment, and there are not many of them to put together. When pictures usually come more than 34 ms
+apart, each one counts more and more by itself: it is spread softly between the measured points, and the shape and the light leave out what is finer than
+its pixels. Without this, a grid of dots and sparkling points showed at 4 pictures a second. At 30 pictures a second and more nothing changes, and a
+single late picture does not count.
 
 **The finished shaders** are kept in the `code_cache` folder of the app, with a checksum, so the next start does not have to make them again.
 
@@ -103,7 +105,24 @@ The engine tells Android how long each picture takes (performance hints), so the
 
 A computer without a graphics chip did this, so **the times say nothing about a real phone**. That is what "Copy report" in the app is for.
 
-@@TABLE@@
+| What | Result |
+|---|---|
+| Tests in the merged whole | part A 18, B 13, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
+| Virtual phone, Android 16, the same APK | @@PHONE@@ |
+| Memory while the screen went off and on and the app came and went | @@MEMORY@@ |
+| A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
+| Pictures on the chip | 11 MB for a window of 720 x 1560 |
+| Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
+| Large picture out of small ones, compared with the best possible picture (SSIM, 1 = equal), three moments | 0.71 / 0.65 / 0.75; without the smaller number for detail 0.67 / 0.64 / 0.69 |
+| The same on a slow phone | 4 pictures a second, scale 0.10: no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
+| Colours over 10 minutes, three journeys, red / green / blue of 100 | 39.0 / 38.6 / 38.8, 28.8 / 28.4 / 28.0, 23.5 / 23.4 / 23.5 |
+| Colours of the Dream over 24 moments, red / green / blue of 255 | 76.5 / 73.2 / 75.0 |
+| Rays that stop after 96 steps instead of 1500 tiny ones | up to 0.6 % of a picture is different in four of five moments; see "For the other parts" for the fifth. Not measured again with the newest part B |
+| Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
+| Looks at the shape for one ray (measured with 0.2.0 and an earlier part B) | 20 before, 9 now |
+| Size | APK 0.7 MB, engine in it 0.55 MB |
+
+Still open, because only the real phone can answer it: speed, warmth, how much battery it takes, and how much of the start the kept shaders save.
 
 Pictures: `images/`, the newest has the highest number.
 

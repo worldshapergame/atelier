@@ -10,6 +10,8 @@ pub const OWN: u64 = 240                // bytes of `Eng`
 pub struct Numbers {
     pub time: f32
     pub step: f32
+    pub pace: f32                       // the usual step
+    pub late: f32                       // 0: pictures come fast, many of them make up what is seen. 1: so slowly that each stands for itself
     pub steps: f32
     pub scale: f32                      // wanted size of the calculated picture, 1 = the whole window
     pub dream: bool
@@ -213,10 +215,14 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     for i in 0..96 { n.block[8 + i] = n.sense[i] }
     for i in 0..192 { n.block[104 + i] = n.fractal[i] }
     for i in 0..160 { n.block[296 + i] = n.light[i] }
+    let ow = c.out_width.to_f32()
+    let oh = c.out_height.to_f32()
     // What differs between neighbours of the calculated picture is not all noise: each is measured many times at other places, and the large picture shows it.
     // So the light softens fine ground (its number 35 w) by how it will be seen.
-    let fine = w / c.out_width.to_f32()
-    n.block[LIGHT_SPARKLE] *= std.f32.min(fine * fine, 1.0)
+    // Where pictures come slowly there are not many, and it would only sparkle.
+    let fine = std.f32.min(w / c.out_width.to_f32(), 1.0)
+    n.block[LIGHT_SPARKLE] *= fine * fine + (1.0 - fine * fine) * n.late
+    let detail = n.detail * std.f32.max(w, h) / std.f32.max(ow, oh)
     if c.fresh || n.before_on != index { n.before = n.block }
     // only the shape is asked about the past, and for the same pixels
     for i in 0..3 { n.before[i] = n.block[i] }
@@ -224,16 +230,14 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     write_many(at + BLOCK * 4, n.before)
     n.before = n.block
     n.before_on = index
-    let ow = c.out_width.to_f32()
-    let oh = c.out_height.to_f32()
     write_many(at + OWN_AT, [
         w, h, 1.0 / c.most_width.to_f32(), 1.0 / c.most_height.to_f32()
         ow, oh, 1.0 / ow, 1.0 / oh
         n.place.0, n.place.1, c.place.0, c.place.1
-        n.step, if c.fresh { 1.0 } else { 0.0 }, n.detail * std.f32.max(w, h) / std.f32.max(ow, oh), n.sharp
+        n.step, if c.fresh { 1.0 } else { 0.0 }, detail + (std.f32.max(detail, 0.8) - detail) * n.late, n.sharp
         1.0 / c.cone.width.to_f32(), 1.0 / c.cone.height.to_f32(), angle * (8.0 * 0.70711 + 0.75), 8.0
         ((size.0 + 1) / 2).to_f32(), ((size.1 + 1) / 2).to_f32(), c.flow[0].width.to_f32(), c.flow[0].height.to_f32()
-        c.last.0 / c.most_width.to_f32(), c.last.1 / c.most_height.to_f32(), 1.0 - std.f32.min(0.004 + 0.5 * n.step, 0.5), 0.0
+        c.last.0 / c.most_width.to_f32(), c.last.1 / c.most_height.to_f32(), 1.0 - std.f32.min(0.004 + 0.5 * n.step, 0.5), n.late
     ])
     write_many(at + OWN_AT + 112, n.dreams)
 }
