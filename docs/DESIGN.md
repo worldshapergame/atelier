@@ -216,3 +216,62 @@ by D so they never jump or spin the picture wildly. Fixed indices:
   `atelier-1.0.0.apk` (package `com.brainiac.atelier`) with ALL docs in `assets/docs/`,
   uploads it to gofile.io as a guest, gives size and md5, removes the old file, and
   reports. Philipi installs it on his Xiaomi and sets it as live wallpaper.
+
+---
+
+# Addendum of 2026-12-29: Rust, with blood
+
+Everything above stays as it was written, except the language. Philipi, before the work started: *"make it in rust with blood"*.
+This part was added by A (engine). It only turns the contract above into Rust and says the conventions that A decides, so that the four parts fit without asking.
+
+## Rust instead of C++
+
+- All native code is Rust, one cargo workspace. Android shell in thin Kotlin. Shaders stay GLSL chunks.
+- "No heap allocation and no locks in the frame path" stays. So does "every part builds and passes its own tests on plain Linux": now `cargo test -p <crate>`.
+
+| Part | Folder | Crate | Shader file, `include_str!`-ed by the crate |
+|---|---|---|---|
+| A | `native/engine/`, `native/core/` | `atelier-engine`, `atelier-core` | `shaders/engine/` |
+| B | `native/fractal/` | `atelier-fractal` | `shaders/fractal/fractal.glsl` |
+| C | `native/light/` | `atelier-light` | `shaders/light/light.glsl` |
+| D | `native/senses/` | `atelier-senses` | none |
+
+The root `Cargo.toml` belongs to A and says `members = ["native/*"]`, so a new folder joins by itself. B, C and D use nothing from A: only plain arrays cross the borders.
+
+```rust
+// B: atelier-fractal
+pub struct FractalInputs { pub time: f64, pub sense: [[f32; 4]; 24], pub pixel_angle: f32, pub seed: u32 }
+pub fn fractal_reset(seed: u32);
+pub fn fractal_update(inputs: &FractalInputs);
+pub fn fractal_fill(out: &mut [[f32; 4]; 48]);
+pub fn fractal_glsl() -> &'static str;
+
+// C: atelier-light
+pub struct LightInputs { pub time: f64, pub sense: [[f32; 4]; 24], pub render_scale: f32 }
+pub fn light_reset(seed: u32);
+pub fn light_update(inputs: &LightInputs);
+pub fn light_fill(out: &mut [[f32; 4]; 40]);
+pub fn light_glsl() -> &'static str;
+
+// D: atelier-senses
+pub fn senses_push(name: &str, values: &[f32], timestamp_seconds: f64);   // any thread
+pub fn senses_update(time: f64);
+pub fn senses_fill(out: &mut [[f32; 4]; 24]);
+pub fn senses_reset();
+```
+
+The app loads one library, `System.loadLibrary("atelier")` (`libatelier.so`, built by A from all four crates). D's JNI function for `Senses.kt` can live in `atelier-senses` as `#[no_mangle] pub extern "system" fn`.
+
+## Conventions of A's main
+
+- **Camera:** at the origin, looks along **+z**, **+x** is right, **+y** is up. `rd = normalize(vec3(x * gRes.z, y * gRes.z, 1))` with x, y in pixels from the middle of the picture. The long side of the screen covers 1.2 at distance 1 (62 degrees), so upright the short side covers 0.55 (31 degrees).
+- **March:** from t = 0, steps by exactly what `mapFractal` returns, a hit is `d < 0.5 * foot`, a miss is `t > 40`. All movement of the "camera" (flying, turning, zooming) is done by B inside `mapFractal`.
+- **`foot`** may be larger than one pixel: A first walks with thick rays (8 x 8 pixels) to skip empty space, with the same `mapFractal`. So `mapFractal` must work for any `foot`, and with a larger one it should be cheaper, never further away.
+- **`gPrev`:** `texture(gPrev, uv)` gives the numbers as they were displayed (sRGB encoded, 0..1), uv (0,0) is the top left. It can be larger than the internal picture. A smooths over time by itself: B and C need no filter of their own.
+- **Shader language:** `#version 460`, Vulkan 1.3, fragment. Names that A uses at the top level start with `eng` or `blood`; so please use `frac...` and `light...` for your own helpers.
+
+## With blood
+
+The picture carries blood as a visible element: deep red, wet, organic, living surfaces and veins that flow through the light. It is a living presence that comes and goes, on top of the neutral spectral colour. **It is not a constant red tint:** the long-run balance R = G = B still holds.
+
+A draws it, in the engine's main and in the last grade: after `shadeSurface` / `shadeBackground`, and A gives back to the rest of the picture the green and blue that the blood takes away.
