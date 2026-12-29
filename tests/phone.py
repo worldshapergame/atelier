@@ -374,6 +374,11 @@ def feel(folder):
     phone.shell('input keyevent HOME')
 
 
+def end_it(phone):
+    """The process of the app ends, as when Android needs its memory. (Not `am force-stop`: that takes the wallpaper away, on every Android.)"""
+    phone.shell(f'su 0 kill -9 $(pidof {APP})', check=False)
+
+
 def apart(a, b, box=(0.0, 0.05, 1.0, 0.62)):
     """Which part of this piece of the screen (left, top, right, bottom) is clearly another in two pictures, in percent."""
     import subprocess as sp
@@ -399,7 +404,10 @@ def touch(folder):
         sys.exit('first: phone.py try')
     folder.mkdir(parents=True, exist_ok=True)
     wide, high = 720, 1560
-    phone.shell(f'setprop debug.atelier.fast 10; am force-stop {APP}; logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
+    phone.shell('setprop debug.atelier.fast 10; input keyevent HOME')
+    end_it(phone)
+    time.sleep(12)
+    phone.shell(f'logcat -c; am start -W -n {APP}/.AtelierActivity >/dev/null')
     wait_for(phone, 'Mode: ')
     phone.shell(f'input tap {wide // 2} {high // 4}')                  # hides the buttons
     time.sleep(14)
@@ -408,7 +416,9 @@ def touch(folder):
         phone.picture(folder / f'touch-{name}.png')
         if before:
             print(f'   clearly another than before: {apart(folder / f"touch-{before}.png", folder / f"touch-{name}.png")} %', flush=True)
-    shot('window-0-before')
+    shot('window-0-still')
+    time.sleep(3)
+    shot('window-0-before', 'window-0-still')                        # nobody touches: so much changes by itself in this time
     phone.shell(f'input motionevent DOWN {wide // 2} {int(high * 0.35)}')
     time.sleep(3)
     shot('window-1-held', 'window-0-before')
@@ -427,7 +437,9 @@ def touch(folder):
     well(phone)
     phone.shell('input keyevent HOME')
     time.sleep(8)
-    shot('home-0-before')
+    shot('home-0-still')
+    time.sleep(1)
+    shot('home-0-before', 'home-0-still')
     phone.shell(f'input tap {wide // 2} {int(high * 0.45)}')
     shot('home-1-tap', 'home-0-before')
     time.sleep(8)
@@ -446,9 +458,12 @@ def touch(folder):
     felt = re.search(r'Touches felt: (\d+)', said)
     if not felt or int(felt.group(1)) < 8:
         sys.exit('FAILED: the picture did not feel all touches')
-    phone.shell(f'input keyevent HOME; setprop debug.atelier.fast 0; am force-stop {APP}')
-    time.sleep(6)
     well(phone)
+    phone.shell('input keyevent HOME; setprop debug.atelier.fast 0')
+    end_it(phone)
+    time.sleep(8)
+    if not is_set(phone):
+        sys.exit('FAILED: it is not the wallpaper any more')
 
 
 def ask(folder):
@@ -519,7 +534,10 @@ def ask(folder):
     off = recording()
     print('screen off, microphone:', off or 'nobody listens')
     phone.shell('input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 3')
-    print(report())
+    said = report()
+    print(said)
+    if ' 17 microphone: felt' not in said:
+        sys.exit('FAILED: the loudness does not reach the picture')
     well(phone)
     if off:
         sys.exit('FAILED: it listens while nobody sees the picture')
@@ -529,9 +547,17 @@ def ask(folder):
         time.sleep(2)
     print('all off again, microphone:', recording() or 'nobody listens')
     phone.shot(folder / 'ask-6-off.png')
-    print(report())
-    phone.shell('input keyevent HOME; sleep 1; input keyevent SLEEP; sleep 12; input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 6')
-    print('later: may', granted() or 'nothing', '| still the wallpaper:', is_set(phone))
+    said = report()
+    print(said)
+    if ' 17 microphone: nothing' not in said:
+        sys.exit('FAILED: the loudness is still felt')
+    well(phone)
+    phone.shell('input keyevent HOME; sleep 2')
+    end_it(phone)
+    time.sleep(8)
+    print('the app ended once: may', granted() or 'nothing', '| still the wallpaper:', is_set(phone))
+    if granted():
+        sys.exit('FAILED: the permissions were not given back')
     phone.picture(folder / 'ask-7-later.png', 20)
     well(phone)
     if not is_set(phone):

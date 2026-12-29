@@ -14,7 +14,7 @@ Part A, since version 1.0.0. Philipi's order of 2026-12-29: both the shape and i
 
 1. **The app cannot go online.** It does not ask for `INTERNET`. Android itself then refuses the whole app, its Kotlin and its Blood, any connection. So nothing it feels can be sent, not even by a mistake in the app. No analytics, no crash reports, no accounts, no code of anybody else that could do it.
 2. **Off until you turn it on.** Each of the three has a switch in the app ("More senses"). Android asks in the moment the switch is turned on, never before.
-3. **Off means off.** Turning a switch off ends the listening at once and gives the permission back to Android (Android 13 and newer: it is gone when the app ends the next time).
+3. **Off means off.** Turning a switch off ends the listening at once and gives the permission back to Android (Android 13 and newer). Android takes it when the app ends the next time; until then its settings still show it as allowed, but Atelier does not use it.
 4. **Only while the picture can be seen.** When the screen is off or another app covers it, all of it stops. The app does not ask for the location in the background, and it has no service that could listen in the background.
 5. **You see it.** While the loudness is on, Android shows its green dot, and names Atelier when you tap on it. Nothing hides that.
 6. **Nothing is kept.** The only things the app writes are: the mode (Fractal or Dream), the three switches, and the finished shaders for a quicker start. Android's backup is off.

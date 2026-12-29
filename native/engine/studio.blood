@@ -89,11 +89,14 @@ pub fn Studio.advance(mut s: Studio) {
     s.numbers.dreams[31] = if s.numbers.dream { 0.0 } else { s.deep }           // (the Dream is not measured)
 }
 
-/// The senses that need the owner's yes: 0 height, 1 loudness. Nothing of it is written anywhere.
+/// The senses that need the owner's yes, with the numbers of Asked.kt (steps, 1, come through part D). Nothing of it is written anywhere.
+pub const ASKED_HEIGHT: i32 = 0
+pub const ASKED_LOUDNESS: i32 = 2
+
 pub fn Studio.tell(mut s: Studio, what: i32, known: bool, value: f32, seconds: f64) {
-    if what == 1 { s.ear.hear(if known { std.f32.max(value, 0.0) } else { -1.0 }); return }
+    if what == ASKED_LOUDNESS { s.ear.hear(if known { std.f32.max(value, 0.0) } else { -1.0 }); return }
     let none: Vec<f32> = []
-    if s.senses != 0 { let _ = if known { senses.senses_push(s.senses, "height", [value], seconds) } else { senses.senses_push(s.senses, "height", none, seconds) } }
+    if what == ASKED_HEIGHT && s.senses != 0 { let _ = if known { senses.senses_push(s.senses, "height", [value], seconds) } else { senses.senses_push(s.senses, "height", none, seconds) } }
 }
 
 pub const TOUCH_UP: i32 = 0

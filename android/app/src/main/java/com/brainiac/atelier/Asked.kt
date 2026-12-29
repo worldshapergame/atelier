@@ -33,6 +33,7 @@ import kotlin.math.sqrt
  * and the build refuses an app that does). docs/14-TOUCH-AND-PERMISSIONS.md.
  */
 object Asked {
+    // the engine knows these numbers too: ASKED_ in native/engine/studio.blood
     const val HEIGHT = 0
     const val STEPS = 1
     const val EAR = 2
