@@ -5,14 +5,17 @@
 // followed at Specter's eight wavelengths, 417.5 437 463.5 500.5 | 542.5 586.5 620 660 nm, as shares of daylight, so eight
 // ones are white, and only the end of lightEmit makes red, green and blue of it.
 //
+// What is `mediump` may be worked out with 16 bits, which phones do twice as fast: the light of each wavelength, never a
+// place, a way or an angle. The tests hold a picture drawn with real 16 bits against one drawn with 32.
+//
 // gLight's layout is that of native/light/light.blood, which fills it.
 
-const vec4 LIGHT_RED_LO = vec4(0.01863, 0.04345, -0.00924, -0.29259);
-const vec4 LIGHT_RED_HI = vec4(-0.14964, 0.60742, 0.62056, 0.16141);
-const vec4 LIGHT_GREEN_LO = vec4(-0.01591, -0.04339, -0.01728, 0.26792);
-const vec4 LIGHT_GREEN_HI = vec4(0.66945, 0.19120, -0.03549, -0.01650);
-const vec4 LIGHT_BLUE_LO = vec4(0.11377, 0.34914, 0.55272, 0.11049);
-const vec4 LIGHT_BLUE_HI = vec4(-0.08432, -0.03156, -0.00955, -0.00069);
+const mediump vec4 LIGHT_RED_LO = vec4(0.01863, 0.04345, -0.00924, -0.29259);
+const mediump vec4 LIGHT_RED_HI = vec4(-0.14964, 0.60742, 0.62056, 0.16141);
+const mediump vec4 LIGHT_GREEN_LO = vec4(-0.01591, -0.04339, -0.01728, 0.26792);
+const mediump vec4 LIGHT_GREEN_HI = vec4(0.66945, 0.19120, -0.03549, -0.01650);
+const mediump vec4 LIGHT_BLUE_LO = vec4(0.11377, 0.34914, 0.55272, 0.11049);
+const mediump vec4 LIGHT_BLUE_HI = vec4(-0.08432, -0.03156, -0.00955, -0.00069);
 const vec4 LIGHT_WAVE_LO = vec4(0.015049546, 0.014378045, 0.013555955, 0.012553815); // 2 pi / wavelength, per nm
 const vec4 LIGHT_WAVE_HI = vec4(0.011581908, 0.010713016, 0.010134170, 0.009519978);
 const int LIGHT_LAMPS = 5;
@@ -21,13 +24,13 @@ const int LIGHT_LAMPS = 5;
 // of their ways to the axis; at: the ring's; wide: its width, squared; rough: what an uneven surface adds to that. Where neighbouring
 // wavelengths lie further apart than the ring is wide it widens to join them: a rainbow, never eight separate lines.
 // However it widens, it dims by as much.
-void lightRing(vec4 xlo, vec4 xhi, float at, float wide, float rough, float bright, inout vec4 lo, inout vec4 hi) {
+void lightRing(vec4 xlo, vec4 xhi, float at, float wide, float rough, float bright, inout mediump vec4 lo, inout mediump vec4 hi) {
     float apart = (xhi.w - xlo.x) * 0.16;
-    float w = wide + rough + apart * apart;
-    vec4 a = xlo - at, b = xhi - at;
+    mediump float w = wide + rough + apart * apart;
+    mediump vec4 a = xlo - at, b = xhi - at;
     a = w / (a * a + w);
     b = w / (b * b + w);
-    float g = bright * sqrt(wide / w);
+    mediump float g = bright * sqrt(wide / w);
     lo += a * a * g;
     hi += b * b * g;
 }
@@ -35,14 +38,14 @@ void lightRing(vec4 xlo, vec4 xhi, float at, float wide, float rough, float brig
 // What a film thinner than light's waves lets through at eight wavelengths, for light swinging both ways: Specter's
 // `coated` (optics.slang) for one layer, exact. What it does not let through it gives back. c: the cosine to the normal;
 // path: twice the film's thickness times its index, in nm; film: its index; under: the index of what it lies on.
-void lightFilm(float c, float path, float film, float under, out vec4 lo, out vec4 hi) {
+void lightFilm(float c, float path, float film, float under, out mediump vec4 lo, out mediump vec4 hi) {
     float s = 1.0 - c * c;
     float f = sqrt(1.0 - s / (film * film)), u = sqrt(max(1.0 - s / (under * under), 1e-4));
     vec2 first = vec2((c - film * f) / (c + film * f), (film * c - f) / (film * c + f));
     vec2 last = vec2((film * f - under * u) / (film * f + under * u), (under * f - film * u) / (under * f + film * u));
-    vec2 aa = first * first, bb = last * last;
-    vec2 pass = 0.5 * (1.0 - aa) * (1.0 - bb), whole = 1.0 + aa * bb, swing = 2.0 * first * last;
-    vec4 klo = cos(path * f * LIGHT_WAVE_LO), khi = cos(path * f * LIGHT_WAVE_HI);
+    mediump vec2 aa = first * first, bb = last * last;
+    mediump vec2 pass = 0.5 * (1.0 - aa) * (1.0 - bb), whole = 1.0 + aa * bb, swing = 2.0 * first * last;
+    mediump vec4 klo = cos(path * f * LIGHT_WAVE_LO), khi = cos(path * f * LIGHT_WAVE_HI);
     lo = pass.x / (whole.x + swing.x * klo) + pass.y / (whole.y + swing.y * klo);
     hi = pass.x / (whole.x + swing.x * khi) + pass.y / (whole.y + swing.y * khi);
 }
@@ -53,27 +56,27 @@ void lightFilm(float c, float path, float film, float under, out vec4 lo, out ve
 // place of its own. Exact for the sheet; `bend` lets the fractal's own surface move the bundle, and `more` parts the
 // wavelengths further; `deep` is how far behind the sheet the light is looked at. Folding moves light and makes none: gLight[36]
 // to [39] hold what brings each wavelength's mean back to one (shorter ones fold more often).
-void lightCaustic(vec3 q, vec3 bend, float deep, float more, out vec4 lo, out vec4 hi) {
+void lightCaustic(vec3 q, vec3 bend, float deep, float more, out mediump vec4 lo, out mediump vec4 hi) {
     vec3 at = q * gLight[18].w + bend;
     float x = dot(at, gLight[18].xyz), y = dot(at, gLight[19].xyz);
     vec4 far = sin(x * gLight[21].wzyx - y * gLight[20].wzyx + gLight[31]);
     vec4 g = gLight[23] * cos(x * gLight[20] + y * gLight[21] + gLight[22] + gLight[19].w * far);
     float xx = dot(g, gLight[24]), xy = dot(g, gLight[25]), yy = dot(g, gLight[26]);
-    float trace = xx + yy, both = xx * yy - xy * xy;
-    vec4 a = deep + deep * more * (gLight[6] - 1.0), b = deep + deep * more * (gLight[7] - 1.0);
+    mediump float trace = xx + yy, both = xx * yy - xy * xy;
+    mediump vec4 a = deep + deep * more * (gLight[6] - 1.0), b = deep + deep * more * (gLight[7] - 1.0);
     a = 1.0 - a * (trace - a * both);
     b = 1.0 - b * (trace - b * both);
-    float apart = (b.w - a.x) * 0.16, soft = gLight[28].x + apart * apart;
+    mediump float apart = (b.w - a.x) * 0.16, soft = gLight[28].x + apart * apart;
     lo = inversesqrt(a * a + soft);
     hi = inversesqrt(b * b + soft);
 }
 
 // Eight wavelengths to red, green and blue: with the balance, pale colours made fuller and full ones left alone, and those a
 // screen cannot show drawn in to the most intense it can, at the same brightness.
-vec3 lightEmit(vec4 lo, vec4 hi, vec3 balance) {
-    vec3 c = vec3(dot(lo, LIGHT_RED_LO) + dot(hi, LIGHT_RED_HI), dot(lo, LIGHT_GREEN_LO) + dot(hi, LIGHT_GREEN_HI),
+mediump vec3 lightEmit(mediump vec4 lo, mediump vec4 hi, vec3 balance) {
+    mediump vec3 c = vec3(dot(lo, LIGHT_RED_LO) + dot(hi, LIGHT_RED_HI), dot(lo, LIGHT_GREEN_LO) + dot(hi, LIGHT_GREEN_HI),
         dot(lo, LIGHT_BLUE_LO) + dot(hi, LIGHT_BLUE_HI)) * balance;
-    float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least = min(c.r, min(c.g, c.b)), most = max(c.r, max(c.g, c.b));
+    mediump float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least = min(c.r, min(c.g, c.b)), most = max(c.r, max(c.g, c.b));
     c = y + (c - y) * (1.0 + gLight[32].w * clamp(least / max(most, 1e-5), 0.0, 1.0));
     least = min(c.r, min(c.g, c.b));
     if (least < 0.0) c = y + (c - y) * (y / max(y - least, 1e-5));
@@ -97,7 +100,7 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
         + gLight[31]);
     float film = gLight[0].x + gLight[0].y * (swell.x + swell.y * swell.z) + gLight[0].z * dot(n, gLight[2].xyz)
         + gLight[0].w * (1.0 - open);
-    vec4 passLo, passHi;
+    mediump vec4 passLo, passHi;
     lightFilm(c, film, gLight[3].x, gLight[3].y, passLo, passHi);
 
     // the ways: back from the face, and for each wavelength into the matter and back from its far side
@@ -107,7 +110,7 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
     vec4 inHi = c * gLight[5] - sqrt(1.0 - s * gLight[5] * gLight[5]);
     vec3 facet = gLight[30].xyz;
     float rf = dot(rd, facet) * 2.0 * gLight[30].w, nf = dot(n, facet) * 2.0 * gLight[30].w;
-    vec4 deepLo = vec4(0.0), deepHi = vec4(0.0);
+    mediump vec4 deepLo = vec4(0.0), deepHi = vec4(0.0);
     float shine = 0.0, unevenN = rough * 0.12, unevenM = rough * gLight[3].w * gLight[3].w;
     for (int k = 0; k < LIGHT_LAMPS; k++) {
         vec4 lamp = gLight[8 + k], look = gLight[13 + k];
@@ -121,37 +124,37 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
     shine = (shine + gLight[27].w * 0.04 * (0.6 + 0.4 * back.y)) * open;
 
     // what lights the matter from outside: the first lamp, gathered into caustics, and a little from all round
-    vec4 fallLo, fallHi;
+    mediump vec4 fallLo, fallHi;
     lightCaustic(q, n * gLight[27].w, 1.0, 1.0, fallLo, fallHi);
     fallLo *= gLight[36];
     fallHi *= gLight[37];
-    float key = max(dot(fine, gLight[27].xyz) * 0.75 + 0.25, 0.0) * lit * gLight[2].w;
-    float round = gLight[28].z * open * (0.7 + 0.3 * fine.y);
+    mediump float key = max(dot(fine, gLight[27].xyz) * 0.75 + 0.25, 0.0) * lit * gLight[2].w;
+    mediump float round = gLight[28].z * open * (0.7 + 0.3 * fine.y);
     fallLo = fallLo * key + round;
     fallHi = fallHi * key + round;
 
     // the matter gives light back in the colours of a crystal's layers: narrow, and turning with the angle
     float layers = gLight[1].x + gLight[1].y * (swell.w + swell.z * swell.x) + gLight[1].z * c + gLight[1].w * open;
-    vec4 bodyLo = gLight[32].x + gLight[32].y / (1.0 + gLight[32].z * (1.0 - cos(layers * LIGHT_WAVE_LO)));
-    vec4 bodyHi = gLight[32].x + gLight[32].y / (1.0 + gLight[32].z * (1.0 - cos(layers * LIGHT_WAVE_HI)));
+    mediump vec4 bodyLo = gLight[32].x + gLight[32].y / (1.0 + gLight[32].z * (1.0 - cos(layers * LIGHT_WAVE_LO)));
+    mediump vec4 bodyHi = gLight[32].x + gLight[32].y / (1.0 + gLight[32].z * (1.0 - cos(layers * LIGHT_WAVE_HI)));
 
-    float inside = open * 0.6 + 0.4;
-    vec4 lo = passLo * passLo * bodyLo * fallLo + passLo * deepLo * (inside * (0.25 + bodyLo)) + (1.0 - passLo) * shine;
-    vec4 hi = passHi * passHi * bodyHi * fallHi + passHi * deepHi * (inside * (0.25 + bodyHi)) + (1.0 - passHi) * shine;
+    mediump float inside = open * 0.6 + 0.4, mirrored = shine;
+    mediump vec4 lo = passLo * passLo * bodyLo * fallLo + passLo * deepLo * (inside * (0.25 + bodyLo)) + (1.0 - passLo) * mirrored;
+    mediump vec4 hi = passHi * passHi * bodyHi * fallHi + passHi * deepHi * (inside * (0.25 + bodyHi)) + (1.0 - passHi) * mirrored;
     return lightEmit(lo, hi, gLight[29].rgb);
 }
 
 // Where there is no surface: a dim mist in which the lamps draw their rainbows. It is neutral by itself, so it takes no
 // part in the balance: what holds back a colour of the surfaces would only tint it.
 vec3 shadeBackground(vec3 rd) {
-    vec4 lo = vec4(gLight[33].z * (0.7 + 0.3 * rd.y)), hi = lo;
+    mediump vec4 lo = vec4(gLight[33].z * (0.7 + 0.3 * rd.y)), hi = lo;
     for (int k = 0; k < 2; k++) {
         float x = dot(rd, gLight[8 + k].xyz);
         // each wavelength's ring has its own size
         lightRing(x + gLight[34].x * gLight[6], x + gLight[34].x * gLight[7], gLight[34].y - 0.2 * float(k), gLight[33].x, 0.0, gLight[33].y,
             lo, hi);
     }
-    vec4 a, b;
+    mediump vec4 a, b;
     lightCaustic(rd * 1.2, vec3(0.0), gLight[28].y, gLight[34].w, a, b);
     // only the bright lines: between them, where longer wavelengths are a little ahead, the mist would be brown
     a = max(a - gLight[28].w, 0.0) * gLight[38];

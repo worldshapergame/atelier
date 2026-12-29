@@ -1,4 +1,6 @@
 #version 460
+precision highp float;
+precision highp int;
 // A stand-in for A's preamble and main, by the conventions in docs/DESIGN.md. Only for the light's own tests.
 layout(location = 0) out vec4 engOut;
 layout(set = 0, binding = 0) uniform Globals {

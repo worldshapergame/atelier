@@ -8,9 +8,9 @@ priv fn shader(name: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { s
 }
 
 /// The furthest that the shader and light.shade are apart, as a share of how bright they are: on surfaces, and in the mist.
-priv fn parity() -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.Unsafe, light_tests.vk.Sys } fails { std.sys.IoError, light_tests.vk.Failed } {
+priv fn parity(name: str) -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.Unsafe, light_tests.vk.Sys } fails { std.sys.IoError, light_tests.vk.Failed } {
     let vk = light_tests.vk.open(library(), false)?
-    let stage = light_tests.vk.stage(vk, 128, 48, light_tests.vk.RGBA32F, shader("full")?, shader("parity")?)?
+    let stage = light_tests.vk.stage(vk, 128, 48, light_tests.vk.RGBA32F, shader("full")?, shader(name)?)?
     let state = light_tests.scene.lit(8, 77.0, light_tests.scene.quiet())
     let flat: [f32; 160] = [0.0; 160]
     light.light_fill(state, mut flat)
@@ -36,17 +36,23 @@ priv fn parity() -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.Unsafe, ligh
     (surfaces, mist)
 }
 
+priv fn same(name: str, most: f32) needs { std.Unsafe, std.sys.Fs, std.sys.Env, light_tests.vk.Sys } {
+    let trouble = ""
+    let (surfaces, mist): (f32, f32) = parity(name) catch {
+        std.sys.IoError { path, .. } => { trouble = "no $path: tests/light/run.sh makes it"; (0.0, 0.0) }
+        light_tests.vk.Failed { call, code } => { trouble = "Vulkan: $call answered $code"; (0.0, 0.0) }
+    }
+    assert trouble == ""
+    assert surfaces < most
+    assert mist < most
+}
+
 test "the shader and its mirror in Blood give the same light" {
-    provide { std.Unsafe } { provide { std.sys.Host, light_tests.vk.Sys } {
-        let trouble = ""
-        let (surfaces, mist): (f32, f32) = parity() catch {
-            std.sys.IoError { path, .. } => { trouble = "no $path: tests/light/run.sh makes it"; (0.0, 0.0) }
-            light_tests.vk.Failed { call, code } => { trouble = "Vulkan: $call answered $code"; (0.0, 0.0) }
-        }
-        assert trouble == ""
-        assert surfaces < 0.01
-        assert mist < 0.01
-    } }
+    provide { std.Unsafe } { provide { std.sys.Host, light_tests.vk.Sys } { same("parity", 0.01) } }
+}
+
+test "with 16-bit numbers, as a phone works it out, it is still the same light" {
+    provide { std.Unsafe } { provide { std.sys.Host, light_tests.vk.Sys } { same("parity16", 0.05) } }
 }
 
 /// Four fractals of 40 seconds each (the stand-ins), with the balance told what was drawn as the engine should tell it.
