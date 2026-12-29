@@ -89,7 +89,7 @@ pub struct Planner {
     priv severe: u64        // those where it is so many that nobody may ever see it
     priv lowered: u32       // the eighths of the way where distances are already believed less because of that, one bit each
     priv moments: u32       // at how many moments the finished way is looked at
-    priv bad: [bool; 101]   // which of them are weak
+    priv bad: [bool; 151]   // which of them are weak
     priv proof: [f32; 33]   // what the judge said of each moment of the way. Below 0: not looked at yet
     priv mended: u32        // the stops that have been looked for again, one bit each
     priv mending: bool
@@ -106,7 +106,7 @@ priv fn Planner.wanted(p: Planner) -> f32 {
 }
 /// Nothing leads back from the first fractal, and it must not stand there for long. Later a way back would show what was there before. So then it
 /// takes a way with some weaker moments, rather than none.
-priv fn Planner.desperate(p: Planner) -> bool { p.looked.to_f32() > (if p.walked == 0 { 110_000.0 } else { 1.2 * PATIENCE }) }
+priv fn Planner.desperate(p: Planner) -> bool { p.looked.to_f32() > (if p.walked == 0 { 110_000.0 } else if p.waiting == 0 { 0.6 * PATIENCE } else { 1.2 * PATIENCE }) }
 /// At the start everybody waits for the first way, so there it has less.
 priv fn Planner.patience(p: Planner) -> f32 { if p.walked == 0 { 220_000.0 } else { PATIENCE } }
 
@@ -121,7 +121,7 @@ pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 10], stage: .Dream, last: first, ready: [way; 2], waiting: 0
         lead: 0, stubborn: 0, since: 0, spurned: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 10], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, drops: 0, now: way, before: way, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
-        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, severe: 0, lowered: 0, moments: 1, bad: [false; 101], proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
+        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, severe: 0, lowered: 0, moments: 1, bad: [false; 151], proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
     }
 }
 
@@ -217,11 +217,11 @@ pub fn Planner.work(mut p: Planner, rays: u32) {
 /// One ray of work. `walk`: also the way from the last fractal is judged.
 @overflow(wrap)
 priv fn Planner.ray(mut p: Planner, walk: bool) {
-    if walk && p.walked > 0 && p.looked.to_f32() > 0.8 * PATIENCE {
+    if walk && p.walked > 0 && p.looked.to_f32() > PATIENCE {
         // Hard to get on from here. Nobody has seen yet where that is if the way there still waits, so that one is dropped before it has to be content
         // with less. Good ways lead to halls only now and then, so those get more time
-        let long = p.looked.to_f32() > 1.8 * PATIENCE
-        if p.waiting > 0 && p.walked > 1 && p.left == 0 && (long || !p.last.endless()) { return p.drop() }
+        let long = p.waiting == 0 || p.looked.to_f32() > 1.8 * PATIENCE
+        if p.waiting > 0 && p.walked > 1 && p.left == 0 && p.looked.to_f32() > (if p.last.endless() { 1.8 } else { 1.3 }) * PATIENCE { return p.drop() }
         if long && p.spare_bad != NONE {
             // Better a new way that is not quite good than none
             p.way = p.spare
@@ -624,17 +624,17 @@ priv fn Planner.follow(mut p: Planner) {
 }
 
 /// The dress rehearsal. The proof looks at moments that lie evenly on the way, but where much changes the journey goes slowly, and then half a minute can
-/// lie between two of them. So at last the finished way is looked at every six seconds, as it will be shown.
+/// lie between two of them. So at last the finished way is looked at every three seconds, as it will be shown.
 priv fn Planner.start_show(mut p: Planner) {
     p.stage = .Show
     p.i = 0
-    let n = std.num.min((p.way.long * SPAN / 6.0).to_u32(), SHOWS)
+    let n = std.num.min((p.way.long * SPAN / 3.0).to_u32(), SHOWS)
     if n % 37 == 0 { n += 1 }       // it goes through them in steps of 37, so that a bad stretch is found soon
     p.moments = n
-    p.bad = [false; 101]
+    p.bad = [false; 151]
     p.next_moment()
 }
-priv const SHOWS: u32 = 100
+priv const SHOWS: u32 = 150
 
 priv fn Planner.next_moment(mut p: Planner) {
     p.place = p.i * 37 % p.moments
@@ -658,7 +658,7 @@ priv fn Planner.judge_moment(mut p: Planner) {
         if p.bad[k] { row += 1; all += 1; worst = std.num.max(worst, row) } else { row = 0 }
     }
     // weak ones: one in ten, and no longer than 12 seconds. When it is stuck, one in four, and 24 seconds
-    if all * (if stuck { 4 } else { 10 }) > p.moments || worst > (if stuck { 4 } else { 2 }) { return p.repair() }
+    if all * (if stuck { 4 } else { 10 }) > p.moments || worst > (if stuck { 8 } else { 4 }) { return p.repair() }
     if p.i >= p.moments { return p.keep() }
     p.next_moment()
 }
