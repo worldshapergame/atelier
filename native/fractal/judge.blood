@@ -1,0 +1,290 @@
+/// The judge: looks at a dreamt fractal through a very small picture, before anybody else sees it.
+/// It measures how large the fractal is, how far its distances may be believed, where it looks best, and whether it is worth
+/// showing. All of it is cut into single rays, so that a few of them fit into every picture of the wallpaper.
+namespace fractal
+
+/// How wide a pixel of the real picture is, as an angle. The judge wants detail down to this.
+pub const PIXEL: f32 = 0.00045
+
+/// A ray from anywhere in the fractal's own space, for measuring. The pixel is `foot` wide everywhere.
+pub fn probe(g: [f32; 192], from: V3, dir: V3, foot: f32, far: f32, most: u32) -> Ray {
+    let t: f32 = 0.0
+    let steps: u32 = 0
+    let levels: u32 = 0
+    while steps < most {
+        let l = look(g, from.add(dir.scale(t)), foot)
+        steps += 1
+        levels += l.levels
+        if l.d < 0.5 * foot { return Ray { t, hit: true, steps, levels, last: l.levels, fine: l.fine, wrong: l.d < -2.0 * foot } }
+        t += l.d
+        if t > far { return Ray { t, hit: false, steps, levels, last: 0, fine: false, wrong: false } }
+    }
+    Ray { t, hit: true, steps, levels, last: 0, fine: false, wrong: true }
+}
+
+/// The fractal seen from its own middle, in its own size: for measuring.
+pub fn bare(f: Genome, mut g: [f32; 192]) {
+    f.write(mut g)
+    bare_view(mut g)
+    g[12] = f.whole.trust
+}
+
+/// No eye and no free room around it: places are given in the fractal's own space.
+pub fn bare_view(mut g: [f32; 192]) {
+    put(mut g, 0, v3(1.0, 0.0, 0.0), 0.0)
+    put(mut g, 4, v3(0.0, 1.0, 0.0), 0.0)
+    put(mut g, 8, v3(0.0, 0.0, 1.0), 0.0)
+    g[31] = 0.0
+}
+
+/// How large a fractal is: the farthest place that any of many rays from outside meets.
+@derive(Copy)
+pub struct Size { pub rays: u32, pub hits: u32, pub size: f32 }
+
+pub const SIZE_RAYS: u32 = 48
+
+/// Makes the genome ready to be measured.
+pub fn unmeasured(mut f: Genome) {
+    f.whole.radius = 0.0
+    f.whole.away = 40.0
+    f.whole.trust = 0.5
+}
+
+pub fn Size.ray(mut s: Size, g: [f32; 192], mut r: Rand) {
+    let from = r.direction().scale(14.0)
+    let dir = r.direction().scale(r.unit() * 0.7).sub(from).unit()
+    let ray = probe(g, from, dir, 0.01, 28.0, 140)
+    s.rays += 1
+    if ray.hit {
+        s.hits += 1
+        s.size = s.size.max(from.add(dir.scale(ray.t)).len())
+    }
+}
+
+/// Makes the fractal one large. False: there is nothing, or it has no end.
+pub fn Size.apply(s: Size, mut f: Genome) -> bool {
+    if s.hits < 8 || s.size < 0.05 || s.size > 12.0 { return false }
+    let u = 1.0 / s.size
+    f.a = f.a.resized(u)
+    f.b = f.b.resized(u)
+    f.whole.stone = f.whole.stone.scale(u)
+    f.whole.round = if f.whole.power > 0.0 { 1.0 } else { f.whole.round * u }
+    f.whole.radius = 1.05
+    f.whole.away = if f.a.add > 0.0 || f.b.add > 0.0 { 5.0 } else { 3.2 }
+    true
+}
+
+/// How far a distance may be believed: next to places that are on the fractal for sure, how much too far does the machine say it is?
+@derive(Copy)
+pub struct Trust { pub rays: u32, pub worst: f32, pub next: f32, pub third: f32 }
+
+pub const TRUST_RAYS: u32 = 24
+
+/// `g` must have been written by `bare`. `rim`: rays start this far from the middle.
+pub fn Trust.ray(mut s: Trust, g: [f32; 192], mut r: Rand, rim: f32) {
+    let from = r.direction().scale(rim * r.between(0.6, 1.0))
+    let dir = r.direction().scale(r.unit() * 0.7).sub(from).unit()
+    let ray = probe(g, from, dir, 0.0004, 4.0, 160)
+    s.rays += 1
+    // a ray that ran out of steps is nowhere, and would make every distance look too large
+    if !ray.hit || ray.t <= 0.0 || ray.steps >= 160 { return }
+    let on = from.add(dir.scale(ray.t))
+    for k in 0..8u32 {
+        let away = pow2(-2.0 - k.to_f32())
+        // sometimes with a thick ray, as the engine uses them first
+        let foot = if k & 1 == 0 { 0.0004 } else { 0.12 * away }
+        let ratio = look(g, on.add(r.direction().scale(away)), foot).d / g[12] / (away + 1.5 * foot)
+        if ratio > s.worst {
+            s.third = s.next
+            s.next = s.worst
+            s.worst = ratio
+        } else if ratio > s.next {
+            s.third = s.next
+            s.next = ratio
+        } else if ratio > s.third { s.third = ratio }
+    }
+}
+
+pub fn Trust.answer(s: Trust) -> f32 { (0.9 / s.third.max(0.6)).min(1.0).max(0.12) }
+
+/// What the judge sees in one small picture.
+@derive(Copy)
+pub struct Sight {
+    pub cover: f32      // part of the picture that is fractal
+    pub close: f32      // part where the free room around the eye cuts through something
+    pub relief: f32     // how much near and far there is
+    pub busy: f32       // how much neighbours look different ways: 0 a flat wall, 1 noise
+    pub quiet: f32      // part of the neighbours that look nearly the same way. Large forms with fine detail between them are in the middle: 0 is grain, 1 a lump
+    pub ways: f32       // how many ways the whole looks: 0 all the same way
+    pub fine: f32       // part whose detail goes down to a pixel
+    pub cost: f32       // levels for a ray
+    pub steps: f32      // steps of a ray
+    pub open: f32       // how much sky a place on it sees, 0 to 1. Low also where distances are far too careful
+    pub wrong: f32      // part of the picture where a ray stopped inside, or never came to an end
+    pub reach: f32      // the most levels a place on it needed, with a pixel of the real picture
+    pub score: f32
+}
+
+pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, quiet: 0.0, ways: 0.0, fine: 0.0, cost: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, reach: 0.0, score: -1.0 }
+
+/// The normal at a place, times nothing: only its direction counts.
+pub fn normal(g: [f32; 192], p: V3, e: f32) -> V3 {
+    let a = look(g, v3(p.x + e, p.y - e, p.z - e), e).d
+    let b = look(g, v3(p.x - e, p.y - e, p.z + e), e).d
+    let c = look(g, v3(p.x - e, p.y + e, p.z - e), e).d
+    let d = look(g, v3(p.x + e, p.y + e, p.z + e), e).d
+    v3(a - b - c + d, d + c - a - b, b + d - a - c).unit()
+}
+
+/// 1 inside [a, b], falling to 0 over `soft` outside.
+priv fn within(x: f32, a: f32, b: f32, soft: f32) -> f32 {
+    if x < a { (1.0 - (a - x) / soft).max(0.0) } else if x > b { (1.0 - (x - b) / soft).max(0.0) } else { 1.0 }
+}
+
+/// 0 for a picture that is only grain, 1 as soon as it has forms.
+priv fn grained(quiet: f32) -> f32 { ((quiet - 0.08) / 0.08).max(0.0).min(1.0) }
+
+/// A small picture, one ray after the other.
+@derive(Copy)
+pub struct Glance {
+    pub w: u32
+    pub h: u32
+    pub i: u32          // the ray that comes next
+    pub blur: f32       // over how wide an angle it feels which way a place looks. Wide: only the large forms count, not the ornaments on them
+    priv row: [V3; 12]
+    priv row_hit: [bool; 12]
+    priv hits: f32, priv close: f32, priv pairs: f32, priv depth: f32, priv depth2: f32
+    priv quiet: f32, priv turning: f32, priv levels: f32, priv steps: f32, priv open: f32, priv wrong: f32
+    priv sum: V3
+    priv sharp: f32, priv sharp_hits: f32, priv reach: f32
+}
+
+pub const SHARP_RAYS: u32 = 12
+
+pub fn Glance.new(w: u32, h: u32) -> Glance {
+    let o = v3(0.0, 0.0, 0.0)
+    Glance {
+        w, h, i: 0, blur: 0.006, row: [o; 12], row_hit: [false; 12], hits: 0.0, close: 0.0, pairs: 0.0, depth: 0.0, depth2: 0.0
+        quiet: 0.0, turning: 0.0, levels: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, reach: 0.0
+    }
+}
+
+/// A glance for ways into rooms or out of them. There the other fractal is an ornament on every wall. For a picture this small that is
+/// grain, but the eye sees arches, towns and feathers. So it judges the large forms.
+pub fn Glance.wide(w: u32, h: u32) -> Glance {
+    let s = Glance.new(w, h)
+    s.blur = 0.03
+    s
+}
+
+/// Finished, or already so bad that the rest does not matter.
+pub fn Glance.done(s: Glance) -> bool {
+    let all = s.w * s.h
+    if s.i >= all + SHARP_RAYS { return true }
+    if s.i <= all / 3 { return false }
+    let n = std.num.min(s.i, all).to_f32()
+    // it reads from above. There may be sky, but not only sky
+    let least: f32 = if s.i > all * 2 / 3 { 0.35 } else { 0.1 }
+    s.hits < least * n || s.wrong > 0.08 * n || s.levels > 520.0 * n || s.pairs > 30.0 && (s.quiet < 0.03 * s.pairs || s.quiet > 0.97 * s.pairs)
+}
+
+/// Two neighbours that look different ways by so much.
+priv fn Glance.pair(mut s: Glance, turned: f32) {
+    s.pairs += 1.0
+    s.turning += turned
+    if turned < 0.12 { s.quiet += 1.0 }
+}
+
+pub fn Glance.ray(mut s: Glance, g: [f32; 192]) {
+    let all = s.w * s.h
+    if s.i >= all {
+        // is the detail there with a pixel of the real picture?
+        let k = (s.i - all).to_f32()
+        let rd = v3(((k * 0.618034).fract() - 0.5) * 0.5, ((k + 0.5) / SHARP_RAYS.to_f32() - 0.5) * 1.1, 1.0).unit()
+        let ray = march(g, rd, PIXEL, 160)
+        s.i += 1
+        if ray.hit {
+            s.sharp_hits += 1.0
+            s.reach = s.reach.max(ray.last.to_f32())
+            if ray.fine { s.sharp += 1.0 }
+        }
+        return
+    }
+    let (i, j) = (s.i % s.w, s.i / s.w)
+    s.i += 1
+    let x = (i.to_f32() + 0.5 - s.w.to_f32() * 0.5) * 0.55 / s.w.to_f32()
+    let y = (s.h.to_f32() * 0.5 - j.to_f32() - 0.5) * 1.2 / s.h.to_f32()
+    let rd = v3(x, y, 1.0).unit()
+    let ray = march(g, rd, 0.002, 128)
+    s.levels += ray.levels.to_f32()
+    s.steps += ray.steps.to_f32()
+    let n = v3(0.0, 0.0, 0.0)
+    let k = i.to_u64()
+    if ray.hit {
+        let on = rd.scale(ray.t)
+        n = normal(g, on, ray.t.max(0.001) * s.blur)
+        s.hits += 1.0
+        if ray.wrong { s.wrong += 1.0 }
+        let feel = ray.t.max(0.001) * 0.06
+        let near = look(g, on.add(n.scale(feel)), feel * 0.1).d / feel
+        let far = look(g, on.add(n.scale(feel * 4.0)), feel * 0.4).d / (feel * 4.0)
+        s.open += (near.max(0.0).min(1.0) + far.max(0.0).min(1.0)) * 0.5
+        if ray.t < 0.0505 * ZOOM { s.close += 1.0 }       // cut open by the free room around the eye
+        let l = std.f32.log2(ray.t.max(0.01))
+        s.depth += l
+        s.depth2 += l * l
+        s.sum = s.sum.add(n)
+        if i > 0 && s.row_hit[k - 1] {
+            s.pair(1.0 - n.dot(s.row[k - 1]))
+        }
+        if j > 0 && s.row_hit[k] {
+            s.pair(1.0 - n.dot(s.row[k]))
+        }
+    }
+    s.row[k] = n
+    s.row_hit[k] = ray.hit
+}
+
+/// `calm`: how much of it may be smooth. In endless rooms a smooth wall is a true wall, not a missing level.
+pub fn Glance.sight(s: Glance, calm: f32) -> Sight {
+    let all = (s.w * s.h).to_f32()
+    let some = s.hits.max(1.0)
+    let mean = s.depth / some
+    let r = Sight {
+        cover: s.hits / all, close: s.close / all
+        relief: (s.depth2 / some - mean * mean).max(0.0).sqrt()
+        busy: s.turning / s.pairs.max(1.0), quiet: s.quiet / s.pairs.max(1.0), ways: 1.0 - s.sum.len() / some
+        fine: s.sharp / s.sharp_hits.max(1.0), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
+    }
+    r.score = within(r.cover, 0.74 - 0.2 * calm, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, 0.22, 1.2, 0.22)
+        * within(r.busy, 0.22, 0.7 + 0.2 * calm, 0.2) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
+        * grained(r.quiet) * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
+        * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.cost, 0.0, 200.0, 300.0) * within(r.steps, 0.0, 26.0 + 12.0 * calm, 24.0)
+    r
+}
+
+/// The whole small picture at once, for tests and for the start.
+pub fn sight(g: [f32; 192], w: u32, h: u32, calm: f32) -> Sight {
+    let s = Glance.new(w, h)
+    while !s.done() { s.ray(g) }
+    s.sight(calm)
+}
+
+/// How alike two shapes are: of the small cells around the middle that hold surface of one of them, the part that holds surface of both.
+pub fn Genome.alike(a: Genome, b: Genome) -> f32 {
+    let (ga, gb): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
+    bare(a, mut ga)
+    bare(b, mut gb)
+    ga[12] = 1.0
+    gb[12] = 1.0
+    let (both, any): (f32, f32) = (0.0, 0.0)
+    for i in 0..CELLS * CELLS * CELLS {
+        let at = v3((i % CELLS).to_f32() + 0.5, (i / CELLS % CELLS).to_f32() + 0.5, (i / (CELLS * CELLS)).to_f32() + 0.5).scale(2.2 / CELLS.to_f32()).sub(v3(1.1, 1.1, 1.1))
+        if at.len() > 1.1 { continue }
+        let (x, y) = (look(ga, at, 0.01).d.abs() < 0.05, look(gb, at, 0.01).d.abs() < 0.05)
+        if x && y { both += 1.0 }
+        if x || y { any += 1.0 }
+    }
+    both / any.max(1.0)
+}
+priv const CELLS: u64 = 12

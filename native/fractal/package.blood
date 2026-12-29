@@ -1,0 +1,6 @@
+/// The endless fractal generator of Atelier. Pure Blood: no C, no files, no clock. `caps: []` proves it.
+Package {
+    name: "fractal"
+    version: "1.0.0"
+    caps: []
+}

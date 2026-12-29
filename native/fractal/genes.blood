@@ -1,0 +1,245 @@
+/// What a fractal is made of, in a form that can slide into another one.
+namespace fractal
+
+/// So far out that nothing gets there: a mirror at this place does nothing.
+pub const OPEN: f32 = 1000.0
+
+/// One level of the machine. A fractal has two of them that take turns.
+@derive(Copy)
+pub struct Step {
+    pub lo: V3          // box fold, low sides (0 is a mirror through the middle, -OPEN none)
+    pub hi: V3          // box fold, high sides
+    pub n: V3           // plane mirror: its direction
+    pub d: f32          // and how far behind the middle it stands
+    pub kind: u32       // special operation: 0 none, 1 square, 2 bulb, 3 rooms, 4 waves, 5 pipe, 6 second plane
+    pub a: V3
+    pub w: f32
+    pub r2: f32         // sphere fold: square of the radius
+    pub least: f32      // and how much it changes sizes at least and at most, as powers of two
+    pub most: f32
+    pub turn: Quat
+    pub grow: f32       // how much larger, as a power of two
+    pub shift: V3
+    pub add: f32        // how much of the starting place comes back in
+}
+
+/// A level that does nothing but grow.
+pub const PLAIN: Step = Step {
+    lo: V3 { x: -OPEN, y: -OPEN, z: -OPEN }, hi: V3 { x: OPEN, y: OPEN, z: OPEN }
+    n: V3 { x: 1.0, y: 0.0, z: 0.0 }, d: OPEN, kind: 0, a: V3 { x: 0.0, y: 0.0, z: 0.0 }, w: 0.0
+    r2: 1.0, least: 0.0, most: 0.0, turn: STILL, grow: 1.0, shift: V3 { x: 0.0, y: 0.0, z: 0.0 }, add: 0.0
+}
+
+pub fn pow2(x: f32) -> f32 { std.f32.exp2(x) }
+
+/// The same level in a world `u` times as large.
+pub fn Step.resized(s: Step, u: f32) -> Step {
+    let r = s
+    r.lo = s.lo.scale(u)
+    r.hi = s.hi.scale(u)
+    r.d = s.d * u
+    r.r2 = s.r2 * u * u
+    r.shift = s.shift.scale(u)
+    match s.kind {
+        1 => { r.a = s.a.scale(1.0 / u) }
+        2 => { r.a = s.a.scale(1.0 / u) }
+        3 => { r.a = s.a.scale(u) }
+        4 => {
+            r.a = s.a.scale(u)
+            r.w = s.w / u
+        }
+        5 => { r.a = v3(s.a.x * u * u, s.a.y, s.a.z) }
+        6 => { r.w = s.w * u }
+        _ => {}
+    }
+    r
+}
+
+/// The special operation of this level at the point where it does nothing.
+pub fn Step.asleep(s: Step) -> Step {
+    let r = s
+    match s.kind {
+        1 | 2 => { r.w = 0.0 }
+        3 => {
+            r.a = v3(OPEN, OPEN, OPEN)
+            r.w = 0.0
+        }
+        4 => { r.a = v3(0.0, 0.0, 0.0) }
+        5 => { r.a = v3(s.a.x, 1.0, 1.0) }
+        6 => { r.w = OPEN }
+        _ => {}
+    }
+    r
+}
+
+/// From a to b for a place that may be OPEN: most of the way is spent where it can be seen.
+priv fn slide(a: f32, b: f32, t: f32) -> f32 {
+    let fa = a / (1.0 + a.abs())
+    let fb = b / (1.0 + b.abs())
+    let f = mix(fa, fb, t)
+    f / (1.0 - f.abs()).max(0.0009)
+}
+priv fn slide3(a: V3, b: V3, t: f32) -> V3 { v3(slide(a.x, b.x, t), slide(a.y, b.y, t), slide(a.z, b.z, t)) }
+
+/// The special operation on its way from a to b. Between two different kinds it goes to sleep as the first and wakes as the second.
+priv fn special(mut r: Step, a: Step, b: Step, t: f32) {
+    let from = a
+    let to = b
+    let u = t
+    if a.kind != b.kind {
+        if a.kind == 0 {
+            from = b.asleep()
+        } else if b.kind == 0 {
+            to = a.asleep()
+        } else if t < 0.5 {
+            to = a.asleep()
+            u = t * 2.0
+        } else {
+            from = b.asleep()
+            u = t * 2.0 - 1.0
+        }
+    }
+    u = glide(u)
+    r.kind = if from.kind != 0 { from.kind } else { to.kind }
+    r.a = if r.kind == 1 || r.kind == 6 { from.a.swing(to.a, u).scale(mix(from.a.len(), to.a.len(), u)) } else { from.a.mix(to.a, u) }
+    r.w = mix(from.w, to.w, u)
+    if r.kind == 3 { r.a = slide3(from.a, to.a, u) }
+    if r.kind == 6 { r.w = slide(from.w, to.w, u) }
+    if r.kind == 5 { r.a = v3(mix(from.a.x, to.a.x, u), mix(from.a.y, to.a.y, u), pow2(mix(std.f32.log2(from.a.z), std.f32.log2(to.a.z), u))) }
+}
+
+/// The level on its way from a to b. The operations do not all move at once: one hands over to the next.
+pub fn Step.between(a: Step, b: Step, t: f32) -> Step {
+    let r = a
+    let first = glide(t / 0.8)
+    let second = glide((t - 0.1) / 0.8)
+    let third = glide((t - 0.2) / 0.8)
+    let whole = glide(t)
+    r.lo = slide3(a.lo, b.lo, first)
+    r.hi = slide3(a.hi, b.hi, first)
+    r.n = a.n.swing(b.n, second)
+    r.d = slide(a.d, b.d, second)
+    special(mut r, a, b, t)
+    r.r2 = pow2(mix(std.f32.log2(a.r2), std.f32.log2(b.r2), third))
+    r.least = mix(a.least, b.least, third)
+    r.most = mix(a.most, b.most, third)
+    r.turn = a.turn.slerp(b.turn, whole)
+    r.grow = mix(a.grow, b.grow, whole)
+    r.shift = a.shift.mix(b.shift, whole)
+    r.add = mix(a.add, b.add, whole)
+    r
+}
+
+/// Writes the level as the machine reads it, as level kind k.
+pub fn Step.write(s: Step, mut g: [f32; 192], k: u64) {
+    let o = HEAD + STEP * k
+    let root = std.f32.sqrt(2.0)
+    put(mut g, o, s.n.scale(root), s.d * root)
+    put(mut g, o + 4, s.lo, s.add)
+    put(mut g, o + 8, s.hi, 0.0)
+    let size = pow2(s.grow)
+    put(mut g, o + 12, v3(s.r2, pow2(s.least), pow2(s.most)), size)
+    put(mut g, o + 16, s.a, s.w)
+    let (a, b, c) = s.turn.rows()
+    put(mut g, o + 20, a.scale(size), s.shift.x)
+    put(mut g, o + 24, b.scale(size), s.shift.y)
+    put(mut g, o + 28, c.scale(size), s.shift.z)
+}
+
+pub fn put(mut g: [f32; 192], o: u64, v: V3, w: f32) {
+    g[o] = v.x
+    g[o + 1] = v.y
+    g[o + 2] = v.z
+    g[o + 3] = w
+}
+
+/// Everything that belongs to a fractal as a whole.
+@derive(Copy)
+pub struct Whole {
+    pub stone: V3       // half sides of the smallest stone
+    pub round: f32      // and its roundness
+    pub radius: f32     // all of it lies within this radius
+    pub away: f32       // farther out than this, a place has got away for good
+    pub power: f32      // 1 if it grows like a power
+    pub trust: f32      // how far a distance of the machine may be believed: measured
+    pub levels: f32     // the most levels it needs. A pixel stops it long before, except in endless rooms
+    pub reach: f32      // how many of them can be seen: measured
+}
+
+/// Where the eye stands, and how it is turned: +x right, +y up, +z ahead.
+@derive(Copy)
+pub struct View { pub eye: V3, pub turn: Quat }
+
+/// One unit of the fractal is so many units of the world. The world ends at 40 (the march of part A gives up there).
+pub const ZOOM: f32 = 4.0
+
+@derive(Copy)
+pub struct Genome {
+    pub seed: u64
+    pub ways: u32       // which ways of growing it uses, one bit for each `Way`
+    pub a: Step
+    pub b: Step
+    pub whole: Whole
+    pub view: View
+}
+
+/// `deep`: how far the finest levels are on their way. What the smallest stones are depends on those alone.
+pub fn Whole.between(a: Whole, b: Whole, t: f32, deep: f32) -> Whole {
+    Whole {
+        stone: slide3(a.stone, b.stone, deep)
+        round: mix(a.round, b.round, deep)
+        radius: mix(a.radius, b.radius, t)
+        away: a.away.max(b.away)        // what gets away from the nearer one gets away from the farther one too, only a level later
+        power: mix(a.power, b.power, deep)
+        trust: mix(a.trust, b.trust, t)
+        levels: mix(a.levels, b.levels, deep)
+        reach: mix(a.reach, b.reach, t)
+    }
+}
+
+/// Every level the machine may use. A pixel stops it long before.
+pub const LEVELS: f32 = 18.0
+
+pub fn Whole.write(w: Whole, mut g: [f32; 192], v: View) {
+    let (rx, ry, rz) = v.turn.rows()
+    let k = 1.0 / ZOOM
+    put(mut g, 0, rx.scale(k), v.eye.x)
+    put(mut g, 4, ry.scale(k), v.eye.y)
+    put(mut g, 8, rz.scale(k), v.eye.z)
+    g[12] = ZOOM * w.trust
+    g[13] = w.levels
+    put(mut g, 16, w.stone, w.round)
+    put(mut g, 20, v3(w.radius, w.away * w.away, w.power), 1.0)
+}
+
+pub fn Genome.step(f: Genome, i: u32) -> Step { if i & 1 == 0 { f.a } else { f.b } }
+
+/// The same fractal, `u` times as large, and the eye goes with it. For endless rooms this is the same picture.
+pub fn Genome.resized(f: Genome, u: f32) -> Genome {
+    let r = f
+    r.a = f.a.resized(u)
+    r.b = f.b.resized(u)
+    r.whole.stone = f.whole.stone.scale(u)
+    if f.whole.power <= 0.0 { r.whole.round = f.whole.round * u }
+    if !f.endless() {
+        r.whole.radius = f.whole.radius * u
+        r.whole.away = f.whole.away * u.max(1.0)
+    }
+    r.view.eye = f.view.eye.scale(u)
+    r
+}
+
+/// Writes a fractal that is not changing.
+pub fn Genome.write(f: Genome, mut g: [f32; 192]) {
+    for i in 0..NUMBERS { g[i] = 0.0 }
+    f.whole.write(mut g, f.view)
+    f.a.write(mut g, 0)
+    f.b.write(mut g, 1)
+    f.a.write(mut g, 2)
+    f.b.write(mut g, 3)
+    f.a.write(mut g, CHANGING)
+    g[14] = -1.0
+    g[15] = kinds(f.a.kind, f.b.kind, f.a.kind, f.b.kind, 0)
+}
+
+pub fn kinds(k0: u32, k1: u32, k2: u32, k3: u32, k4: u32) -> f32 { (k0 | k1 << 3 | k2 << 6 | k3 << 9 | k4 << 12).to_f32() }

@@ -1,0 +1,301 @@
+/// The bench program: draws sheets of pictures and measures. `tests/fractal/run.sh` shows how to call it.
+namespace bench
+
+const LOOKS: f32 = 4.0
+/// The packed shader, as `run.sh` makes it.
+pub const SHADER: str = "out/bench.spv"
+
+/// A picture made of many small ones.
+pub struct Sheet { pub w: u64, pub h: u64, pub px: Vec<u8> }
+
+pub fn Sheet.new(w: u64, h: u64) -> Sheet { Sheet { w, h, px: Vec.filled(w * h * 4, 255) } }
+
+pub fn Sheet.save(s: Sheet, path: str) needs { std.sys.Fs } fails { GpuError } {
+    let img = image.Image { w: s.w.to_u32(), h: s.h.to_u32(), pixels: s.px.clone() }
+    let bytes = image.png_encode(img) catch { _ => fail GpuError { step: "pack the picture", code: 0 } }
+    std.sys.Fs.write(path, bytes) catch { _ => fail GpuError { step: "write the picture", code: 0 } }
+}
+
+/// Everything the shader needs besides the fractal.
+pub fn globals(g: [f32; 192], w: u64, h: u64, steps: f32, job: f32) -> [f32; 456] {
+    let all: [f32; 456] = [0.0; 456]
+    all[0] = w.to_f32()
+    all[1] = h.to_f32()
+    all[2] = 1.2 / h.to_f32()
+    all[5] = steps
+    all[6] = 1.0
+    all[7] = 1.0
+    for i in 0..192u64 { all[104 + i] = g[i] }
+    all[296] = job
+    all[297] = 1.0
+    all[298] = 1.0
+    all[299] = 0.0
+    all[300] = LOOKS
+    all
+}
+
+pub fn draw(gpu: Gpu, g: [f32; 192], w: u64, h: u64, mut s: Sheet, x: u64, y: u64) needs { Vk, std.Unsafe } fails { GpuError } {
+    gpu.set_globals(globals(g, w, h, 160.0, 0.0))
+    gpu.run(((w + 7) / 8).to_u32(), ((h + 7) / 8).to_u32())?
+    for j in 0..h {
+        for i in 0..w {
+            let c = gpu.out_u32(j * w + i)
+            let o = ((y + j) * s.w + x + i) * 4
+            s.px[o] = (c & 255).to_u8()
+            s.px[o + 1] = (c >> 8 & 255).to_u8()
+            s.px[o + 2] = (c >> 16 & 255).to_u8()
+        }
+    }
+}
+
+priv fn num(args: Vec<str>, i: u64, other: u64) -> u64 {
+    if args.len() > i { std.num.parse_u64(args[i]) catch { _ => other } } else { other }
+}
+
+pub fn main() fails { std.sys.IoError, GpuError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let job = if args.len() > 0 { args[0].clone() } else { "sheet" }
+        let spv = std.sys.Fs.read(SHADER)?
+        provide { std.Unsafe } {
+            provide { Vk } {
+                let gpu = Gpu.open(spv, 64_000_000)?
+                if job == "planned" { planned(gpu, num(args, 2, 1), num(args, 3, 9), num(args, 4, 5), num(args, 5, 210), num(args, 6, 0).to_u32(), args[1])? }
+                if job == "plans" { plans(num(args, 1, 1), num(args, 2, 12), num(args, 3, 0).to_u32()) }
+                if job == "finds" { finds(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 0).to_u32(), args[1])? }
+                if job == "cost" { cost(gpu, num(args, 1, 1), num(args, 2, 6), num(args, 3, 8))? }
+                if job == "journey" { journey(gpu, num(args, 1, 1), num(args, 2, 1200), num(args, 3, 12), num(args, 4, 0))? }
+                if job == "film" { film(gpu, num(args, 2, 1), num(args, 3, 0), num(args, 4, 10), num(args, 5, 8), num(args, 6, 3), num(args, 7, 240), args[1])? }
+                if job == "fails" { fails(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 3), num(args, 5, 240), num(args, 6, 0), args[1])? }
+                if job == "ways" { ways(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 4).to_u32(), num(args, 7, 27).to_u32(), args[1])? }
+                if job == "dreams" { dreams(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 1) == 1, args[1])? }
+            }
+        }
+    }
+}
+
+/// A sheet of the first fractals of a journey, as the planner finds them. For each the still fractal, or with `between` also the way to it.
+priv fn dreams(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, between: bool, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let g: [f32; 192] = [0.0; 192]
+    let started = std.perf.now_ns()
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let told = "first after ${number}, ${(std.perf.now_ns() - started) / 1_000_000} ms\n"
+    let at: u64 = 0
+    while at < cols * rows {
+        let guard: u32 = 0
+        while plan.waiting == 0 && guard < 4_000_000 {
+            plan.work(1)
+            guard += 1
+        }
+        let .Some(way) = plan.take() else { break }
+        told.push("${at}: ${way.to.name()} after ${plan.number}, rays ${guard}, large first ${way.large_first}, reach ${way.to.whole.reach}, trust")
+        for t in way.trust { told.push(" ${t}") }
+        told.push("\n")
+        if between {
+            for k in 0..cols {
+                way.write((k + 1).to_f32() / cols.to_f32(), fractal.UNTOUCHED, mut g)
+                draw(gpu, g, w, h, mut s, k * (w + 4), at / cols * (h + 4))?
+            }
+            at += cols
+        } else {
+            way.to.write(mut g)
+            draw(gpu, g, w, h, mut s, at % cols * (w + 4), at / cols * (h + 4))?
+            at += 1
+        }
+    }
+    s.save(path)?
+    told.push("lost at each stage:")
+    for n in plan.lost { told.push(" $n") }
+    told.push(", ${(std.perf.now_ns() - started) / 1_000_000} ms\n")
+    std.sys.Stdio.eprintln(told)
+}
+
+/// A sheet of good fractals without the ways in `not`.
+priv fn finds(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, not: u32, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let g: [f32; 192] = [0.0; 192]
+    let started = std.perf.now_ns()
+    let plan = fractal.Planner.new(seed, fractal.dream(seed, 0, 0), 1)
+    let told = ""
+    for at in 0..cols * rows {
+        let f = plan.find(not)
+        f.write(mut g)
+        let v = fractal.sight(g, 7, 15, fractal.calm(f.endless()))
+        draw(gpu, g, w, h, mut s, at % cols * (w + 4), at / cols * (h + 4))?
+        told.push("${at}: ${f.name()} after ${plan.number} score ${v.score} cover ${v.cover} relief ${v.relief} busy ${v.busy} ways ${v.ways} fine ${v.fine} cost ${v.cost} trust ${f.whole.trust} open ${v.open} wrong ${v.wrong}\n")
+    }
+    s.save(path)?
+    told.push("${(std.perf.now_ns() - started) / 1_000_000} ms\n")
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Ways between two fractals that the planner did not judge together. Even rows: the largest shapes change first, odd rows: the finest.
+priv fn ways(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, not_from: u32, not_to: u32, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let g: [f32; 192] = [0.0; 192]
+    let plan = fractal.Planner.new(seed, fractal.dream(seed, 0, 0), 1)
+    let told = ""
+    let from = plan.find(not_from)
+    let to = plan.find(not_to)
+    for at in 0..rows {
+        if at > 0 {
+            from = plan.find(not_from)
+            to = plan.find(not_to)
+        }
+        let way = fractal.Way.Plan.new(from, to, if from.endless() != to.endless() { to.endless() } else { at % 2 == 0 })
+        told.push("\n${at} ${from.name()} to ${to.name()}: ")
+        for k in 0..cols {
+            way.write(k.to_f32() / (cols - 1).to_f32(), fractal.UNTOUCHED, mut g)
+            draw(gpu, g, w, h, mut s, k * (w + 4), at * (h + 4))?
+            let v = fractal.sight(g, 7, 15, 0.8)
+            told.push(" [${v.score} c${v.cover} b${v.busy} o${v.open} w${v.wrong} x${v.close} n${v.ways}]")
+        }
+    }
+    s.save(path)?
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Plans `n` fractals of a journey and says what it took, without drawing.
+priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
+    let started = std.perf.now_ns()
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let told = ""
+    let most: u64 = 0
+    let all: u64 = 0
+    let by: [u64; 136] = [0; 136]
+    for _ in 0..n {
+        let rays: u64 = 0
+        while plan.waiting == 0 {
+            let was = plan.lost
+            if lead != 0 && plan.last.shuns() & lead == 0 {
+                plan.lead = lead
+                plan.stubborn = 0
+            }
+            plan.work(1)
+            rays += 1
+            for i in 0..8u64 { if plan.lost[i] > was[i] { by[plan.lead.to_u64() * 8 + i] += 1 } }
+            if (plan.lost[6] > was[6] || plan.lost[7] > was[7]) && (plan.lead == 4 || plan.last.endless()) {
+                let v = plan.hint
+                told.push("${if plan.lost[7] > was[7] { "\n  pace" } else { "\n  at" }} ${plan.last.name()} to ${plan.tried()}: stop ${plan.at()} best ${plan.best} trust ${plan.g[12]} [${v.score} c${v.cover} b${v.busy} o${v.open} w${v.wrong} x${v.close} n${v.ways} r${v.relief} cost ${v.cost}]")
+            }
+        }
+        if plan.take() is .Some(way) { 
+            told.push("\n>> ${way.to.name()} $rays")
+            let mean: f32 = 0.0
+            for c in plan.change { mean += c / 33.0 }
+            told.push(" (${mean.round()})")
+        }
+        most = std.num.max(most, rays)
+        all += rays
+    }
+    told.push("\n${plan.returns} times back")
+    told.push("\nseed $seed: rays each ${all / n}, most $most, dreams ${plan.number}, lost at each stage:")
+    for x in plan.lost { told.push(" $x") }
+    for lead in [1u64, 2, 4, 8, 16] {
+        told.push("\n  lead $lead lost:")
+        for i in 0..8u64 { told.push(" ${by[lead * 8 + i]}") }
+    }
+    told.push(", rays at each stage:")
+    for x in plan.spent { told.push(" $x") }
+    told.push(", ${(std.perf.now_ns() - started) / 1000 / all} us a ray\n")
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Ways as the planner found them, one in each row, `lead`: the way of growing that comes as often as it may, or 0.
+priv fn planned(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, lead: u32, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let g: [f32; 192] = [0.0; 192]
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let told = ""
+    let at: u64 = 0
+    while at < rows {
+        let rays: u64 = 0
+        while plan.waiting == 0 {
+            if lead != 0 && plan.last.shuns() & lead == 0 {
+                plan.lead = lead
+                plan.stubborn = 0
+            }
+            plan.work(1)
+            rays += 1
+        }
+        let age = plan.age - 1
+        if plan.take() is .Some(way) {
+            if !way.from.endless() && !way.to.endless() && lead == 4 { continue }
+            told.push("\n${way.from.name()} > ${way.to.name()} $rays:")
+            for k in 0..cols {
+                let u = k.to_f32() / (cols - 1).to_f32()
+                way.write(u, fractal.life((age.to_f64() + u.to_f64()) * fractal.SPAN.to_f64()), mut g)
+                draw(gpu, g, w, h, mut s, k * (w + 4), at * (h + 4))?
+                told.push(" ${fractal.sight(g, 7, 15, 1.0).score}")
+            }
+            at += 1
+        }
+    }
+    s.save(path)?
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Moments on the way into or out of endless rooms that the judge turned down, every so many.
+priv fn fails(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, skip: u64, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let told = ""
+    let seen: u64 = 0
+    let at: u64 = 0
+    let guard: u64 = 0
+    while at < cols * rows && guard < 1_500_000 {
+        guard += 1
+        let was = plan.lost[6]
+        plan.work(1)
+        if plan.waiting > 0 { let _ = plan.take() }
+        if plan.lost[6] == was || !plan.last.endless() && plan.lead != 4 || plan.hint.cover < 0.33 || plan.hint.cover > 0.37 { continue }
+        seen += 1
+        if seen % (skip + 1) != 0 { continue }
+        draw(gpu, plan.g, w, h, mut s, at % cols * (w + 4), at / cols * (h + 4))?
+        let v = plan.hint
+        told.push("${at} ${plan.last.name()} to ${plan.tried()} stop ${plan.at()} score ${v.score} cover ${v.cover} busy ${v.busy} open ${v.open} wrong ${v.wrong} close ${v.close} ways ${v.ways} relief ${v.relief} cost ${v.cost}\n")
+        at += 1
+    }
+    s.save(path)?
+    std.sys.Stdio.eprintln(told)
+}
+
+/// The wallpaper as the phone shows it: from second `from` on, one picture every `every` seconds.
+priv fn film(gpu: Gpu, seed: u64, from: u64, every: u64, cols: u64, rows: u64, h: u64, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4) - 4, rows * (h + 4) - 4)
+    let state = fractal.fractal_reset(seed.to_u32())
+    let told = ""
+    let sense: [f32; 96] = [0.0; 96]
+    let g: [f32; 192] = [0.0; 192]
+    for ticks in 0..(from + every * (cols * rows - 1)) * 120 + 1 {
+        fractal.fractal_update(mut state, fractal.FractalInputs { time: ticks.to_f64() / 120.0, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
+        if ticks < from * 120 || (ticks - from * 120) % (every * 120) != 0 { continue }
+        let at = (ticks - from * 120) / (every * 120)
+        fractal.fractal_fill(state, mut g)
+        draw(gpu, g, w, h, mut s, at % cols * (w + 4), at / cols * (h + 4))?
+        let v = fractal.sight(g, 7, 15, 0.8)
+        for spread in [0.002f32, 0.0009] {
+            let (gave_up, inside): (u32, u32) = (0, 0)
+            for k in 0..400u32 {
+                let rd = fractal.v3(((k % 20).to_f32() / 19.0 - 0.5) * 0.55, ((k / 20).to_f32() / 19.0 - 0.5) * 1.2, 1.0).unit()
+                let ray = fractal.march(g, rd, spread, 90)
+                if ray.wrong { if ray.steps >= 90 { gave_up += 1 } else { inside += 1 } }
+            }
+            told.push("[gave up ${gave_up} inside ${inside} of 400] ")
+        }
+        told.push("${at / cols}.${at % cols} busy ${v.busy} quiet ${v.quiet} relief ${v.relief} ways ${v.ways} open ${v.open} fine ${v.fine} score ${v.score}\n")
+    }
+    s.save(path)?
+    std.sys.Stdio.eprintln(told)
+}

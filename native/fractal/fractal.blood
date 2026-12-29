@@ -1,0 +1,93 @@
+/// Part B of Atelier: a journey through fractals that nobody has listed anywhere. It never ends and never cuts.
+///
+/// The engine keeps a `FractalState`, tells it once per picture what time it is and what the phone feels, and gets back the 192
+/// numbers from which `shaders/fractal/fractal.glsl` draws.
+namespace fractal
+
+/// How long the way from one fractal to the next takes, in seconds.
+pub const SPAN: f32 = 200.0
+
+/// How many rays the planner may use for each picture. It rests once its plan is full.
+pub const RAYS: u32 = 6
+/// And how many while nothing is planned at all, as in the first seconds.
+pub const HASTE: u32 = 64
+
+pub struct FractalInputs {
+    pub time: f64           // seconds, from any start
+    pub sense: [f32; 96]    // channel i is at 4 * i .. 4 * i + 3
+    pub pixel_angle: f32
+    pub seed: u32
+}
+
+pub struct FractalState {
+    priv plan: Planner
+    priv way: Way.Plan      // where it is now
+    priv u: f32             // the part of the time for this way that has passed, 0 to 1
+    priv clock: f64         // its own time: it never jumps, even if the wallpaper slept for a night
+    priv last: f64
+    priv begun: bool
+    priv feel: Feel
+    priv passed: u64        // how many fractals it has left behind
+}
+
+/// A new journey. The same seed gives the same one. This looks at some fractals until it finds a good first one, so it takes a moment.
+pub fn fractal_reset(seed: u32) -> FractalState {
+    let (first, number) = first_of(seed.to_u64())
+    let plan = Planner.new(seed.to_u64(), first, number)
+    let way = Way.Plan.new(first, first, false)
+    FractalState { plan, way, u: 1.0, clock: 0.0, last: 0.0, begun: false, feel: Feel.new(), passed: 0 }
+}
+
+/// Goes on to `inputs.time`.
+pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
+    // the first picture knows no time before it, and after a long sleep the journey goes on where it was
+    let gap = if s.begun { inputs.time - s.last } else { 0.0 }
+    let dt = if gap.is_finite() { gap.max(0.0).min(0.1) } else { 0.0 }
+    s.last = inputs.time
+    s.begun = true
+    s.clock += dt
+    s.feel.update(inputs.sense, dt.to_f32())
+    s.plan.felt = s.feel.touch()
+    s.plan.work(if s.plan.waiting == 0 { HASTE } else { RAYS })
+    s.u += dt.to_f32() / (SPAN * s.way.long)
+    if s.u >= 1.0 {
+        if s.plan.take() is .Some(next) {
+            s.way = next
+            s.u = 0.0
+            s.passed += 1
+        } else {
+            s.u = 1.0       // the next one is not found yet: this one lives on
+        }
+    }
+}
+
+/// Everything that touches the shape now. The inner life goes with the journey, so that the planner knows it before. Only its breath has a clock of its own.
+priv fn touch_now(s: FractalState) -> Touch {
+    life((s.passed.to_f64() + s.way.at(s.u).to_f64()) * SPAN.to_f64()).plus(breath(s.clock)).plus(s.plan.felt)
+}
+
+/// Writes the 192 numbers of `gFractal`.
+pub fn fractal_fill(s: FractalState, mut out: [f32]) {
+    let g: [f32; 192] = [0.0; 192]
+    s.way.write(s.way.at(s.u), touch_now(s), mut g)
+    for i in 0..std.num.min(out.len(), NUMBERS) { out[i] = g[i] }
+}
+
+/// For tests and reports: where the journey is.
+@derive(Copy)
+pub struct FractalWhere {
+    pub part: f32           // how far from one fractal to the next
+    pub level: u32          // the level that changes now
+    pub passed: u64
+    pub planned: u64        // how many are ready after this one
+    pub looked_at: u64      // how many the planner has dreamt
+    pub from: Genome
+    pub to: Genome
+}
+
+pub fn fractal_where(s: FractalState) -> FractalWhere {
+    FractalWhere {
+        part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting
+        looked_at: s.plan.number, from: s.way.from, to: s.way.to
+    }
+}

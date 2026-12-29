@@ -1,0 +1,78 @@
+/// Tests with the real shader. They need `out/bench.spv`: `tests/fractal/run.sh` makes it.
+namespace bench
+
+test "the shader and its twin in Blood see the same fractal" {
+    provide { std.sys.Host, std.Unsafe, Vk } {
+        let gpu = Gpu.open(std.sys.Fs.read(SHADER)?, 1_000_000)?
+        let (first, number) = fractal.first_of(8)
+        let p = fractal.Planner.new(8, first, number)
+        let g: [f32; 192] = [0.0; 192]
+        let r = fractal.Rand.new(3)
+        let (off, all): (u32, u32) = (0, 0)
+        let ways: u32 = 0
+        for _ in 0..10 {
+            while p.waiting == 0 { p.work(64) }
+            let w = p.take() ?? p.ready[0]
+            ways = ways | w.to.ways
+            for k in 0..6u32 {
+                w.write((k.to_f32() + r.unit()) / 6.0, fractal.life(k.to_f64() * 31.0), mut g)
+                let places: Vec<f32> = Vec.filled(1024 * 4, 0.0)
+                for i in 0..1024u64 {
+                    // half of them anywhere, half close to the surface, where it counts
+                    let rd = fractal.v3(r.between(-0.275, 0.275), r.between(-0.6, 0.6), 1.0).unit()
+                    let t = if i % 2 == 0 { r.between(0.1, 8.0) } else { fractal.march(g, rd, 0.0009, 160).t * r.between(0.98, 1.0) }
+                    let at = rd.scale(t)
+                    places[i * 4] = at.x
+                    places[i * 4 + 1] = at.y
+                    places[i * 4 + 2] = at.z
+                    places[i * 4 + 3] = t.max(0.001) * 0.0009
+                }
+                gpu.set_globals(globals(g, 32, 32, 160.0, 2.0))
+                gpu.set_in(places)
+                gpu.run(4, 4)?
+                for i in 0..1024u64 {
+                    let foot = places[i * 4 + 3]
+                    let here = fractal.v3(places[i * 4], places[i * 4 + 1], places[i * 4 + 2])
+                    let mine = fractal.held(fractal.look(g, here, foot).d, foot)
+                    let its = gpu.out_f32(i)
+                    all += 1
+                    if (mine - its).abs() > 0.1 * foot + 0.01 * mine.abs() { off += 1 }
+                }
+            }
+        }
+        // two chips round differently, and far down in a fractal that decides between left and right here and there
+        let told = "${off} of ${all} places differ, ways ${ways}"
+        if off * 200 > all { assert told == "" }
+        assert ways.popcount() >= 4
+    }
+}
+
+test "a quarter of an hour is never empty, never flat, never grain for long, and nothing jumps" {
+    provide { std.sys.Host, std.Unsafe, Vk } {
+        let gpu = Gpu.open(std.sys.Fs.read(SHADER)?, 1_000_000)?
+        let s = fractal.fractal_reset(21)
+        let g: [f32; 192] = [0.0; 192]
+        let sense: [f32; 96] = [0.0; 96]
+        let slow = ""
+        let (weak, row, longest, looks): (u32, u32, u32, u32) = (0, 0, 0, 0)
+        for tick in 0..108_000u64 {
+            fractal.fractal_update(mut s, fractal.FractalInputs { time: tick.to_f64() / 120.0, sense, pixel_angle: 0.0009, seed: 21 })
+            if tick % 600 != 0 { continue }
+            fractal.fractal_fill(s, mut g)
+            let a = see(gpu, g, 64, 140, 0.5, 160.0)?
+            looks += 1
+            if a.gave_up >= 0.02 {
+                let at = fractal.fractal_where(s)
+                slow.push(" ${tick / 120} s ${at.from.name()} > ${at.to.name()} part ${at.part} level ${at.level} trust ${g[12] / 4.0}: ${a.gave_up} gave up, ${a.steps} steps;")
+            }
+            if a.cover < 0.3 || fractal.sight(g, 7, 15, 0.8).score < 0.08 {
+                weak += 1
+                row += 1
+                longest = std.num.max(longest, row)
+            } else { row = 0 }
+        }
+        assert slow == ""
+        let told = "${weak} weak looks of ${looks}, ${longest} in a row"
+        if weak * 8 > looks || longest > 5 { assert told == "" }
+    }
+}

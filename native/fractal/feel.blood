@@ -1,0 +1,172 @@
+/// What the phone feels, turned into shape. Every channel of the senses moves some of the numbers a fractal is made of, each
+/// in its own way. No channel touches the colours: that is part C.
+namespace fractal
+
+pub const CHANNELS: u64 = 24
+
+/// The readings, smoothed, and how sure it is that each channel is there.
+@derive(Copy)
+pub struct Feel { priv v: [f32; 96], priv sure: [f32; 24] }
+
+pub fn Feel.new() -> Feel { Feel { v: [0.0; 96], sure: [0.0; 24] } }
+
+priv fn sane(x: f32) -> f32 { if x.is_finite() { x.max(-4.0).min(4.0) } else { 0.0 } }
+
+/// These channels go round: after 1 comes 0. They are smoothed as a place on a circle, so midnight and north are no jump.
+/// Channel and number: heading, second, minute, hour, day, turn of the screen.
+priv const ROUND: [u64; 6] = [25, 52, 53, 54, 55, 56]
+
+/// Takes in new readings. `dt`: seconds since the last.
+pub fn Feel.update(mut f: Feel, sense: [f32; 96], dt: f32) {
+    let k = 1.0 - std.f32.exp(-dt / 0.45)
+    let slow = 1.0 - std.f32.exp(-dt / 2.0)
+    // part D says with the last number of a channel that it is known. The time is always known, and gives its day there.
+    for c in 0..CHANNELS {
+        let there = c == 13 || sense[c * 4 + 3] != 0.0
+        f.sure[c] += ((if there { 1.0 } else { 0.0 }) - f.sure[c]) * slow
+    }
+    for i in 0..96u64 {
+        if is_round(i) { continue }
+        f.v[i] += (sane(sense[i]) - f.v[i]) * k
+    }
+    for i in ROUND {
+        // the shorter way around
+        let gap = sane(sense[i]) - f.v[i]
+        gap -= (gap + 0.5).floor()
+        let x = f.v[i] + gap * k
+        f.v[i] = x - x.floor()
+    }
+}
+
+priv fn is_round(i: u64) -> bool {
+    for r in ROUND { if r == i { return true } }
+    false
+}
+
+/// Number j of channel c, weighed by how sure it is.
+priv fn Feel.at(f: Feel, c: u64, j: u64) -> f32 { f.v[c * 4 + j] * f.sure[c] }
+
+/// Numbers 0, 1, 2 of a channel.
+priv fn Feel.three(f: Feel, c: u64) -> V3 { v3(f.at(c, 0), f.at(c, 1), f.at(c, 2)) }
+
+/// A number that goes round, as a place on a circle.
+priv fn Feel.round(f: Feel, c: u64, j: u64) -> (f32, f32) {
+    let (s, k) = std.f32.sin_cos(f.v[c * 4 + j] * std.f32.TAU)
+    (s * f.sure[c], k * f.sure[c])
+}
+
+/// Everything felt, as a touch.
+pub fn Feel.touch(f: Feel) -> Touch {
+    let t = UNTOUCHED
+    // 0 turning the phone twists the levels against each other
+    let gyro = f.three(0)
+    t.turn = t.turn.add(gyro.scale(0.16))
+    t.turn2 = t.turn2.sub(v3(gyro.z, gyro.x, gyro.y).scale(0.1))
+    // 1 the pull it feels moves the first level, 2 what is down lets the second one hang
+    let pull = f.three(1)
+    t.shift = t.shift.add(pull.scale(0.045))
+    t.turn2 = t.turn2.add(v3(pull.y, pull.z, pull.x).scale(0.03))
+    let down = f.three(2)
+    t.shift2 = t.shift2.add(down.scale(0.05))
+    t.turn = t.turn.add(v3(down.y, -down.x, down.z).scale(0.05))
+    // 3 shaking sends waves through space
+    let shake = f.three(3)
+    t.wave = t.wave.add(shake.scale(0.05))
+    t.ball += 0.2 * f.at(3, 3)
+    // 4 the magnetic field moves where the waves are, and leans the second level
+    let field = f.three(4)
+    t.wave_at = t.wave_at.add(field.scale(0.12))
+    t.turn2 = t.turn2.add(v3(field.z, field.y, -field.x).scale(0.06))
+    // 5 how the phone is held: the eye moves as behind a window, and the levels lean
+    let (x, y, z, w) = (f.at(5, 0), f.at(5, 1), f.at(5, 2), f.at(5, 3))
+    let lean = v3(2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 2.0 * (x * y + w * z))     // the same for q and -q
+    t.eye = t.eye.add(v3(lean.x * 0.07, -lean.y * 0.07, 0.0))
+    t.turn = t.turn.add(lean.scale(0.05))
+    // 6 north: a compass needle inside the fractal
+    let (east, north) = f.round(6, 1)
+    t.turn = t.turn.add(v3(north * 0.05, east * 0.07, f.at(6, 0) * 0.03))
+    t.shift2 = t.shift2.add(v3(east * 0.03, 0.0, north * 0.03 + f.at(6, 2) * 0.02))
+    // 7 height: the higher, the more a level grows. 8 the weight of the air presses the spheres
+    let high = f.at(7, 0)
+    t.grow += 0.22 * high
+    t.shift = t.shift.add(v3(0.0, 0.12 * high, 0.0))
+    let air = f.at(8, 0)
+    t.ball += 0.35 * air
+    t.turn2 = t.turn2.add(v3(0.0, 0.0, 0.12 * air))
+    // 9 light opens the sides, 10 a hand close to it closes them
+    let light = f.at(9, 0)
+    t.sides += 0.16 * light
+    t.stone += 0.5 * light
+    t.shift = t.shift.add(v3(-0.06 * light, 0.0, 0.03 * light))
+    let hand = f.at(10, 0)
+    t.sides -= 0.2 * hand
+    t.turn = t.turn.add(v3(0.0, 0.0, -0.1 * hand))
+    // 11 steps: walking makes the waves walk
+    t.wave_at = t.wave_at.add(v3(f.at(11, 0) * 0.5, f.at(11, 1) * 0.15, 0.0))
+    t.wave = t.wave.add(v3(0.02 * f.at(11, 1), 0.03 * f.at(11, 2), 0.02 * f.at(11, 1)))
+    t.shift2 = t.shift2.add(v3(0.0, 0.05 * f.at(11, 2), 0.04 * f.at(11, 0)))
+    // 12 battery: how full, how warm, whether it drinks and from what
+    t.grow -= 0.1 * (f.sure[12] - f.at(12, 0))
+    t.ball += 0.25 * f.at(12, 1)
+    t.turn2 = t.turn2.add(v3(0.08 * f.at(12, 0), 0.08 * f.at(12, 1), 0.09 * f.at(12, 2)))
+    t.shift = t.shift.add(v3(0.03 * f.at(12, 3), 0.0, 0.05 * f.at(12, 2)))
+    // 13 time: seconds move the waves, minutes and hours are hands inside the levels, the day of the year moves everything a little
+    let (ss, sc) = f.round(13, 0)
+    let (ms, mc) = f.round(13, 1)
+    let (hs, hc) = f.round(13, 2)
+    let (ds, dc) = f.round(13, 3)
+    t.wave_at = t.wave_at.add(v3(0.04 * ss, 0.04 * sc, 0.0))
+    t.shift2 = t.shift2.add(v3(0.0, 0.02 * ss, 0.02 * sc))
+    t.turn = t.turn.add(v3(0.04 * ms, 0.04 * mc, 0.0))
+    t.turn2 = t.turn2.add(v3(0.06 * hs, 0.0, 0.06 * hc))
+    t.shift = t.shift.add(v3(0.04 * ds, 0.0, 0.04 * dc))
+    // 14 how the screen is turned and whether it stands
+    let (rs, rc) = f.round(14, 0)
+    t.turn2 = t.turn2.add(v3(0.0, 0.05 * rs, 0.05 * rc))
+    t.shift2 = t.shift2.add(v3(0.0, 0.07 * f.at(14, 1), 0.02 * f.at(14, 2)))
+    // 15 how loud: special operations swell
+    t.special += 0.1 * f.at(15, 0)
+    t.shift = t.shift.add(v3(0.0, -0.05 * f.at(15, 0), 0.03 * f.at(15, 1)))
+    t.turn = t.turn.add(v3(0.09 * f.at(15, 0), 0.0, 0.04 * f.at(15, 1)))
+    // 16 how hard the phone works, how hot it is, how full its memory is
+    t.turn2 = t.turn2.add(v3(0.0, -0.09 * f.at(16, 0), 0.0))
+    t.wave = t.wave.add(v3(0.0, 0.0, 0.03 * f.at(16, 1)))
+    t.shift2 = t.shift2.add(v3(0.06 * f.at(16, 2), 0.0, -0.05 * f.at(16, 1)))
+    // 17..23 nothing yet: if part D ever fills them, they are felt too
+    for c in 17..24u64 {
+        let v = f.three(c)
+        t.turn = t.turn.add(v.scale(0.05))
+        t.shift2 = t.shift2.add(v3(v.y, v.z, v.x).scale(0.03))
+    }
+    t
+}
+
+/// How far into its present round something is that takes `period` seconds, 0 to 1.
+priv fn part_of(clock: f64, period: f64) -> f32 {
+    let x = clock / period
+    (x - x.floor()).to_f32()
+}
+
+priv fn swing(clock: f64, period: f64, at: f32) -> f32 { std.f32.sin((part_of(clock, period) + at) * std.f32.TAU) }
+
+/// The slow inner life: it goes on when the phone lies still. `clock`: seconds of the journey, only ever forward.
+pub fn life(clock: f64) -> Touch {
+    let t = UNTOUCHED
+    t.turn = v3(swing(clock, 131.0, 0.0), swing(clock, 173.0, 0.3), swing(clock, 107.0, 0.6)).scale(0.05)
+    t.turn2 = v3(swing(clock, 149.0, 0.5), swing(clock, 97.0, 0.1), swing(clock, 191.0, 0.8)).scale(0.05)
+    t.shift = v3(swing(clock, 113.0, 0.2), swing(clock, 139.0, 0.7), swing(clock, 167.0, 0.4)).scale(0.025)
+    t.shift2 = v3(swing(clock, 181.0, 0.9), swing(clock, 127.0, 0.4), swing(clock, 103.0, 0.1)).scale(0.025)
+    t.wave = v3(0.02 + 0.01 * swing(clock, 89.0, 0.0), 0.02 + 0.01 * swing(clock, 71.0, 0.3), 0.02 + 0.01 * swing(clock, 83.0, 0.6))
+    t.wave_at = v3(part_of(clock, 211.0), part_of(clock, 263.0), part_of(clock, 307.0))
+    t.eye = v3(swing(clock, 61.0, 0.0) * 0.045, swing(clock, 79.0, 0.35) * 0.045, swing(clock, 101.0, 0.7) * 0.04)
+    t.at = v3(swing(clock, 73.0, 0.15), swing(clock, 67.0, 0.55), 0.0).scale(0.04)
+    t
+}
+
+/// The breath: tiny and never still, also while nothing else happens.
+pub fn breath(clock: f64) -> Touch {
+    let t = UNTOUCHED
+    t.eye = v3(swing(clock, 19.0, 0.0), swing(clock, 23.0, 0.3), swing(clock, 29.0, 0.6)).scale(0.012)
+    t.turn = v3(swing(clock, 31.0, 0.2), swing(clock, 37.0, 0.5), swing(clock, 41.0, 0.8)).scale(0.006)
+    t
+}

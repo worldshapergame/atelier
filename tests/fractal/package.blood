@@ -1,0 +1,13 @@
+/// The test bench of the fractal generator: runs the real shader on a software Vulkan chip and looks at the pictures.
+Package {
+    name: "bench"
+    entry: "bench.main"
+    deps: [
+        Dep { name: "fractal", caps: [] }
+        Dep { name: "image", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["vk*", "malloc", "free"]
+        common: Link { libs: ["vulkan"] }
+    }
+}

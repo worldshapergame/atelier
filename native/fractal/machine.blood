@@ -1,0 +1,202 @@
+/// The same machine as `shaders/fractal/fractal.glsl`, for the processor. The generator looks at its own fractals through
+/// it before anybody sees them. `tests/fractal` checks that both give the same numbers.
+namespace fractal
+
+pub const NUMBERS: u64 = 192         // gFractal has 48 * 4 of them
+pub const HEAD: u64 = 32             // where the level kinds begin
+pub const STEP: u64 = 32             // how many numbers one level kind has
+pub const CHANGING: u64 = 4          // the level kind that is changing now
+
+/// What the machine says of one place.
+@derive(Copy)
+pub struct Look {
+    pub d: f32          // distance in the world, before it is held above a quarter of a pixel
+    pub levels: u32     // how many levels it took
+    pub fine: bool      // it stopped because what is left is smaller than a pixel
+    pub away: bool      // it stopped because the place got away
+}
+
+priv fn wave(u: f32) -> f32 {
+    let x = u - (u.floor() + 0.5)
+    x * (8.0 - 16.0 * x.abs())
+}
+
+priv fn fold(p: f32, lo: f32, hi: f32) -> f32 { 2.0 * p.max(lo).min(hi) - p }
+
+priv fn stone(g: [f32; 192], x: f32, y: f32, z: f32) -> f32 {
+    let (qx, qy, qz) = (x.abs() - g[16], y.abs() - g[17], z.abs() - g[18])
+    let (bx, by, bz) = (qx.max(0.0), qy.max(0.0), qz.max(0.0))
+    (bx * bx + by * by + bz * bz).sqrt() + qx.max(qy).max(qz).min(0.0) - g[19]
+}
+
+/// `g`: the 192 numbers. `foot`: the size of a pixel at (x, y, z).
+pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
+    let x = g[0] * at.x + g[1] * at.y + g[2] * at.z + g[3]
+    let y = g[4] * at.x + g[5] * at.y + g[6] * at.z + g[7]
+    let z = g[8] * at.x + g[9] * at.y + g[10] * at.z + g[11]
+    let (wx, wy, wz) = (wave(y * g[27] + g[28]), wave(z * g[27] + g[29]), wave(x * g[27] + g[30]))
+    x += g[24] * wx
+    y += g[25] * wy
+    z += g[26] * wz
+    let most = g[13].ceil().to_u32()
+    let now = g[14].to_i32()
+    let kinds = g[15].to_u32()
+    let enough = g[23] * g[12] / foot
+    let bail = g[21]
+    let (x0, y0, z0, dr0) = (x, y, z, 1.0f32)     // the starting place, and how much larger things are there
+    let dr: f32 = 1.0
+    let (bend, bend_was): (f32, f32) = (0.0, 0.0)
+    let (thrown, room) = (false, false)       // a room threw it far out for a moment. The next one brings it back, so nothing can be said there
+    let (was_x, was_y, was_z, dr_was) = (x, y, z, 1.0f32)
+    let r2 = x * x + y * y + z * z
+    let levels: u32 = 0
+    let i: u32 = 0
+    while i < most {
+        let n = i.to_i32()
+        let k: u64 = if n == now { CHANGING } else { (if n < now { 0 } else { 2 }) + (i & 1).to_u64() }
+        let o = HEAD + STEP * k
+        levels += 1
+        was_x = x
+        thrown = room && r2 > 9.0
+        was_y = y
+        was_z = z
+        dr_was = dr
+        bend_was = bend
+        x = fold(x, g[o + 4], g[o + 8])
+        y = fold(y, g[o + 5], g[o + 9])
+        z = fold(z, g[o + 6], g[o + 10])
+        let off = (x * g[o] + y * g[o + 1] + z * g[o + 2] + g[o + 3]).min(0.0)
+        x -= off * g[o]
+        y -= off * g[o + 1]
+        z -= off * g[o + 2]
+        let kind = kinds >> (3 * k).to_u32() & 7
+        if kind != 0 {
+            let (a, b, c, w) = (g[o + 16], g[o + 17], g[o + 18], g[o + 19])
+            if kind == 1 {
+                let size = (a * a + b * b + c * c).sqrt()
+                let rr = x * x + y * y + z * z
+                let along = 2.0 * (a * x + b * y + c * z)
+                dr *= mix(1.0, 2.0 * size * rr.sqrt(), w)
+                x = mix(x, along * x - rr * a, w)
+                y = mix(y, along * y - rr * b, w)
+                z = mix(z, along * z - rr * c, w)
+            } else if kind == 2 {
+                let c2 = x * x + y * y + 1.0e-12
+                let cc = c2.sqrt()
+                let r = (c2 + z * z).sqrt()
+                let f = 1.0 - z * z / c2
+                dr *= mix(1.0, 2.0 * a * r, w)
+                let (qx, qy, qz) = (a * (x * x - y * y) * f, a * 2.0 * x * y * f, a * 2.0 * z * cc)
+                x = mix(x, qx, w)
+                y = mix(y, qy, w)
+                z = mix(z, qz, w)
+            } else if kind == 3 {
+                x = rooms(x, a)
+                y = rooms(y, b)
+                z = rooms(z, c)
+            } else if kind == 4 {
+                let (ux, uy, uz) = (wave(y * w), wave(z * w), wave(x * w))
+                x += a * ux
+                y += b * uy
+                z += c * uz
+                dr *= 1.0 + 8.0 * w * a.abs().max(b.abs()).max(c.abs())
+            } else if kind == 5 {
+                let f = (a / (x * x + y * y).max(1.0e-12)).max(b).min(c)
+                x *= f
+                y *= f
+                dr *= f.max(1.0)
+            } else {
+                let more = (x * a + y * b + z * c + w).min(0.0)
+                x -= more * a
+                y -= more * b
+                z -= more * c
+            }
+        }
+        let q2 = (x * x + y * y + z * z).max(1.0e-12)
+        let s = (g[o + 12] / q2).max(g[o + 13]).min(g[o + 14])
+        // turned inside out: what is far gets nearer than `dr` tells. 1/d = s/D + 1/r is always true. A fifth of it is nearly always enough
+        if s > g[o + 13] && s < g[o + 14] { bend += 0.2 * dr / q2.sqrt() }
+        x *= s
+        y *= s
+        z *= s
+        let add = g[o + 7]
+        let nx = g[o + 20] * x + g[o + 21] * y + g[o + 22] * z + g[o + 23] + add * x0
+        let ny = g[o + 24] * x + g[o + 25] * y + g[o + 26] * z + g[o + 27] + add * y0
+        let nz = g[o + 28] * x + g[o + 29] * y + g[o + 30] * z + g[o + 31] + add * z0
+        x = nx
+        y = ny
+        z = nz
+        dr = dr * s * g[o + 15] + add * dr0
+        if kind == 3 {
+            let w = g[o + 19]
+            x0 = mix(x0, x, w)
+            y0 = mix(y0, y, w)
+            z0 = mix(z0, z, w)
+            dr0 = mix(dr0, dr, w)
+        }
+        r2 = x * x + y * y + z * z
+        room = kind == 3
+        if r2 > bail || dr > enough && !(room && r2 > 9.0) { break }
+        i += 1
+    }
+    let away = r2 > bail
+    let d: f32 = 0.0
+    let curl = 1.0 - g[22]
+    if away {
+        let r = r2.sqrt()
+        d = mix(r - g[20], 0.25 * r * std.f32.ln(r2), g[22])
+        d = (d / (dr + bend * d.max(0.0) * curl)).max(0.6 * foot / g[12])
+    } else {
+        d = stone(g, x, y, z)
+        d = d / (dr + bend * d.max(0.0) * curl)
+        let e = stone(g, was_x, was_y, was_z)
+        e = e / (dr_was + bend_was * e.max(0.0) * curl)
+        if dr > enough {
+            if !thrown { d = mix(e, d, (std.f32.log2(enough / dr_was) / std.f32.log2(dr / dr_was)).max(0.0).min(1.0)) }
+        } else {
+            d = mix(e, d, g[13] - (most.to_f32() - 1.0)) - g[22] * 20.0 / dr
+        }
+    }
+    d *= g[12]
+    d = d.max(g[31] - at.len())
+    Look { d, levels, fine: !away && dr > enough, away }
+}
+
+priv fn rooms(p: f32, half: f32) -> f32 {
+    let u = p + half
+    let l = 4.0 * half
+    u -= l * (u / l).floor()
+    half - (u - 2.0 * half).abs()
+}
+
+/// What the shader gives back: below half a pixel it goes down ever slower, to a quarter.
+pub fn held(d: f32, foot: f32) -> f32 {
+    if d >= 0.5 * foot { d } else { 0.25 * foot + 0.0625 * foot * foot / (0.75 * foot - d) }
+}
+
+/// Where a ray ended. `last`: how many levels its end needed.
+@derive(Copy)
+pub struct Ray { pub t: f32, pub hit: bool, pub steps: u32, pub levels: u32, pub last: u32, pub fine: bool, pub wrong: bool }
+
+pub const FAR: f32 = 40.0
+
+/// Follows a ray from the eye along `rd`. `spread`: the angle of a pixel.
+pub fn march(g: [f32; 192], rd: V3, spread: f32, most: u32) -> Ray {
+    let t: f32 = 0.0
+    let levels: u32 = 0
+    let steps: u32 = 0
+    while steps < most {
+        let foot = t.max(0.001) * spread
+        let l = look(g, rd.scale(t), foot)
+        steps += 1
+        levels += l.levels
+        if l.d < 0.5 * foot {
+            // wrong only if it was already inside two pixels before
+            let wrong = l.d < -2.0 * foot && look(g, rd.scale(t - 2.0 * foot), foot).d < 0.0
+            return Ray { t, hit: true, steps, levels, last: l.levels, fine: l.fine, wrong }
+        }
+        t += l.d
+        if t > FAR { return Ray { t, hit: false, steps, levels, last: 0, fine: false, wrong: false } }
+    }
+    Ray { t, hit: true, steps, levels, last: 0, fine: false, wrong: true }
+}

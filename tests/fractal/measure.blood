@@ -1,0 +1,206 @@
+/// Measurements: what the fractal costs on a real picture, and how a long journey behaves.
+namespace bench
+
+/// What a small stand-in for the phone's picture saw: few rays, but each with the pixel of the real one.
+pub struct Seen {
+    pub w: u64, pub h: u64
+    pub t: Vec<f32>         // how far each ray went. 0: nothing hit. Below 0: it gave up there
+    pub n: Vec<fractal.V3>
+    pub steps: f32          // mean for a ray
+    pub levels: f32         // mean for a ray, all its steps together
+    pub most: f32           // the steps that 99 of 100 rays stay below
+    pub gave_up: f32        // part of the rays
+    pub cover: f32          // part that hit something
+    pub busy: f32           // how much neighbours look different ways
+}
+
+pub const PHONE: f32 = 2772.0
+
+/// `scale`: how much smaller than the phone's screen the picture is that is calculated.
+pub fn see(gpu: Gpu, g: [f32; 192], w: u64, h: u64, scale: f32, budget: f32) -> Seen needs { Vk, std.Unsafe } fails { GpuError } {
+    let all = globals(g, w, h, budget, 1.0)
+    all[300] = 1.0
+    all[301] = 1.2 / (PHONE * scale)
+    gpu.set_globals(all)
+    gpu.run(((w + 7) / 8).to_u32(), ((h + 7) / 8).to_u32())?
+    let s = Seen { w, h, t: Vec.filled(w * h, 0.0), n: Vec.filled(w * h, fractal.v3(0.0, 0.0, 0.0)), steps: 0.0, levels: 0.0, most: 0.0, gave_up: 0.0, cover: 0.0, busy: 0.0 }
+    let of: [u32; 512] = [0; 512]
+    let pairs: f32 = 0.0
+    let count = (w * h).to_f32()
+    for i in 0..w * h {
+        let o = i * 6
+        let t = gpu.out_f32(o)
+        let steps = gpu.out_u32(o + 1)
+        s.t[i] = t
+        s.n[i] = fractal.v3(gpu.out_f32(o + 3), gpu.out_f32(o + 4), gpu.out_f32(o + 5))
+        s.steps += steps.to_f32() / count
+        s.levels += gpu.out_u32(o + 2).to_f32() / count
+        of[std.num.min(steps, 511).to_u64()] += 1
+        if t < 0.0 { s.gave_up += 1.0 / count }
+        if t != 0.0 {
+            s.cover += 1.0 / count
+            if i % w > 0 && s.t[i - 1] != 0.0 {
+                s.busy += 1.0 - s.n[i].dot(s.n[i - 1])
+                pairs += 1.0
+            }
+        }
+    }
+    s.busy /= pairs.max(1.0)
+    let left: f32 = count * 0.99
+    let k: u64 = 0
+    while k < 511 && left > 0.0 {
+        left -= of[k].to_f32()
+        k += 1
+    }
+    s.most = k.to_f32()
+    s
+}
+
+/// Part of the picture that is different: something else is hit, or it looks another way.
+pub fn change(a: Seen, b: Seen) -> f32 {
+    let n: f32 = 0.0
+    for i in 0..a.w * a.h {
+        let (x, y) = (a.t[i].abs(), b.t[i].abs())
+        if (x == 0.0) != (y == 0.0) || (x - y).abs() > 0.03 * x.max(y) || x > 0.0 && a.n[i].dot(b.n[i]) < 0.8 { n += 1.0 }
+    }
+    n / (a.w * a.h).to_f32()
+}
+
+/// How far the eye's own movement shifts half of the picture, in heights of the picture.
+priv fn eye_speed(a: [f32; 192], b: [f32; 192], s: Seen) -> f32 {
+    let near: Vec<f32> = []
+    for t in s.t { if t != 0.0 { near.push(t.abs()) } }
+    if near.len() == 0 { return 0.0 }
+    near.sort()
+    let t = near[near.len() / 2]
+    let go = fractal.v3(b[3] - a[3], b[7] - a[7], b[11] - a[11]).len() * fractal.ZOOM / t
+    // the turn: how far the three axes went
+    let turned: f32 = 0.0
+    for i in 0..3u64 { for j in 0..3u64 { 
+            let x = (b[i * 4 + j] - a[i * 4 + j]) * fractal.ZOOM
+            turned += x * x
+         } }
+    (go + (turned * 0.5).sqrt()) / 1.2
+}
+
+priv fn tell(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
+
+/// What a pixel costs, over `n` ways with `per` moments each, for a full picture and for half its size.
+pub fn cost(gpu: Gpu, seed: u64, n: u64, per: u64) needs { Vk, std.Unsafe, std.sys.Stdio } fails { GpuError } {
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let g: [f32; 192] = [0.0; 192]
+    let all = [0.0f32; 10]
+    let worst: f32 = 0.0
+    for _ in 0..n {
+        while plan.waiting == 0 { plan.work(16) }
+        let .Some(way) = plan.take() else { break }
+        let line = "${way.to.name()}:"
+        for k in 0..per {
+            let u = (k.to_f32() + 0.5) / per.to_f32()
+            way.write(u, fractal.life(((plan.age - 1).to_f64() + u.to_f64()) * fractal.SPAN.to_f64()), mut g)
+            let (a, b) = (see(gpu, g, 64, 140, 1.0, 400.0)?, see(gpu, g, 64, 140, 0.5, 400.0)?)
+            if b.steps > 60.0 {
+                let v = fractal.sight(g, 7, 15, 0.0)
+                line.push(" [steps ${v.steps} cost ${v.cost} cover ${v.cover} trust ${g[12]} seen cover ${b.cover} gave up ${b.gave_up} stone ${g[16]} ${g[17]} ${g[18]} round ${g[19]} kinds ${g[15]} level ${g[14]}]")
+            }
+            let c = (n * per).to_f32()
+            all[0] += a.steps / c
+            all[1] += a.levels / c
+            all[2] += a.most / c
+            all[3] += a.gave_up / c
+            all[4] += b.steps / c
+            all[5] += b.levels / c
+            all[6] += b.most / c
+            all[7] += b.gave_up / c
+            worst = worst.max(b.levels)
+            line.push(" ${b.steps.round()}/${b.levels.round()}")
+        }
+        tell(line)
+    }
+    tell("full size: ${all[0]} steps, ${all[1]} levels a pixel, 99 of 100 below ${all[2]} steps, gave up ${all[3]}\nhalf size: ${all[4]} steps, ${all[5]} levels a pixel, 99 of 100 below ${all[6]} steps, gave up ${all[7]}, dearest moment ${worst} levels")
+}
+
+/// Lives through `seconds` of the wallpaper as the engine does it, at 120 pictures a second, from second `from`. Every `every` seconds it looks.
+pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs { Vk, std.Unsafe, std.sys.Stdio } fails { GpuError } {
+    let s = fractal.fractal_reset(seed.to_u32())
+    let sense: [f32; 96] = [0.0; 96]
+    let g: [f32; 192] = [0.0; 192]
+    let ticks: u64 = 0
+    let last: Option<Seen> = .None
+    let kept: Option<Seen> = .None
+    let (least_cover, least_busy, most_busy): (f32, f32, f32) = (1.0, 9.0, 0.0)
+    let (least_change, mean_change): (f32, f32) = (1.0, 0.0)
+    let (jump, mean_jump, hand): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    let looks: f32 = 0.0
+    let all_score: f32 = 0.0
+    let (fastest, mean_speed): (f32, f32) = (0.0, 0.0)
+    let dull: u64 = 0
+    let passed: u64 = 0
+    let longest: u64 = 0        // pictures with nothing planned and the way at its end
+    let hands: u64 = 0
+    let last_tick: u64 = 0
+    let told = ""
+    while ticks < (from + seconds) * 120 {
+        let time = ticks.to_f64() / 120.0
+        fractal.fractal_update(mut s, fractal.FractalInputs { time, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
+        ticks += 1
+        let at = fractal.fractal_where(s)
+        if at.part >= 1.0 { longest += 1 }
+        let fresh = at.passed != passed
+        passed = at.passed
+        if ticks < from * 120 { continue }
+        if fresh {
+            // this is the first picture of a new way: compare it with the one after it, and the one before with this one
+            fractal.fractal_fill(s, mut g)
+            let b = see(gpu, g, 64, 140, 0.5, 160.0)?
+            if last is .Some(a) {
+                if last_tick + 1 == ticks {
+                    hand = hand.max(change(a, b))
+                    hands += 1
+                }
+            }
+        }
+        if at.part > 0.99990 && at.part < 1.0 || ticks % (every * 120) == 0 {
+            // near the end of a way each picture is kept, so that the hand-over can be compared
+            fractal.fractal_fill(s, mut g)
+            let a = see(gpu, g, 64, 140, 0.5, 160.0)?
+            if ticks % (every * 120) == 0 {
+                fractal.fractal_update(mut s, fractal.FractalInputs { time: ticks.to_f64() / 120.0, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
+                ticks += 1
+                let was = g
+                fractal.fractal_fill(s, mut g)
+                let b = see(gpu, g, 64, 140, 0.5, 160.0)?
+                let c = change(see(gpu, was, 64, 140, 0.06, 160.0)?, see(gpu, g, 64, 140, 0.06, 160.0)?)
+                let speed = eye_speed(was, g, a) * 120.0
+                fastest = fastest.max(speed)
+                mean_speed += speed
+                if c > 0.1 || speed > 0.12 { told.push("\n  fast at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: changed ${c}, eye ${speed}, busy ${a.busy}") }
+                jump = jump.max(c)
+                mean_jump += c
+                looks += 1.0
+                least_cover = least_cover.min(a.cover)
+                least_busy = least_busy.min(a.busy)
+                most_busy = most_busy.max(a.busy)
+                let v = fractal.sight(was, 7, 15, 0.8)
+                if v.score > 0.0 { all_score += v.score }
+                if a.gave_up > 0.004 { told.push("\n  gave up at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: ${a.gave_up}, trust ${was[12] / fractal.ZOOM}, steps ${a.steps}, 99 of 100 below ${a.most}") }
+                if v.score < 0.1 {
+                    dull += 1
+                    told.push("\n  dull at ${ticks / 120} s: part ${at.part} ${at.from.name()} to ${at.to.name()} cover ${v.cover} busy ${v.busy} quiet ${v.quiet} relief ${v.relief} open ${v.open}")
+                }
+                if kept is .Some(k) {
+                    let moved = change(k, a)
+                    if moved < least_change { least_change = moved }
+                    mean_change += moved
+                }
+                kept = .Some(a)
+                last = .Some(b)
+            } else {
+                last = .Some(a)
+                last_tick = ticks
+            }
+        }
+    }
+    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs most ${hand}\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}${told}")
+}
