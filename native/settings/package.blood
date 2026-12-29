@@ -1,0 +1,6 @@
+/// The sliders of the settings screen, the hand that drags them by itself, and what each of them does to the numbers of the picture.
+/// Pure Blood: no C, no files, no clock. `caps: []` proves it. What it is and why: docs/14-SETTINGS.md
+Package {
+    name: "settings"
+    caps: []
+}

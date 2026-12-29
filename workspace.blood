@@ -7,6 +7,7 @@ Workspace {
         "native/fractal"
         "native/light"
         "native/senses"
+        "native/settings"
         "tests/fractal"
         "tests/light"
         "tests/senses"

@@ -1,0 +1,290 @@
+/// The board with the sliders. Two sides use it at the same time: the screen, where a finger drags, and the picture, which follows and may drag by itself.
+///
+/// Like the senses (part D), the board lives behind a number, because Blood has no variables that outlive a call. Each side has a box of its own; they
+/// share only atomic words, so the finger never waits for the picture and the picture never for the finger:
+///
+///     let h = settings.settings_open(page)               // once, with what was kept (docs/14-SETTINGS.md), or ""
+///     settings.settings_step(h, dt)                      // the picture, once for each frame: a `Tuned`
+///     let d = settings.settings_desk(h)                  // the number for the screen
+///     settings.desk_drag(d, i, 0.7)                      // the finger
+///     settings.desk_page(d)                              // what is to be kept
+namespace settings
+
+/// Words of the board: what the finger did to each slider, where each stands as the picture has it, and these:
+priv const FINGERS: u64 = 2 * COUNT         // one bit for each slider that a finger holds right now
+priv const AUTO: u64 = FINGERS + 2          // the hand of the app is on: 1
+priv const HAND_TIME: u64 = FINGERS + 3     // how long it has been dragging, f64
+priv const SEED: u64 = FINGERS + 4
+priv const CELLS: u64 = FINGERS + 5
+
+priv struct Board { cells: Vec<std.sync.Atomic<u64>> }
+
+/// The picture's side.
+priv linear struct Eye { board: std.sync.Shared<Board>, desk: u64, tuner: Tuner }
+
+/// The screen's side.
+priv linear struct Desk { board: std.sync.Shared<Board> }
+
+/// How often a second caller looks again while another thread holds a box for a moment.
+priv const PATIENCE: u64 = 20_000
+
+/// A place and how often a finger changed it, in one word: so both sides always see both of them together.
+priv fn packed(place: f32, times: u32) -> u64 { place.to_bits().to_u64() | (times.to_u64() << 32) }
+priv fn place_in(w: u64) -> f32 { std.f32.from_bits(w.to_u32()) }
+priv fn times_in(w: u64) -> u32 { (w >> 32).to_u32() }
+
+// ── From places to values ───────────────────────────────────────────────────────────────────────
+
+/// The value of a slider at a place between 0 (left) and 1 (right).
+pub fn value_at(least: f32, most: f32, even: bool, place: f32) -> f32 {
+    let p = place.max(0.0).min(1.0)
+    if even { least + (most - least) * p } else { least * (std.f32.log2(most / least) * p).exp2() }
+}
+
+/// And back.
+pub fn place_of(least: f32, most: f32, even: bool, value: f32) -> f32 {
+    let v = value.max(least).min(most)
+    if even { (v - least) / (most - least) } else { std.f32.log2(v / least) / std.f32.log2(most / least) }
+}
+
+pub fn home_of(i: u64) -> f32 { place_of(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, SLIDERS[i].usual) }
+
+// ── The board ───────────────────────────────────────────────────────────────────────────────────
+
+/// Where a slider stands. What a finger did counts until the picture has seen it.
+priv fn Board.place(b: Board, i: u64) -> f32 {
+    let hand = b.cells[i].load(.Acquire)
+    let seen = b.cells[COUNT + i].load(.Acquire)
+    if times_in(hand) != times_in(seen) { place_in(hand) } else { place_in(seen) }
+}
+
+@overflow(wrap)
+priv fn Board.drag(b: Board, i: u64, place: f32) {
+    let hand = b.cells[i].load(.Relaxed)
+    b.cells[i].store(packed(place.max(0.0).min(1.0), times_in(hand) + 1), .Release)
+}
+
+priv fn is_held(b: Board, i: u64) -> bool { (b.cells[FINGERS + i / 64].load(.Relaxed) >> (i % 64)) & 1 == 1 }
+
+/// Everything that is to be kept, as a text: the name and the value of each slider that is not at home.
+priv fn Board.page(b: Board) -> str {
+    let out = "atelier-sliders 1\nauto ${b.cells[AUTO].load(.Relaxed)}\nhand ${std.f64.from_bits(b.cells[HAND_TIME].load(.Relaxed))}\nseed ${b.cells[SEED].load(.Relaxed)}\n"
+    for i in 0..COUNT {
+        let p = b.place(i)
+        if (p - home_of(i)).abs() > 1.0e-5 { out.push("${SLIDERS[i].id} ${value_at(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, p)}\n") }
+    }
+    out
+}
+
+/// A board as it was kept. What is not there, or is no number, or belongs to a slider that is gone, stays at home.
+priv fn Board.of(page: str) -> Board {
+    let b = Board { cells: Vec.zeroed_atomic_u64(CELLS) }
+    for i in 0..COUNT {
+        let w = packed(home_of(i), 0)
+        b.cells[i].store(w, .Relaxed)
+        b.cells[COUNT + i].store(w, .Relaxed)
+    }
+    b.cells[SEED].store(1, .Relaxed)
+    for line in page.lines() {
+        let at = line.find(" ") ?? continue
+        let name = line[..at].clone()
+        let rest = line[at + 1..].trim().clone()
+        let value = std.num.parse_f64(rest) catch { _ => { continue } }
+        if !value.is_finite() { continue }
+        if name == "auto" { b.cells[AUTO].store(if value == 1.0 { 1 } else { 0 }, .Relaxed) }
+        if name == "hand" && value >= 0.0 && value < 1.0e12 { b.cells[HAND_TIME].store(value.to_bits(), .Relaxed) }
+        if name == "seed" { b.cells[SEED].store(std.num.parse_u64(rest) catch { _ => 1 }, .Relaxed) }
+        for i in 0..COUNT {
+            if SLIDERS[i].id == name {
+                let w = packed(place_of(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, value.to_f32()), 0)
+                b.cells[i].store(w, .Relaxed)
+                b.cells[COUNT + i].store(w, .Relaxed)
+            }
+        }
+    }
+    b
+}
+
+// ── The picture's side ──────────────────────────────────────────────────────────────────────────
+
+/// A board with what was kept in `page` (the text of [[desk_page]]; "" when there is none). 0 when there is no room for it.
+pub fn settings_open(page: str) -> u64 {
+    let board = Shared.new(Board.of(page))
+    let tuner = board.with { b => tuner_new(b.cells[SEED].load(.Relaxed)) }
+    let desk = match move std.hot.try_box_new_shared<Desk>(Desk { board: board.share() }) {
+        .Ok(h) => h,
+        .Err(back) => { desk_free(move back); 0 },
+    }
+    match move std.hot.try_box_new_shared<Eye>(Eye { board: move board, desk, tuner }) {
+        .Ok(h) => h,
+        .Err(back) => { eye_free(move back); 0 },
+    }
+}
+
+/// The number of the screen's side.
+pub fn settings_desk(h: u64) -> u64 { with_eye<u64>(h) { mut e => e.desk } ?? 0 }
+
+/// The picture went on by `dt` seconds: everything follows the finger or the hand of the app. Takes no memory. Without a board (0) it is `PLAIN`.
+pub fn settings_step(h: u64, dt: f64) -> Tuned {
+    with_eye<Tuned>(h) { mut e =>
+        let board = e.board.share()
+        board.with { b => tuner_step(mut e.tuner, b, dt) }
+        Shared.release(move board)
+        e.tuner.now
+    } ?? PLAIN
+}
+
+/// What is to be kept, from the picture's side.
+pub fn settings_page(h: u64) -> str {
+    with_eye<str>(h) { mut e =>
+        let board = e.board.share()
+        let page = board.with { b => b.page() }
+        Shared.release(move board)
+        page
+    } ?? ""
+}
+
+pub fn settings_close(h: u64) {
+    if h == 0 { return }
+    for _ in 0..PATIENCE {
+        if move std.hot.try_box_into_inner<Eye>(h) is .Some(e) {
+            eye_free(move e)
+            return
+        }
+    }
+}
+
+// ── The screen's side ───────────────────────────────────────────────────────────────────────────
+
+/// Where slider `i` stands now, 0 to 1.
+pub fn desk_place(d: u64, i: u64) -> f32 {
+    if i >= COUNT { return 0.0 }
+    let .Some(board) = move lent(d) else { return home_of(i) }
+    let p = board.with { b => b.place(i) }
+    Shared.release(move board)
+    p
+}
+
+/// A finger brings slider `i` to a place between 0 and 1.
+pub fn desk_drag(d: u64, i: u64, place: f32) {
+    if i >= COUNT || !place.is_finite() { return }
+    let .Some(board) = move lent(d) else { return }
+    board.with { b => b.drag(i, place) }
+    Shared.release(move board)
+}
+
+/// A finger takes hold of slider `i`, or lets go of it. While it is held the hand of the app does not touch it.
+pub fn desk_hold(d: u64, i: u64, yes: bool) {
+    if i >= COUNT { return }
+    let .Some(board) = move lent(d) else { return }
+    let bit = 1u64 << (i % 64)
+    board.with { b =>
+        let word = b.cells[FINGERS + i / 64].load(.Relaxed)
+        b.cells[FINGERS + i / 64].store(if yes { word | bit } else { word & (bit ^ std.u64.MAX) }, .Relaxed)      // (only the screen writes here)
+    }
+    Shared.release(move board)
+}
+
+/// The hand of the app: on or off.
+pub fn desk_auto(d: u64, on: bool) {
+    let .Some(board) = move lent(d) else { return }
+    board.with { b => b.cells[AUTO].store(if on { 1 } else { 0 }, .Release) }
+    Shared.release(move board)
+}
+
+pub fn desk_is_auto(d: u64) -> bool {
+    let .Some(board) = move lent(d) else { return false }
+    let on = board.with { b => b.cells[AUTO].load(.Relaxed) == 1 }
+    Shared.release(move board)
+    on
+}
+
+/// Everything as it was on the first day: the hand of the app lets go, and all sliders go home.
+pub fn desk_reset(d: u64) {
+    let .Some(board) = move lent(d) else { return }
+    board.with { b =>
+        b.cells[AUTO].store(0, .Release)
+        for i in 0..COUNT { b.drag(i, home_of(i)) }
+    }
+    Shared.release(move board)
+}
+
+/// Slider `i` goes home.
+pub fn desk_home(d: u64, i: u64) { if i < COUNT { desk_drag(d, i, home_of(i)) } }
+
+/// What is to be kept, from the screen's side.
+pub fn desk_page(d: u64) -> str {
+    let .Some(board) = move lent(d) else { return "" }
+    let page = board.with { b => b.page() }
+    Shared.release(move board)
+    page
+}
+
+/// The value of slider `i` as the screen writes it, like `1.4×`.
+pub fn desk_words(d: u64, i: u64) -> str {
+    if i >= COUNT { return "" }
+    words(i, value_at(SLIDERS[i].least, SLIDERS[i].most, SLIDERS[i].even, desk_place(d, i)))
+}
+
+pub fn words(i: u64, value: f32) -> str {
+    let far = if SLIDERS[i].shown == 0.0 { value.exp2() } else { value * SLIDERS[i].shown }
+    let whole = SLIDERS[i].unit == "%" || SLIDERS[i].unit == "°" || SLIDERS[i].unit == " nm" || SLIDERS[i].most >= 100.0
+    let ten: f32 = if whole { 1.0 } else if far.abs() < 1.0 { 100.0 } else { 10.0 }
+    let n = (far.abs() * ten + 0.5).to_u64()
+    let out = if far < 0.0 && n > 0 { "−" } else { "" }
+    out.push("${n / ten.to_u64()}")
+    if ten == 10.0 { out.push(".${n % 10}") }
+    if ten == 100.0 { out.push(if n % 100 < 10 { ".0${n % 100}" } else { ".${n % 100}" }) }
+    out.push(SLIDERS[i].unit)
+    out
+}
+
+/// The whole table for the screen: a line `g` for each group (name, about), and under it a line `s` for each slider (number, name, about, home).
+pub fn table_text() -> str {
+    let out = ""
+    let group = COUNT
+    for i in 0..COUNT {
+        if SLIDERS[i].group != group {
+            group = SLIDERS[i].group
+            out.push("g\t${GROUPS[group].name}\t${GROUPS[group].about}\n")
+        }
+        out.push("s\t$i\t${SLIDERS[i].name}\t${SLIDERS[i].about}\t${words(i, SLIDERS[i].usual)}\n")
+    }
+    out
+}
+
+// ── The boxes ───────────────────────────────────────────────────────────────────────────────────
+
+priv fn with_eye<R>(h: u64, f: (mut Eye) -> R) -> Option<R> {
+    if h == 0 { return .None }
+    for _ in 0..PATIENCE {
+        if std.hot.try_with_box_mut<Eye, R>(h, f) is .Some(r) { return .Some(r) }
+    }
+    .None
+}
+
+/// The board behind the number of the screen's side. Whoever gets it gives it back with `Shared.release`.
+priv fn lent(d: u64) -> Option<std.sync.Shared<Board>> {
+    if d == 0 { return .None }
+    for _ in 0..PATIENCE {
+        if move std.hot.try_with_box_mut<Desk, std.sync.Shared<Board>>(d, { mut s => s.board.share() }) is .Some(b) { return .Some(move b) }
+    }
+    .None
+}
+
+priv fn desk_free(move d: Desk) {
+    let Desk { board } = move d
+    Shared.release(move board)
+}
+
+priv fn eye_free(move e: Eye) {
+    let Eye { board, desk, .. } = move e
+    Shared.release(move board)
+    if desk == 0 { return }
+    for _ in 0..PATIENCE {
+        if move std.hot.try_box_into_inner<Desk>(desk) is .Some(d) {
+            desk_free(move d)
+            return
+        }
+    }
+}

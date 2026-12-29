@@ -1,0 +1,261 @@
+/// The sliders: what each is called, how far it goes, where it starts, and how far the hand of the app may drag it. What it does is in `tuner.blood`.
+namespace settings
+
+/// One slider. All numbers are in its own measure.
+pub struct Slider {
+    pub id: str             // under this name its value is kept. Never change it, or the owner loses the value
+    pub name: str
+    pub about: str          // one short line for the screen
+    pub group: u64
+    pub least: f32
+    pub usual: f32          // where it starts
+    pub most: f32
+    pub even: bool          // false: each step multiplies, so 0.5 is as far from 1 as 2 is
+    pub shown: f32          // the number on the screen is the value times this. 0: two to the power of the value
+    pub unit: str
+    pub from: f32           // between these two the hand of the app drags it: there it looks good together with all others. Both 0: only a finger moves it
+    pub to: f32
+    pub rare: f32           // 0: often away from home. 1: hardly ever
+}
+
+pub struct Group { pub name: str, pub about: str }
+
+pub const COUNT: u64 = 111
+pub const GROUPS: [Group; 9] = [
+    Group { name: "Shape", about: "Fractal mode: what grows, and how" }
+    Group { name: "View", about: "Fractal mode: where you look from" }
+    Group { name: "Motion", about: "How fast everything goes" }
+    Group { name: "Light", about: "Fractal mode: the lamps, and what they do in the matter" }
+    Group { name: "Colour", about: "Both modes: the finished picture" }
+    Group { name: "Senses", about: "How strongly the picture answers to the phone" }
+    Group { name: "Dream", about: "Dream mode: soft masses in which you see things" }
+    Group { name: "Auto-drag", about: "How the sliders move by themselves. Only your finger moves these" }
+    Group { name: "Picture and battery", about: "How much work the phone does. Only your finger moves these" }
+]
+
+// Their places in the table
+pub const GROW: u64 = 0
+pub const BALL: u64 = 1
+pub const SIDES: u64 = 2
+pub const SPECIAL: u64 = 3
+pub const STONE: u64 = 4
+pub const TURN_X: u64 = 5
+pub const TURN_Y: u64 = 6
+pub const TURN_Z: u64 = 7
+pub const LEAN_X: u64 = 8
+pub const LEAN_Y: u64 = 9
+pub const LEAN_Z: u64 = 10
+pub const SHIFT_X: u64 = 11
+pub const SHIFT_Y: u64 = 12
+pub const SHIFT_Z: u64 = 13
+pub const PART_X: u64 = 14
+pub const PART_Y: u64 = 15
+pub const PART_Z: u64 = 16
+pub const LEVELS: u64 = 17
+pub const WAVES: u64 = 18
+pub const WAVE_SIZE: u64 = 19
+pub const ZOOM: u64 = 20
+pub const LOOK_X: u64 = 21
+pub const LOOK_Y: u64 = 22
+pub const STEP_X: u64 = 23
+pub const STEP_Y: u64 = 24
+pub const STEP_Z: u64 = 25
+pub const ROLL: u64 = 26
+pub const MIRROR_X: u64 = 27
+pub const MIRROR_Y: u64 = 28
+pub const SWIRL: u64 = 29
+pub const JOURNEY: u64 = 30
+pub const LIGHT_SPEED: u64 = 31
+pub const THREADS: u64 = 32
+pub const LAMP_SPEED: u64 = 33
+pub const SPIN: u64 = 34
+pub const HUE_SPEED: u64 = 35
+pub const SWAY: u64 = 36
+pub const BREATH: u64 = 37
+pub const WIND: u64 = 38
+pub const WAVE_SPEED: u64 = 39
+pub const KEY: u64 = 40
+pub const ROUND: u64 = 41
+pub const RAINBOWS: u64 = 42
+pub const SHINE: u64 = 43
+pub const LAMP_WIDTH: u64 = 44
+pub const LAMP_TURN: u64 = 45
+pub const LAMP_HIGH: u64 = 46
+pub const SPLIT: u64 = 47
+pub const FILM: u64 = 48
+pub const FILM_SWELL: u64 = 49
+pub const FILM_STRENGTH: u64 = 50
+pub const LAYERS: u64 = 51
+pub const PURITY: u64 = 52
+pub const CAUSTICS: u64 = 53
+pub const CAUSTIC_SIZE: u64 = 54
+pub const CAUSTIC_SOFT: u64 = 55
+pub const SHADOW: u64 = 56
+pub const HOLLOWS: u64 = 57
+pub const RELIEF: u64 = 58
+pub const INNER: u64 = 59
+pub const MIST: u64 = 60
+pub const MIST_THREADS: u64 = 61
+pub const MIST_RINGS: u64 = 62
+pub const BRIGHT: u64 = 63
+pub const CONTRAST: u64 = 64
+pub const DARKS: u64 = 65
+pub const COLOUR: u64 = 66
+pub const HUE: u64 = 67
+pub const WARM: u64 = 68
+pub const TINT: u64 = 69
+pub const CLARITY: u64 = 70
+pub const STEPS: u64 = 71
+pub const NEGATIVE: u64 = 72
+pub const RIM: u64 = 73
+pub const GRAIN: u64 = 74
+pub const S_ALL: u64 = 75
+pub const S_TILT: u64 = 76
+pub const S_TURN: u64 = 77
+pub const S_SHAKE: u64 = 78
+pub const S_NORTH: u64 = 79
+pub const S_LIGHT: u64 = 80
+pub const S_NEAR: u64 = 81
+pub const S_STEPS: u64 = 82
+pub const S_PLACE: u64 = 83
+pub const S_POWER: u64 = 84
+pub const S_TIME: u64 = 85
+pub const S_SOUND: u64 = 86
+pub const S_WORK: u64 = 87
+pub const S_ROOM: u64 = 88
+pub const D_SPEED: u64 = 89
+pub const D_ZOOM: u64 = 90
+pub const D_FACES: u64 = 91
+pub const D_BRUSH: u64 = 92
+pub const D_RELIEF: u64 = 93
+pub const D_COLOUR: u64 = 94
+pub const D_LEAN: u64 = 95
+pub const A_SPEED: u64 = 96
+pub const A_REACH: u64 = 97
+pub const A_JOIN: u64 = 98
+pub const A_SIZE: u64 = 99
+pub const A_VARIETY: u64 = 100
+pub const A_CROWD: u64 = 101
+pub const FOLLOW: u64 = 102
+pub const PICTURES: u64 = 103
+pub const EFFORT: u64 = 104
+pub const MOST: u64 = 105
+pub const DETAIL: u64 = 106
+pub const RAY_STEPS: u64 = 107
+pub const MEMORY: u64 = 108
+pub const COOL: u64 = 109
+pub const SAVE_BELOW: u64 = 110
+
+pub const SLIDERS: [Slider; 111] = [
+    Slider { id: "shape.growth", name: "Growth", about: "How quickly shapes inside shapes get smaller", group: 0, least: -0.3, usual: 0.0, most: 0.3, even: true, shown: 333.0, unit: "%", from: -0.16, to: 0.16, rare: 0.0 }
+    Slider { id: "shape.roundness", name: "Roundness", about: "Swells or shrinks everything round", group: 0, least: -0.9, usual: 0.0, most: 0.9, even: true, shown: 111.0, unit: "%", from: -0.5, to: 0.5, rare: 0.0 }
+    Slider { id: "shape.walls", name: "Walls", about: "Moves the walls and edges apart or together", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 250.0, unit: "%", from: -0.22, to: 0.22, rare: 0.0 }
+    Slider { id: "shape.flourish", name: "Flourish", about: "How strongly feathers, buds and rooms unfold", group: 0, least: -0.6, usual: 0.0, most: 0.6, even: true, shown: 167.0, unit: "%", from: -0.35, to: 0.35, rare: 0.0 }
+    Slider { id: "shape.stones", name: "Stones", about: "The size of the smallest building stones", group: 0, least: -2.5, usual: 0.0, most: 1.5, even: true, shown: 0.0, unit: "×", from: -1.6, to: 0.9, rare: 0.0 }
+    Slider { id: "shape.fold_forward", name: "Fold forward", about: "Tips every large shape towards you or away", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 57.2958, unit: "°", from: -0.2, to: 0.2, rare: 0.0 }
+    Slider { id: "shape.fold_sideways", name: "Fold sideways", about: "Turns every large shape to the left or right", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 57.2958, unit: "°", from: -0.2, to: 0.2, rare: 0.0 }
+    Slider { id: "shape.fold_round", name: "Fold round", about: "Winds the large shapes like a wheel", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 57.2958, unit: "°", from: -0.2, to: 0.2, rare: 0.0 }
+    Slider { id: "shape.inner_forward", name: "Inner fold forward", about: "Tips the shapes inside the shapes", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 57.2958, unit: "°", from: -0.2, to: 0.2, rare: 0.0 }
+    Slider { id: "shape.inner_sideways", name: "Inner fold sideways", about: "Turns the shapes inside the shapes", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 57.2958, unit: "°", from: -0.2, to: 0.2, rare: 0.0 }
+    Slider { id: "shape.inner_round", name: "Inner fold round", about: "Winds the shapes inside the shapes", group: 0, least: -0.4, usual: 0.0, most: 0.4, even: true, shown: 57.2958, unit: "°", from: -0.2, to: 0.2, rare: 0.0 }
+    Slider { id: "shape.slide_sideways", name: "Slide sideways", about: "Pushes the large shapes through each other, left and right", group: 0, least: -0.2, usual: 0.0, most: 0.2, even: true, shown: 500.0, unit: "%", from: -0.11, to: 0.11, rare: 0.0 }
+    Slider { id: "shape.slide_up", name: "Slide up", about: "Pushes the large shapes through each other, up and down", group: 0, least: -0.2, usual: 0.0, most: 0.2, even: true, shown: 500.0, unit: "%", from: -0.11, to: 0.11, rare: 0.0 }
+    Slider { id: "shape.slide_deep", name: "Slide deep", about: "Pushes the large shapes through each other, near and far", group: 0, least: -0.2, usual: 0.0, most: 0.2, even: true, shown: 500.0, unit: "%", from: -0.11, to: 0.11, rare: 0.0 }
+    Slider { id: "shape.part_sideways", name: "Part sideways", about: "Pulls the inner shapes apart, left and right", group: 0, least: -0.2, usual: 0.0, most: 0.2, even: true, shown: 500.0, unit: "%", from: -0.11, to: 0.11, rare: 0.0 }
+    Slider { id: "shape.part_up", name: "Part up", about: "Pulls the inner shapes apart, up and down", group: 0, least: -0.2, usual: 0.0, most: 0.2, even: true, shown: 500.0, unit: "%", from: -0.11, to: 0.11, rare: 0.0 }
+    Slider { id: "shape.part_deep", name: "Part deep", about: "Pulls the inner shapes apart, near and far", group: 0, least: -0.2, usual: 0.0, most: 0.2, even: true, shown: 500.0, unit: "%", from: -0.11, to: 0.11, rare: 0.0 }
+    Slider { id: "shape.worlds", name: "Worlds in worlds", about: "How often shapes hold smaller shapes. Few: calm and plain", group: 0, least: 2.0, usual: 18.0, most: 18.0, even: true, shown: 1.0, unit: "", from: 5.0, to: 18.0, rare: 0.35 }
+    Slider { id: "shape.ripples", name: "Ripples", about: "Bends all of space in long waves", group: 0, least: 0.0, usual: 0.0, most: 0.16, even: true, shown: 625.0, unit: "%", from: 0.0, to: 0.09, rare: 0.2 }
+    Slider { id: "shape.ripple_size", name: "Ripple length", about: "Long or short waves through space", group: 0, least: 0.35, usual: 1.0, most: 3.0, even: false, shown: 1.0, unit: "×", from: 0.5, to: 1.9, rare: 0.0 }
+    Slider { id: "view.zoom", name: "Zoom", about: "Closer, or more around you", group: 1, least: 0.45, usual: 1.0, most: 2.2, even: false, shown: 1.0, unit: "×", from: 0.68, to: 1.45, rare: 0.0 }
+    Slider { id: "view.look_sideways", name: "Look sideways", about: "Turns your head to the left or right", group: 1, least: -0.3, usual: 0.0, most: 0.3, even: true, shown: 111.0, unit: "°", from: -0.13, to: 0.13, rare: 0.0 }
+    Slider { id: "view.look_up", name: "Look up", about: "Turns your head up or down", group: 1, least: -0.3, usual: 0.0, most: 0.3, even: true, shown: 111.0, unit: "°", from: -0.13, to: 0.13, rare: 0.0 }
+    Slider { id: "view.step_sideways", name: "Step sideways", about: "You stand further to the left or right", group: 1, least: -0.22, usual: 0.0, most: 0.22, even: true, shown: 455.0, unit: "%", from: -0.1, to: 0.1, rare: 0.0 }
+    Slider { id: "view.step_up", name: "Step up", about: "You stand higher or lower", group: 1, least: -0.22, usual: 0.0, most: 0.22, even: true, shown: 455.0, unit: "%", from: -0.1, to: 0.1, rare: 0.0 }
+    Slider { id: "view.step_close", name: "Step closer", about: "You stand nearer or further back", group: 1, least: -0.25, usual: 0.0, most: 0.25, even: true, shown: 400.0, unit: "%", from: -0.12, to: 0.1, rare: 0.0 }
+    Slider { id: "view.tilt", name: "Tilt the picture", about: "Turns the whole picture round", group: 1, least: -180.0, usual: 0.0, most: 180.0, even: true, shown: 1.0, unit: "°", from: -70.0, to: 70.0, rare: 0.0 }
+    Slider { id: "view.mirror_side", name: "Mirror from the side", about: "A mirror slides in from the edge to the middle", group: 1, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 1.0, rare: 0.45 }
+    Slider { id: "view.mirror_top", name: "Mirror from above", about: "A second mirror slides in from the top", group: 1, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 1.0, rare: 0.55 }
+    Slider { id: "view.swirl", name: "Swirl", about: "Winds the far away round the near, like water in a drain", group: 1, least: -1.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: -0.55, to: 0.55, rare: 0.1 }
+    Slider { id: "motion.journey", name: "Journey", about: "How fast one fractal becomes the next", group: 2, least: 0.1, usual: 1.0, most: 3.0, even: false, shown: 1.0, unit: "×", from: 0.6, to: 2.2, rare: 0.0 }
+    Slider { id: "motion.light", name: "Light", about: "How fast lamps, film and light threads drift", group: 2, least: 0.1, usual: 1.0, most: 12.0, even: false, shown: 1.0, unit: "×", from: 0.5, to: 5.0, rare: 0.0 }
+    Slider { id: "motion.threads", name: "Running threads", about: "Makes the lines of light run", group: 2, least: 0.0, usual: 0.0, most: 12.0, even: true, shown: 1.0, unit: "/min", from: 0.0, to: 6.0, rare: 0.1 }
+    Slider { id: "motion.lamps", name: "Circling lamps", about: "The lamps circle around you", group: 2, least: -40.0, usual: 0.0, most: 40.0, even: true, shown: 1.0, unit: "°/s", from: -14.0, to: 14.0, rare: 0.15 }
+    Slider { id: "motion.turning", name: "Turning", about: "The whole picture keeps turning", group: 2, least: -20.0, usual: 0.0, most: 20.0, even: true, shown: 1.0, unit: "°/s", from: -5.0, to: 5.0, rare: 0.2 }
+    Slider { id: "motion.colours", name: "Colour wheel", about: "All colours keep walking round the wheel", group: 2, least: -20.0, usual: 0.0, most: 20.0, even: true, shown: 1.0, unit: "/min", from: -4.0, to: 4.0, rare: 0.15 }
+    Slider { id: "motion.sway", name: "Sway", about: "You sway softly from side to side", group: 2, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.7, rare: 0.1 }
+    Slider { id: "motion.breathing", name: "Breathing", about: "The picture comes closer and goes back, like breath", group: 2, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.6, rare: 0.2 }
+    Slider { id: "motion.winding", name: "Winding", about: "The shapes wind and unwind by themselves", group: 2, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.7, rare: 0.1 }
+    Slider { id: "motion.ripples", name: "Running ripples", about: "Lets the waves run through space", group: 2, least: 0.0, usual: 0.0, most: 20.0, even: true, shown: 1.0, unit: "/min", from: 0.0, to: 8.0, rare: 0.1 }
+    Slider { id: "light.main", name: "Main lamp", about: "The strength of the first lamp", group: 3, least: 0.0, usual: 1.0, most: 3.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 1.9, rare: 0.0 }
+    Slider { id: "light.around", name: "Light from all round", about: "Fills the shadows with soft light", group: 3, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 2.4, rare: 0.0 }
+    Slider { id: "light.rainbows", name: "Rainbows", about: "Lamps shining through the matter, split into colours", group: 3, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 2.6, rare: 0.0 }
+    Slider { id: "light.shine", name: "Shine", about: "Lamps mirrored on the surface", group: 3, least: 0.0, usual: 1.0, most: 6.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 3.0, rare: 0.0 }
+    Slider { id: "light.softness", name: "Soft lamps", about: "Small sharp lamps, or wide soft ones", group: 3, least: 0.15, usual: 1.0, most: 12.0, even: false, shown: 1.0, unit: "×", from: 0.4, to: 4.0, rare: 0.0 }
+    Slider { id: "light.direction", name: "Lamp direction", about: "From which side the light comes", group: 3, least: -180.0, usual: 0.0, most: 180.0, even: true, shown: 1.0, unit: "°", from: -120.0, to: 120.0, rare: 0.0 }
+    Slider { id: "light.height", name: "Lamp height", about: "Light from above, or from below", group: 3, least: -90.0, usual: 0.0, most: 90.0, even: true, shown: 1.0, unit: "°", from: -50.0, to: 45.0, rare: 0.0 }
+    Slider { id: "light.splitting", name: "Colour splitting", about: "How far white light is torn into its colours", group: 3, least: 0.0, usual: 1.0, most: 3.0, even: true, shown: 1.0, unit: "×", from: 0.6, to: 2.3, rare: 0.0 }
+    Slider { id: "light.film", name: "Soap film", about: "A thicker or thinner film: other colours", group: 3, least: -400.0, usual: 0.0, most: 400.0, even: true, shown: 1.0, unit: " nm", from: -330.0, to: 330.0, rare: 0.0 }
+    Slider { id: "light.film_swirls", name: "Film swirls", about: "How much the film runs in swirls", group: 3, least: 0.0, usual: 1.0, most: 5.0, even: true, shown: 1.0, unit: "×", from: 0.4, to: 3.0, rare: 0.0 }
+    Slider { id: "light.pearl", name: "Pearl", about: "How strongly the film shines like mother of pearl", group: 3, least: 1.25, usual: 2.36, most: 3.0, even: true, shown: 1.0, unit: "", from: 1.6, to: 2.9, rare: 0.0 }
+    Slider { id: "light.crystal", name: "Crystal colour", about: "The colours that come from inside", group: 3, least: -300.0, usual: 0.0, most: 300.0, even: true, shown: 1.0, unit: " nm", from: -260.0, to: 260.0, rare: 0.0 }
+    Slider { id: "light.purity", name: "Crystal purity", about: "Pale or narrow, pure colours from inside", group: 3, least: 0.0, usual: 1.0, most: 8.0, even: true, shown: 1.0, unit: "×", from: 0.4, to: 4.0, rare: 0.0 }
+    Slider { id: "light.threads", name: "Light threads", about: "Folded lines of light, as on the floor of a pool", group: 3, least: 0.0, usual: 1.0, most: 2.5, even: true, shown: 1.0, unit: "×", from: 0.4, to: 1.8, rare: 0.0 }
+    Slider { id: "light.thread_size", name: "Thread size", about: "A fine or a wide net of light", group: 3, least: 0.25, usual: 1.0, most: 4.0, even: false, shown: 1.0, unit: "×", from: 0.45, to: 2.4, rare: 0.0 }
+    Slider { id: "light.thread_softness", name: "Thread softness", about: "Hair-thin lines, or soft clouds of light", group: 3, least: 0.1, usual: 1.0, most: 60.0, even: false, shown: 1.0, unit: "×", from: 0.25, to: 12.0, rare: 0.0 }
+    Slider { id: "light.shadows", name: "Shadows", about: "How dark the shadows of the lamps are", group: 3, least: 0.0, usual: 1.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.3, to: 1.0, rare: 0.0 }
+    Slider { id: "light.hollows", name: "Hollows", about: "How far darkness reaches out of the hollows", group: 3, least: 0.25, usual: 1.0, most: 5.0, even: false, shown: 1.0, unit: "×", from: 0.5, to: 2.4, rare: 0.0 }
+    Slider { id: "light.fine_colours", name: "Fine colours", about: "Colours follow broad forms, or every small detail", group: 3, least: 0.0, usual: 0.25, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.1, to: 0.8, rare: 0.0 }
+    Slider { id: "light.inner_mirror", name: "Inner mirror", about: "A slanted mirror inside, that sends light back", group: 3, least: 0.0, usual: 0.42, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.15, to: 0.8, rare: 0.0 }
+    Slider { id: "light.mist", name: "Mist", about: "How soon the far away sinks into mist", group: 3, least: 0.0, usual: 1.0, most: 20.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 7.0, rare: 0.0 }
+    Slider { id: "light.mist_threads", name: "Threads in the mist", about: "Light threads where there is nothing else", group: 3, least: 0.0, usual: 1.0, most: 2.0, even: true, shown: 1.0, unit: "×", from: 0.4, to: 1.7, rare: 0.0 }
+    Slider { id: "light.mist_rainbows", name: "Rainbows in the mist", about: "Rings of colour in the empty places", group: 3, least: 0.0, usual: 1.0, most: 12.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 6.0, rare: 0.0 }
+    Slider { id: "colour.brightness", name: "Brightness", about: "The whole picture, darker or brighter", group: 4, least: 0.25, usual: 1.0, most: 2.5, even: false, shown: 1.0, unit: "×", from: 0.82, to: 1.35, rare: 0.0 }
+    Slider { id: "colour.contrast", name: "Contrast", about: "Flat and calm, or deep and strong", group: 4, least: -1.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: -0.25, to: 0.6, rare: 0.0 }
+    Slider { id: "colour.dark_places", name: "Dark places", about: "Opens the dark places, or lets them sink", group: 4, least: -1.0, usual: 0.0, most: 2.0, even: true, shown: 100.0, unit: "%", from: -0.5, to: 0.8, rare: 0.0 }
+    Slider { id: "colour.strength", name: "Colour strength", about: "From black and white to glowing", group: 4, least: 0.0, usual: 1.0, most: 2.5, even: true, shown: 1.0, unit: "×", from: 0.75, to: 1.8, rare: 0.0 }
+    Slider { id: "colour.turn", name: "Turn the colours", about: "Moves every colour round the wheel", group: 4, least: -180.0, usual: 0.0, most: 180.0, even: true, shown: 1.0, unit: "°", from: -180.0, to: 180.0, rare: 0.0 }
+    Slider { id: "colour.warmth", name: "Warmth", about: "Cool like snow, or warm like a fire", group: 4, least: -1.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: -0.45, to: 0.45, rare: 0.0 }
+    Slider { id: "colour.tint", name: "Green or rose", about: "Leans the picture to green or to rose", group: 4, least: -1.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: -0.4, to: 0.4, rare: 0.1 }
+    Slider { id: "colour.clarity", name: "Clarity", about: "Softly blurred, or every edge crisp", group: 4, least: -1.0, usual: 0.0, most: 2.5, even: true, shown: 100.0, unit: "%", from: -0.35, to: 1.3, rare: 0.0 }
+    Slider { id: "colour.steps", name: "Colour steps", about: "Smooth colours, or flat steps as in a print", group: 4, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.7, rare: 0.6 }
+    Slider { id: "colour.negative", name: "Negative", about: "Turns light into dark and dark into light", group: 4, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.8, rare: 0.65 }
+    Slider { id: "colour.dark_rim", name: "Dark rim", about: "Lets the edges of the picture sink away", group: 4, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.7, rare: 0.2 }
+    Slider { id: "colour.grain", name: "Film grain", about: "Fine grain as in an old film", group: 4, least: 0.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.35, rare: 0.5 }
+    Slider { id: "senses.all", name: "All senses", about: "How strongly everything the phone feels counts", group: 5, least: 0.0, usual: 1.0, most: 3.0, even: true, shown: 1.0, unit: "×", from: 0.6, to: 2.0, rare: 0.0 }
+    Slider { id: "senses.tilt", name: "Leaning", about: "Leaning and holding the phone another way", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.turn", name: "Turning", about: "Turning the phone in your hand", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.shake", name: "Shaking", about: "Shaking and moving it", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.north", name: "Compass", about: "North, and magnets nearby", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.light", name: "Light around you", about: "Sun, lamps and dark rooms", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.near", name: "Hand close by", about: "Something close to the screen", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.steps", name: "Walking", about: "Your steps", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.height", name: "Height and air", about: "How high you are, and the weight of the air", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.battery", name: "Battery", about: "How full it is, how warm, and charging", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.time", name: "Clock", about: "Seconds, hours, day and season", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.sound", name: "Sound", about: "Volume, music and the sound around", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.work", name: "Work and warmth", about: "How hard the phone works, and how long it is awake", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "senses.surroundings", name: "Screen and connection", about: "Brightness, dark theme, headphones, Wi-Fi and the rest", group: 5, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 2.6, rare: 0.0 }
+    Slider { id: "dream.speed", name: "Dream speed", about: "How fast one dream grows into the next", group: 6, least: 0.1, usual: 1.0, most: 12.0, even: false, shown: 1.0, unit: "×", from: 0.6, to: 4.0, rare: 0.0 }
+    Slider { id: "dream.size", name: "Dream size", about: "Many small forms, or few large ones", group: 6, least: 0.35, usual: 1.0, most: 3.0, even: false, shown: 1.0, unit: "×", from: 0.6, to: 1.7, rare: 0.0 }
+    Slider { id: "dream.faces", name: "Faces", about: "How clearly eyes and mouths show in the masses", group: 6, least: 0.0, usual: 1.0, most: 2.0, even: true, shown: 1.0, unit: "×", from: 0.5, to: 1.7, rare: 0.0 }
+    Slider { id: "dream.brush", name: "Brush", about: "Smooth, or painted with thick strokes", group: 6, least: 0.0, usual: 1.0, most: 8.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 4.5, rare: 0.0 }
+    Slider { id: "dream.relief", name: "Relief", about: "Flat forms, or deep ones", group: 6, least: 0.15, usual: 1.0, most: 4.0, even: false, shown: 1.0, unit: "×", from: 0.5, to: 2.3, rare: 0.0 }
+    Slider { id: "dream.colours", name: "Dream colours", about: "Grey as a drawing, or full of colour", group: 6, least: 0.0, usual: 1.0, most: 2.2, even: true, shown: 1.0, unit: "×", from: 0.5, to: 1.9, rare: 0.0 }
+    Slider { id: "dream.leaning", name: "Leaning forms", about: "How far the forms lean to the side", group: 6, least: 0.0, usual: 1.0, most: 4.0, even: true, shown: 1.0, unit: "×", from: 0.3, to: 2.6, rare: 0.0 }
+    Slider { id: "auto.speed", name: "Drag speed", about: "How fast the sliders move by themselves", group: 7, least: 0.1, usual: 1.0, most: 6.0, even: false, shown: 1.0, unit: "×", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "auto.reach", name: "Reach", about: "How far each slider goes", group: 7, least: 0.1, usual: 0.75, most: 1.3, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "auto.together", name: "Together", about: "Each slider for itself, or all in great waves", group: 7, least: -1.0, usual: 0.0, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "auto.wave_size", name: "Wave size", about: "How many neighbours move in one wave", group: 7, least: 0.25, usual: 1.0, most: 4.0, even: false, shown: 1.0, unit: "×", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "auto.variety", name: "Change of speed", about: "All alike, or some slow and some quick, always changing", group: 7, least: 0.0, usual: 0.85, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "auto.crowd", name: "How many at once", about: "A few sliders on the move, or nearly all", group: 7, least: 0.0, usual: 0.75, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "auto.softness", name: "Softness", about: "How gently the picture follows a slider, by hand too", group: 7, least: 0.03, usual: 0.2, most: 3.0, even: false, shown: 1.0, unit: " s", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.rate", name: "Pictures a second", about: "Fewer save battery, more are smoother", group: 8, least: 15.0, usual: 120.0, most: 120.0, even: true, shown: 1.0, unit: "", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.effort", name: "Effort", about: "How hard the graphics chip may work", group: 8, least: 0.15, usual: 0.6, most: 0.85, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.sharpest", name: "Sharpest picture", about: "The most points that are worked out, of the screen's width", group: 8, least: 0.12, usual: 0.5, most: 0.5, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.detail", name: "Finest detail", about: "The smallest detail that is drawn. Larger is calmer and faster", group: 8, least: 0.35, usual: 0.5, most: 6.0, even: false, shown: 1.0, unit: " px", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.ray_steps", name: "Care of the rays", about: "Fewer steps are faster, but edges melt", group: 8, least: 24.0, usual: 96.0, most: 160.0, even: true, shown: 1.0, unit: "", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.blend", name: "Blending", about: "How many pictures flow into one: calm, or quick to change", group: 8, least: 0.15, usual: 1.0, most: 3.0, even: false, shown: 1.0, unit: "×", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.cooling", name: "Cool down", about: "How much less it works when the phone gets warm", group: 8, least: 0.0, usual: 0.45, most: 0.85, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+    Slider { id: "picture.save_below", name: "Save battery below", about: "Under this charge it works half as hard", group: 8, least: 0.0, usual: 0.15, most: 1.0, even: true, shown: 100.0, unit: "%", from: 0.0, to: 0.0, rare: 0.0 }
+]

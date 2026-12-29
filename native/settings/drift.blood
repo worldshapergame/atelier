@@ -1,0 +1,104 @@
+/// The hand that drags the sliders by itself, without end.
+///
+/// Everything here is a function of one number, the time of the hand, and of a seed. So nothing has to be remembered, nothing can jump, and any moment can
+/// be looked at in a test, also one in a thousand years. Every curve is a cubic spline through random heights. The heights come from the number of the
+/// place, 64 bits wide, through a mixer: a place never comes back, so no pattern does.
+///
+/// Patterns of four sizes run at the same time, and each has a speed that changes all the time, never to a stop and never backwards:
+///   1. each slider for itself
+///   2. three to five neighbours, one a little behind the other
+///   3. a whole group of sliders
+///   4. one long wave through all of them
+/// How much each of them counts changes too, at each place by itself. So small patterns grow together into large ones and fall apart again.
+namespace settings
+
+/// Mixes a number well (SplitMix64).
+@overflow(wrap)
+pub fn mixed(x: u64) -> u64 {
+    let z = x + 0x9E3779B97F4A7C15
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+@overflow(wrap)
+priv fn keyed(key: u64, place: u64) -> u64 { mixed(key ^ (place * 0xD1B54A32D192ED03)) }
+
+/// The random height at a place, -1 to 1.
+priv fn height(key: u64, place: i64) -> f32 { (keyed(key, place.to_u64()) >> 40).to_f32() / 8388608.0 - 1.0 }
+
+/// A smooth curve through random heights, one for each whole number: -1 to 1, without a corner, its bend without a step. It never comes back to where it was.
+pub fn curve(key: u64, x: f64) -> f32 {
+    let n = x.floor()
+    let k = n.to_i64()
+    let t = (x - n).to_f32()
+    let u = 1.0 - t
+    let (t2, u2) = (t * t, u * u)
+    (u2 * u * height(key, k - 1) + (4.0 - 6.0 * t2 + 3.0 * t2 * t) * height(key, k) + (4.0 - 6.0 * u2 + 3.0 * u2 * u) * height(key, k + 1) + t2 * t * height(key, k + 2)) / 6.0
+}
+
+/// How the hand moves, from its own sliders.
+@derive(Copy)
+pub struct Habit {
+    pub reach: f32      // how far it goes, 1 = all of what looks good
+    pub join: f32       // -1: each slider for itself. 1: large patterns
+    pub size: f32       // how many neighbours are in a wave, 1 = as many as usual
+    pub variety: f32    // 0: all at one speed. 1: speeds from nearly nothing to twice as fast
+    pub crowd: f32      // how many sliders are away from home at the same time, 0 to 1
+}
+
+pub const USUAL: Habit = Habit { reach: 0.75, join: 0.0, size: 1.0, variety: 0.85, crowd: 0.75 }
+
+/// A place on a curve that is walked at `rate` steps a second, with a speed that itself is a smooth random curve: between a twentieth and twice as fast.
+/// `variety` 0: always the same speed.
+priv fn walk(key: u64, time: f64, rate: f64, variety: f32) -> f64 {
+    let v = variety.to_f64()
+    let (slow, quick) = (5.0 / rate, 1.7 / rate)
+    // The slope of a curve is never above 2, so these two take at most 0.95 of the speed away
+    time * rate + v * (0.32 * rate * slow * curve(key ^ 0x51, time / slow).to_f64() + 0.155 * rate * quick * curve(key ^ 0x52, time / quick).to_f64())
+}
+
+priv fn soft(x: f32) -> f32 { x / (1.0 + x * x).sqrt() }
+
+/// 0 to 1 with no corner at either end, and no step in its bend.
+pub fn ease(x: f32) -> f32 {
+    let t = x.max(0.0).min(1.0)
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// Where in the pattern slider `i` is, as the hand has it at `time`: how far it is from home, 0 to 1, and where it wants to be, -1 to 1.
+@derive(Copy)
+pub struct Pull { pub away: f32, pub to: f32 }
+
+/// `group`: the group of the slider, `at`: its place in the group and `of` how many there are, `rare`: 0 often away from home, 1 hardly ever.
+pub fn pull(seed: u64, time: f64, i: u64, group: u64, at: u64, of: u64, rare: f32, how: Habit) -> Pull {
+    let me = keyed(seed, i)
+    // neighbours that hold together: three to five of them, never over the border of a group
+    let cluster = keyed(seed ^ 0xC1, group * 64 + at / (3 + keyed(seed ^ 0xC0, group) % 3))
+    let family = keyed(seed ^ 0xF1, group)
+    let all = seed ^ 0xA1
+    let size = how.size.max(0.1).to_f64()
+    let along = at.to_f64() / std.num.max(of, 1).to_f64()
+
+    // The four patterns. Those behind others are a little later on the same curve, so a wave runs through them
+    let own = curve(me, walk(me, time, 1.0 / (11.0 + (me >> 60).to_f64() * 0.8), how.variety))
+    let few = curve(cluster, walk(cluster, time, 1.0 / 13.0, how.variety) - (at % 5).to_f64() * 0.22 / size)
+    let many = curve(family, walk(family, time, 1.0 / 17.0, how.variety) - along * 1.6 / size)
+    let whole = curve(all, walk(all, time, 1.0 / 23.0, how.variety) - (group.to_f64() + along) * 0.45 / size)
+
+    // How much each counts here and now. Squares, so that one of them usually leads
+    let j = how.join.max(-1.0).min(1.0)
+    let a = (0.9 - 0.8 * j + 0.9 * curve(me ^ 0x71, time / 37.0)).max(0.02)
+    let b = (0.75 + 0.1 * j + 1.0 * curve(cluster ^ 0x72, time / 43.0)).max(0.02)
+    let c = (0.6 + 0.6 * j + 1.1 * curve(family ^ 0x73, time / 53.0)).max(0.02)
+    let d = (0.45 + 0.8 * j + 1.1 * curve(all ^ 0x74, time / 61.0)).max(0.02)
+    let (a2, b2, c2, d2) = (a * a, b * b, c * c, d * d)
+    let sum = a2 * own + b2 * few + c2 * many + d2 * whole
+    // Whichever leads, the way is as long: divided by the length and not by the sum. A curve is within 0.4 most of the time, so it is stretched, and bent softly at the ends
+    let to = soft(3.2 * sum / (a2 * a2 + b2 * b2 + c2 * c2 + d2 * d2).sqrt())
+
+    // Not everything moves at once: some of them rest at home and come back into the game, single ones and whole families
+    let awake = 0.55 * curve(me ^ 0x81, time / 29.0) + 0.45 * curve(family ^ 0x82, time / 67.0)
+    let need = 0.75 - 1.5 * how.crowd.max(0.0).min(1.0) + 0.75 * rare
+    Pull { away: ease((awake - need) / 0.5 + 0.5), to }
+}
