@@ -118,6 +118,15 @@ pub const UNTOUCHED: Touch = Touch {
     eye: V3 { x: 0.0, y: 0.0, z: 0.0 }, at: V3 { x: 0.0, y: 0.0, z: 0.0 }
 }
 
+/// Both at once.
+pub fn Touch.plus(a: Touch, b: Touch) -> Touch {
+    Touch {
+        turn: a.turn.add(b.turn), turn2: a.turn2.add(b.turn2), shift: a.shift.add(b.shift), shift2: a.shift2.add(b.shift2)
+        grow: a.grow + b.grow, ball: a.ball + b.ball, sides: a.sides + b.sides, special: a.special + b.special, stone: a.stone + b.stone
+        wave: a.wave.add(b.wave), wave_at: a.wave_at.add(b.wave_at), eye: a.eye.add(b.eye), at: a.at.add(b.at)
+    }
+}
+
 priv fn small_turn(v: V3) -> Quat {
     let l = v.len()
     if l < 1.0e-6 { STILL } else { Quat.around(v.scale(1.0 / l), l) }

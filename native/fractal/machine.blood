@@ -171,7 +171,11 @@ pub fn march(g: [f32; 192], rd: V3, spread: f32, most: u32) -> Ray {
         let l = look(g, rd.scale(t), foot)
         steps += 1
         levels += l.levels
-        if l.d < 0.5 * foot { return Ray { t, hit: true, steps, levels, last: l.levels, fine: l.fine, wrong: l.d < -2.0 * foot } }
+        if l.d < 0.5 * foot {
+            // wrong only if it was already inside two pixels before
+            let wrong = l.d < -2.0 * foot && look(g, rd.scale(t - 2.0 * foot), foot).d < 0.0
+            return Ray { t, hit: true, steps, levels, last: l.levels, fine: l.fine, wrong }
+        }
         t += l.d
         if t > FAR { return Ray { t, hit: false, steps, levels, last: 0, fine: false, wrong: false } }
     }

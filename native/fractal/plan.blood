@@ -14,6 +14,8 @@ priv const STOPS: [u64; 7] = [4, 2, 6, 1, 3, 5, 7]
 priv const REACH: [u64; 7] = [4, 2, 2, 1, 1, 1, 1]
 /// How many places it tries for each.
 priv const PLACES: u32 = 7
+/// Distances that can be trusted less than this need too many steps.
+priv const DOUBT: f32 = 0.3
 /// How many ways it tries to get to a good fractal.
 priv const WAYS: u32 = 3
 priv const WAY_TRUST_RAYS: u32 = 14
@@ -34,6 +36,8 @@ pub struct Planner {
     pub waiting: u64        // how many of `ready` are full
     pub lead: u32           // the way of growing the next one must use
     pub stubborn: u32       // how many dreams it has tried with this lead
+    pub age: u64            // how many ways lead to `last`, and with them how far the inner life will be there
+    pub felt: Touch         // what the phone feels now
     pub hint: Sight         // what the judge saw last on a way
     pub spent: [u64; 8]     // rays used in each stage
     priv down: bool         // the last wave went from the largest shapes to the finest
@@ -50,18 +54,27 @@ pub struct Planner {
     priv reach: f32
     priv i: u32
     priv place: u32
+    priv looked: u32        // rays since the last one that was kept
 }
 
-/// How good a fractal and its way must be. After many tries it gets less strict, so that there is always a next one.
-priv fn wanted(tries: u32) -> f32 { (0.62 - 0.008 * tries.to_f32()).max(0.24) }
+/// How good a fractal and its way must be. After many tries it gets less strict. And if it has looked for very long, it takes the next
+/// one it finds, so that there is always a next one in time.
+priv fn Planner.wanted(p: Planner) -> f32 {
+    let good = (0.62 - 0.008 * p.tries.to_f32()).max(0.24)
+    let late = p.looked.to_f32() / PATIENCE
+    if late < 1.0 { good * mix(1.0, 0.3, glide(late * 2.0 - 1.0)) } else { good * 0.3 * (2.0 - late).max(0.0) }
+}
+
+/// After so many rays it is content with a third, and after twice as many with anything. The journey uses up one every `SPAN * 120 * RAYS` rays.
+priv const PATIENCE: f32 = 130_000.0
 
 /// A planner whose journey starts at `first`.
 pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     let way = Way.Plan.new(first, first, false)
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 8], stage: .Dream, last: first, ready: [way; 2], waiting: 0
-        lead: 0, stubborn: 0, hint: BLIND, spent: [0; 8], down: false, again: 0, dream: first, way, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
-        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0
+        lead: 0, stubborn: 0, age: 1, felt: UNTOUCHED, hint: BLIND, spent: [0; 8], down: false, again: 0, dream: first, way, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
+        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, looked: 40_000
     }
 }
 
@@ -121,6 +134,7 @@ pub fn Planner.work(mut p: Planner, rays: u32) {
 @overflow(wrap)
 priv fn Planner.ray(mut p: Planner, walk: bool) {
     p.spent[p.stage.index()] += 1
+    p.looked += 1
     match p.stage {
         .Dream => {
             let s = p.seed * 0x1_0000_01b3 + p.number * 0x9e37_79b9
@@ -152,6 +166,7 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             p.trust.ray(p.g, mut p.r, if p.dream.endless() { 1.0 } else { 1.7 })
             if p.trust.rays >= TRUST_RAYS {
                 p.dream.whole.trust = p.trust.answer()
+                if p.dream.whole.trust < DOUBT { return p.again() }
                 p.i = 0
                 p.best = -1.0
                 p.next_view()
@@ -184,7 +199,9 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
         .WayTrust => {
             p.trust.ray(p.g, mut p.r, if p.dream.endless() || p.last.endless() { 1.2 } else { 1.7 })
             if p.trust.rays >= WAY_TRUST_RAYS {
-                p.way.trust[STOPS[p.i.to_u64()]] = p.trust.answer()
+                let trust = p.trust.answer()
+                p.way.trust[STOPS[p.i.to_u64()]] = trust
+                if trust < DOUBT && p.looked.to_f32() < 2.0 * PATIENCE { return p.other_way() }
                 p.best = -1.0
                 p.place = 0
                 p.stage = .WayLook
@@ -196,13 +213,13 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             if p.glance.done() {
                 p.hint = p.glance.sight(calm(p.dream.endless() || p.last.endless()))
                 // a place is only as good as the path to it
-                let score = p.hint.score * (1.0 - 2.5 * p.blocked()).max(0.0)
+                let score = p.hint.score * (1.0 - 5.0 * p.blocked()).max(0.0)
                 if score > p.best {
                     p.best = score
                     p.view = p.way.stand[STOPS[p.i.to_u64()]]
                 }
                 // the first really good place is taken
-                if p.best < wanted(p.tries) * 0.9 && p.place < PLACES { return p.next_place() }
+                if p.best < p.wanted() * 0.9 && p.place < PLACES { return p.next_place() }
                 p.passed()
             }
         }
@@ -210,7 +227,7 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             p.glance.ray(p.g)
             if p.glance.done() {
                 p.hint = p.glance.sight(1.0)
-                if p.hint.score < wanted(p.tries) * 0.35 { return p.other_way() }
+                if p.hint.score < p.wanted() * 0.35 { return p.other_way() }
                 p.i += 1
                 if p.i < 8 { p.start_between() } else { p.keep() }
             }
@@ -226,9 +243,11 @@ priv fn Planner.keep(mut p: Planner) {
     p.ready[p.waiting] = p.way
     p.made[p.dream.ways.to_u64()] += 1
     p.waiting += 1
+    p.age += 1
     p.last = p.dream
     p.down = p.way.large_first
     p.tries = 0
+    p.looked = 0
     p.lead = 0
     p.stage = .Dream
 }
@@ -243,11 +262,20 @@ priv fn Planner.other_way(mut p: Planner) {
     }
 }
 
+/// Everything that will touch the shape at part u of the way that is planned now: the picture is judged as it will be seen.
+priv fn Planner.touch(p: Planner, u: f32) -> Touch { life((p.age.to_f64() + u.to_f64()) * SPAN.to_f64()).plus(p.felt) }
+
+/// The way that is planned now, at part u.
+priv fn Planner.write(mut p: Planner, u: f32) { p.way.write(u, p.touch(u), mut p.g) }
+
+/// The fractal that is looked at now, as it will be at the end of the way.
+priv fn Planner.write_dream(mut p: Planner) { Way.Plan.new(p.dream, p.dream, false).write(1.0, p.touch(1.0), mut p.g) }
+
 priv fn Planner.stop(p: Planner) -> f32 { STOPS[p.i.to_u64()].to_f32() / 8.0 }
 
 /// One stop of the way has been looked at. On the way it may be a little less good than at its ends.
 priv fn Planner.passed(mut p: Planner) {
-    if p.best < wanted(p.tries) * 0.6 { return p.other_way() }
+    if p.best < p.wanted() * 0.6 { return p.other_way() }
     let (k, n) = (STOPS[p.i.to_u64()], REACH[p.i.to_u64()])
     p.way.stand[k] = p.view
     p.way.fill(k - n, n)
@@ -263,8 +291,8 @@ priv fn Planner.passed(mut p: Planner) {
 /// Last it looks in the middle between the places where it stands: there must be nothing empty either.
 priv fn Planner.start_between(mut p: Planner) {
     p.stage = .Between
-    p.glance = Glance.new(5, 11)
-    p.way.write((p.i.to_f32() + 0.5) / 8.0, UNTOUCHED, mut p.g)
+    p.glance = Glance.new(7, 15)
+    p.write((p.i.to_f32() + 0.5) / 8.0)
 }
 
 /// Looks for the next place to stand on the way. The first is the one straight on the way. If there is none left, the best one counts.
@@ -283,7 +311,7 @@ priv fn Planner.next_place(mut p: Planner) {
     while p.place < PLACES {
         p.place += 1
         let far = 0.07 * p.place.to_f32()
-        p.way.write(p.stop(), UNTOUCHED, mut p.g)
+        p.write(p.stop())
         bare_view(mut p.g)
         p.g[12] = p.way.trust[k]
         let from = eye.add(p.r.direction().scale(far * p.r.unit()))
@@ -310,7 +338,8 @@ priv fn Planner.blocked(p: Planner) -> f32 {
     let g = p.g
     let last = p.way.view((k - 1).to_f32() / 8.0).eye
     for j in 1..17u64 {
-        p.way.write((k - 1).to_f32() / 8.0 + j.to_f32() / 64.0, UNTOUCHED, mut g)
+        let u = (k - 1).to_f32() / 8.0 + j.to_f32() / 64.0
+        p.way.write(u, p.touch(u), mut g)
         g[31] = 0.0
         let free = look(g, v3(0.0, 0.0, 0.0), 0.002).d / g[12]
         let eye = v3(g[3], g[7], g[11])
@@ -325,14 +354,14 @@ priv const RUSH: f32 = 0.6
 priv fn Planner.start_trust(mut p: Planner) {
     p.trust = Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }
     p.stage = .WayTrust
-    p.way.write(p.stop(), UNTOUCHED, mut p.g)
+    p.write(p.stop())
     bare_view(mut p.g)
     p.g[12] = 0.35
 }
 
 priv fn Planner.start_look(mut p: Planner) {
     p.glance = Glance.new(7, 15)
-    p.way.write(p.stop(), UNTOUCHED, mut p.g)
+    p.write(p.stop())
 }
 
 pub fn Planner.tried(p: Planner) -> str { p.dream.name() }
@@ -353,7 +382,9 @@ priv fn Planner.choose_lead(mut p: Planner, seed: u64) {
 priv fn Planner.next_view(mut p: Planner) {
     while p.i < VIEWS {
         p.i += 1
-        bare(p.dream, mut p.g)
+        p.write_dream()
+        bare_view(mut p.g)
+        p.g[12] = p.dream.whole.trust
         let near = p.last.view.eye.unit().add(p.r.direction().scale(1.1)).unit()
         let from = if p.dream.endless() { p.r.direction().scale(p.r.between(0.1, 2.4)) } else { near.scale(2.2) }
         let dir = if p.dream.endless() { p.r.direction() } else { p.r.direction().scale(p.r.unit() * 0.75).sub(from).unit() }
@@ -364,13 +395,13 @@ priv fn Planner.next_view(mut p: Planner) {
             let eye = on.sub(dir.scale(back))
             let up = p.last.view.turn.apply(v3(0.0, 1.0, 0.0)).add(p.r.direction().scale(0.7))
             p.dream.view = View { eye, turn: Quat.looking(on.add(p.r.direction().scale(0.25 * back)).sub(eye), up) }
-            p.dream.write(mut p.g)
+            p.write_dream()
             p.glance = Glance.new(7, 15)
             p.stage = .View
             return
         }
     }
-    if p.best < wanted(p.tries) { return p.again() }
+    if p.best < p.wanted() { return p.again() }
     p.dream.view = p.view
     p.dream.whole.reach = p.reach
     p.again = 0
