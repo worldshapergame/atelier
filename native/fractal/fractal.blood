@@ -61,7 +61,9 @@ pub fn fractal_update(mut s: FractalState, inputs: FractalInputs) {
     // the planner reckons with what stays: how full the battery is, what time it is, how the phone lies
     let slow = 1.0 - std.f32.exp(-dt.to_f32() / 40.0)
     s.plan.felt = s.plan.felt.scale(1.0 - slow).plus(s.felt.scale(slow))
-    s.plan.work(if s.plan.waiting == 0 { HASTE } else { RAYS })
+    // so many at 120 pictures a second. With fewer pictures each one does more, or the journey would have to wait on slower phones
+    let pictures = (if gap > 0.0 { dt.to_f32() * 120.0 } else { 1.0 }).max(0.5).min(3.0)
+    s.plan.work(((if s.plan.waiting == 0 { HASTE } else { RAYS }).to_f32() * pictures).round().to_u32())
     s.u += dt.to_f32() / (SPAN * s.way.long)
     if s.u >= 1.0 {
         if s.plan.take() is .Some(next) {
