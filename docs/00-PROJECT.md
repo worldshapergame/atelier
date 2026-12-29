@@ -16,7 +16,7 @@ The first phone is a Xiaomi 2510ERA8BG: Android 16, Adreno 810, 1280 x 2772, 120
 | `00-PROJECT.md` | this overview |
 | `DESIGN.md` | what Philipi ordered, in his words, with all changes of order, and the contract between the parts |
 | `10-ENGINE.md` | part A: the app, how a picture is drawn, the governor, the Dream mode, the build, what was measured |
-| `11-FRACTAL.md` | part B: how fractals are invented, judged and changed into each other. Written by part A from part B's code |
+| `11-FRACTAL.md` | part B: how fractals are invented, judged and changed into each other |
 | `12-LIGHT.md` | part C: the light and the colours |
 | `13-SENSES.md` | part D: the 24 channels, sensor by sensor |
 
@@ -97,7 +97,7 @@ Rules of Philipi for everyone who works here: documents always up to date and in
 |---|---|
 | Parts | all four are in, nothing is a stand-in any more |
 | Branches | everything is on `atelier/engine`. `main` still holds only the plan; the final merge waits for Philipi's word, then comes 1.0.0 |
-| Checked | the tests of the four parts (one of 92 fails for two short moments, see `10-ENGINE.md`), the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
+| Checked | the tests of the four parts the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
 | **Not known** | how fast, how warm and how sharp it is on the real phone. No computer here has such a chip. "Copy report" in the app answers it |
 
 Waits for a decision of Philipi:

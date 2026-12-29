@@ -69,6 +69,7 @@ pub fn main() fails { std.sys.IoError, GpuError } {
                 if job == "cost" { cost(gpu, num(args, 1, 1), num(args, 2, 6), num(args, 3, 8))? }
                 if job == "journey" { journey(gpu, num(args, 1, 1), num(args, 2, 1200), num(args, 3, 12), num(args, 4, 0), num(args, 5, 0) == 1)? }
     if job == "flow" { flow(num(args, 1, 1), num(args, 2, 1800), num(args, 3, 30)) }
+    if job == "proofs" { proofs(num(args, 1, 1), num(args, 2, 4)) }
     if job == "along" { along(num(args, 1, 1), num(args, 2, 3)) }
                 if job == "halls" { halls(gpu, num(args, 2, 1), num(args, 3, 6), num(args, 4, 0), num(args, 5, 200), args[1])? }
     if job == "film" { film(gpu, num(args, 2, 1), num(args, 3, 0), num(args, 4, 10), num(args, 5, 8), num(args, 6, 3), num(args, 7, 240), num(args, 8, 0) == 1, args[1])? }
@@ -322,11 +323,39 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
 }
 
 /// Looks closely at one second of a journey: lost rays with all that touches the shape, seen by the processor and by the graphics driver.
+/// Compares what the proof says of a way with what it shows: rays that give up at each of the 33 moments, for the first ways of a journey.
+priv fn proofs(seed: u64, n: u64) needs { std.sys.Stdio } {
+    let (first, number) = fractal.first_of(seed)
+    let plan = fractal.Planner.new(seed, first, number)
+    let g: [f32; 192] = [0.0; 192]
+    for _ in 0..n {
+        while plan.waiting == 0 { plan.work(1) }
+                let .Some(way) = plan.take() else { break }
+        let told = "${way.from.name()} to ${way.to.name()}:"
+        for i in 0..33u32 {
+            let u = ((i.to_f32() + 0.5) / 32.0).min(1.0)
+            way.write(u, way.life(u).plus(way.known(u).scale(way.strength(u))), mut g)
+            let lost: u32 = 0
+            for k in 1..513u32 {
+                let x = k.to_f32()
+                let rd = fractal.v3(((x * 0.7548777).fract() - 0.5) * 0.52, ((x * 0.5698403).fract() - 0.5) * 1.15, 1.0).unit()
+                if fractal.stride(g, rd, 0.0009) < 0.0 { lost += 1 }
+            }
+            told.push(" ${(lost * 100 + 256) / 512}")
+        }
+        std.sys.Stdio.eprintln(told)
+    }
+}
+
 /// Does the journey flow with so many pictures a second? How long it stands because no way is ready, and what the judge says every 5 seconds, without drawing.
 priv fn flow(seed: u64, seconds: u64, rate: u64) needs { std.sys.Stdio } {
+    let begin = std.perf.now_ns().to_i64()
     let s = fractal.fractal_reset(seed.to_u32())
+    let start = (std.perf.now_ns().to_i64() - begin) / 1_000_000
     let (first, later, bare, returns, drops, ways): (u64, u64, u64, u32, u32, u64) = (0, 0, 0, 0, 0, 0)
     let (looks, weak, flat, score): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let (jam, worst, many, leap): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    let when: u64 = 0
     let g: [f32; 192] = [0.0; 192]
     for i in 0..seconds * rate {
         let time = i.to_f64() / rate.to_f64()
@@ -334,19 +363,30 @@ priv fn flow(seed: u64, seconds: u64, rate: u64) needs { std.sys.Stdio } {
         let at = fractal.fractal_where(s)
         if at.part >= 1.0 { if at.passed == 0 { first += 1 } else { later += 1 } }
         if at.planned == 0 { bare += 1 }
-        if i % (rate * 5) == 0 {
+        if i % (rate * 2) == 0 {
             fractal.fractal_fill(s, mut g)
             let v = fractal.sight_on_way(g, at.from, at.to)
             looks += 1.0
             if v.score < 0.12 { weak += 1.0 }
             if v.is_flat() { flat += 1.0 }
             score += v.score.max(0.0)
+            // rays of real pixels, followed the way part A does
+            let lost: f32 = 0.0
+            for k in 0..512u32 {
+                let rd = fractal.v3(((k % 16).to_f32() / 15.0 - 0.5) * 0.55, ((k / 16).to_f32() / 31.0 - 0.5) * 1.2, 1.0).unit()
+                let t = fractal.stride(g, rd, 0.0009)
+                if t < 0.0 { lost += 1.0 / 512.0 } else if k % 4 == 1 && fractal.leapt(g, rd, 0.0009, 0.97 * t) { leap += 1.0 / 128.0 }
+            }
+            jam += lost
+            if lost > worst { worst = lost; when = i / rate }
+            if lost > 0.05 { many += 1.0 }
+            if lost > 0.08 { std.sys.Stdio.eprintln("  ${i / rate} s: $lost gave up, ${at.from.name()} to ${at.to.name()}, moment ${at.part * 32.0 - 0.5} level ${at.level} trust ${g[12] / fractal.ZOOM} shy ${at.shy} aside ${at.aside} score ${v.score}") }
         }
         returns = at.returns
         drops = at.drops
         ways = at.passed
     }
-    std.sys.Stdio.eprintln("seed $seed, $rate pictures a second, ${seconds} s: $ways ways, stood ${first.to_f32() / rate.to_f32()} s at the start and ${later.to_f32() / rate.to_f32()} s later, nothing in store for ${bare / rate} s, went back $returns times, dropped $drops, weak ${(weak / looks * 1000.0).round() / 10.0} flat ${(flat / looks * 1000.0).round() / 10.0} of 100, score ${score / looks}")
+    std.sys.Stdio.eprintln("seed $seed, $rate pictures a second, ${seconds} s: $ways ways, stood ${first.to_f32() / rate.to_f32()} s at the start (after ${start} ms) and ${later.to_f32() / rate.to_f32()} s later, nothing in store for ${bare / rate} s, went back $returns times, dropped $drops, weak ${(weak / looks * 1000.0).round() / 10.0} flat ${(flat / looks * 1000.0).round() / 10.0} of 100, score ${score / looks}, rays that gave up ${(jam / looks * 1000.0).round() / 10.0} of 100, more than 5 in ${(many / looks * 1000.0).round() / 10.0} of 100 looks, most ${(worst * 1000.0).round() / 10.0} at $when s, leapt ${(leap / looks * 1000.0).round() / 10.0}")
 }
 
 /// How long the processor takes for a picture, and for the start.
@@ -398,7 +438,7 @@ priv fn moment(gpu: Gpu, seed: u64, second: u64, n: u64) needs { Vk, std.Unsafe,
 
 /// Pictures directly one after the other, `skip` apart, from one second on: does anything flicker?
 priv fn frames(gpu: Gpu, seed: u64, second: u64, cols: u64, skip: u64, h: u64, alive: bool, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
-    let w = h * 55 / 120
+    let w = if h == 2772 { 1280 } else { h * 55 / 120 }        // the whole screen of the phone
     let sheet = Sheet.new(cols * (w + 4), h + 4)
     let s = fractal.fractal_reset(seed.to_u32())
     let (g, was): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])

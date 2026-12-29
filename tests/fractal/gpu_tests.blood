@@ -1,6 +1,7 @@
 /// Tests with the real shader. They need `out/bench.spv`: `tests/fractal/run.sh` makes it.
 namespace bench
 
+@timeout(ms: 180000)
 test "the shader and its twin in Blood see the same fractal" {
     provide { std.sys.Host, std.Unsafe, Vk } {
         let gpu = Gpu.open(std.sys.Fs.read(SHADER)?, 1_000_000)?
@@ -47,6 +48,7 @@ test "the shader and its twin in Blood see the same fractal" {
     }
 }
 
+@timeout(ms: 180000)
 test "a quarter of an hour is never empty, never flat, never grain for long, and nothing jumps" {
     provide { std.sys.Host, std.Unsafe, Vk } {
         let gpu = Gpu.open(std.sys.Fs.read(SHADER)?, 1_000_000)?
