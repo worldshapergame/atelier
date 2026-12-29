@@ -53,6 +53,7 @@ pub fn Phone.report(p: Phone) -> str needs { std.sys.Fs } {
     out.push("Memory: ${m.0} MB, most ${m.1} MB; pictures on the chip ${s.gpu.taken / 1048576} MB\n")
     out.push(if p.warm > 0.0 { "Warmth: ${round(p.warm, 2)} (1 = the phone slows down)\n" } else { "Warmth: the phone does not say\n" })
     out.push(if p.hurry.session != 0 { "Asking for speed: ${p.hurry.told} times, ${p.hurry.refused} refused\n" } else { "Asking for speed: not possible on this phone\n" })
+    out.push("Shaders ready after ${p.ready} ms${if p.knew { " (kept from the last time)" } else { " (made anew)" }}\n")
     out.push("Seed: ${s.seed}, time ${round(s.clock.seconds.to_f32(), 0)} s\n")
     if p.failed != "" { out.push("Problem: ${p.failed}\n") }
     out

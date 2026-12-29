@@ -7,8 +7,8 @@ import android.view.Surface
 object Native {
     init { System.loadLibrary("atelier") }
 
-    /** The handle of a new engine, 0 when the phone cannot do it (the reason is in the log). */
-    @JvmStatic external fun open(assets: AssetManager, seed: Int): Long
+    /** [folder] keeps the finished shaders for the next start. The handle of a new engine, 0 when the phone cannot do it (the reason is in the log). */
+    @JvmStatic external fun open(assets: AssetManager, folder: String, seed: Int): Long
     @JvmStatic external fun window(handle: Long, place: Int, surface: Surface?, width: Int, height: Int): Int
     @JvmStatic external fun look(handle: Long, place: Int, seen: Boolean): Int
     @JvmStatic external fun mode(handle: Long, dream: Boolean): Int

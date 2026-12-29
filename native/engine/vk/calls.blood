@@ -47,7 +47,7 @@ pub struct OfDevice {
     pub buffer: u64, pub drop_buffer: u64, pub buffer_needs: u64, pub buffer_bind: u64
     pub image: u64, pub drop_image: u64, pub image_needs: u64, pub image_bind: u64
     pub view: u64, pub drop_view: u64, pub sampler: u64, pub drop_sampler: u64
-    pub module: u64, pub drop_module: u64, pub pipelines: u64, pub drop_pipeline: u64
+    pub module: u64, pub drop_module: u64, pub store: u64, pub drop_store: u64, pub store_bytes: u64, pub pipelines: u64, pub drop_pipeline: u64
     pub layout: u64, pub drop_layout: u64, pub set_layout: u64, pub drop_set_layout: u64
     pub pool: u64, pub drop_pool: u64, pub sets: u64, pub free_sets: u64, pub update_sets: u64
     pub pass: u64, pub drop_pass: u64, pub frame: u64, pub drop_frame: u64

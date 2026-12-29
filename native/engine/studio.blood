@@ -27,8 +27,9 @@ pub struct Measured {
     pub missed: u64
 }
 
-pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, part: f32, code: Vec<Vec<u8>>) -> Studio needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
+pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, part: f32, code: Vec<Vec<u8>>, kept: Vec<u8>) -> Studio needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
     let gpu = Gpu.open(window, checked)?
+    gpu.know(kept)
     gpu.make_pipes(code)?
     Studio {
         gpu, canvases: [no_canvas(); 4]

@@ -22,6 +22,8 @@ namespace engine
 }
 @repr(C) @derive(Copy) pub struct VkModule { pub kind: u32 = 16, pub next: u64 = 0, pub flags: u32 = 0, pub size: u64, pub code: u64 }
 
+@repr(C) @derive(Copy) pub struct VkStore { pub kind: u32 = 17, pub next: u64 = 0, pub flags: u32 = 0, pub size: u64 = 0, pub bytes: u64 = 0 }
+
 @repr(C) @derive(Copy) pub struct VkPlace { pub at: u32, pub what: u32, pub count: u32 = 1, pub stages: u32 = 16, pub samplers: u64 = 0 }
 @repr(C) @derive(Copy) pub struct VkSetLayout { pub kind: u32 = 32, pub next: u64 = 0, pub flags: u32 = 0, pub count: u32, pub places: u64 }
 @repr(C) @derive(Copy) pub struct VkLayout { pub kind: u32 = 30, pub next: u64 = 0, pub flags: u32 = 0, pub sets: u32 = 1, pub set: u64, pub pushes: u32 = 0, pub push: u64 = 0 }

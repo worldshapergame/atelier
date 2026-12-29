@@ -7,6 +7,8 @@ pub extern service Droid {
     @indirect fn i_(fp: u64) -> i32
     @indirect fn q_q(fp: u64, a: u64) -> u64
     @indirect fn q_qq(fp: u64, a: u64, b: u64) -> u64
+    @indirect fn q_qqq(fp: u64, a: u64, b: u64, c: u64) -> u64
+    @indirect fn v_qqq(fp: u64, a: u64, b: u64, c: u64)
     @indirect fn q_qsd(fp: u64, a: u64, name: std.ffi.CStr, mode: i32) -> u64
     @indirect fn q_qqqq(fp: u64, a: u64, b: u64, c: u64, d: i64) -> u64
     @indirect fn v_q(fp: u64, a: u64)

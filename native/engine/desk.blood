@@ -1,12 +1,12 @@
 /// The same picture without a phone: draws into a PNG on a computer. For tests, and to look at the work.
 namespace engine
 
-priv struct Wish { spv: str, out: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64 }
+priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64 }
 
 priv fn number(text: str) -> f64 { std.num.parse_f64(text) catch { _ => 0.0 } }
 
 priv fn wishes(a: Vec<str>) -> Wish {
-    let w = Wish { spv: "build/spv", out: "build/picture.png", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0 }
+    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0 }
     let i = 0u64
     while i < a.len() {
         let value = if i + 1 < a.len() { a[i + 1].clone() } else { "" }
@@ -14,6 +14,7 @@ priv fn wishes(a: Vec<str>) -> Wish {
         match a[i] {
             "--spv" => { w.spv = value }
             "--out" => { w.out = value }
+            "--keep" => { w.keep = value }
             "--width" => { w.width = number(value).to_u32() }
             "--height" => { w.height = number(value).to_u32() }
             "--part" => { w.part = number(value).to_f32() }
@@ -40,7 +41,14 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
     let code: Vec<Vec<u8>> = []
     for name in SHADERS { code.push(std.sys.Fs.read("${w.spv}/$name.spv")?) }
     let limits = core.Limits { fixed: w.scale, most: std.f32.max(w.scale, 0.1), steps: w.steps }
-    let s = Studio.open(false, w.checked, w.seed, limits, w.part, code)?
+    let none: Vec<u8> = []
+    let kept = if w.keep == "" { none } else { std.sys.Fs.read(w.keep) catch { _ => none } }
+    let started = std.perf.now_ns()
+    let s = Studio.open(false, w.checked, w.seed, limits, w.part, code, kept)?
+    if w.keep != "" {
+        std.sys.Stdio.eprintln("shaders ready after ${(std.perf.now_ns() - started) / 1000000} ms, ${kept.len()} bytes were kept")
+        std.sys.Fs.write(w.keep, s.gpu.kept())?
+    }
     s.numbers.dream = w.dream
     s.numbers.detail = w.detail
     s.numbers.sharp = w.sharp

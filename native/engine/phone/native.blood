@@ -5,9 +5,9 @@
 namespace app.engine
 
 @export("Java_com_brainiac_atelier_Native_open")
-pub fn native_open(env: u64, class: u64, assets: u64, seed: u32) -> u64 {
+pub fn native_open(env: u64, class: u64, assets: u64, folder: u64, seed: u32) -> u64 {
     let _ = class
-    provide { std.Unsafe } { provide { engine.LibC, engine.VkCall, engine.Droid } { engine.begin(env, assets, seed) } }
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { engine.LibC, engine.VkCall, engine.Droid } { engine.begin(env, assets, folder, seed) } } }
 }
 
 /// A window came (surface not 0) or went (0).

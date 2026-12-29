@@ -74,7 +74,7 @@ object Painter : Choreographer.FrameCallback {
     }
 
     private fun open() {
-        handle = Native.open(app.assets, (System.currentTimeMillis() / 1000).toInt())
+        handle = Native.open(app.assets, app.codeCacheDir.path, (System.currentTimeMillis() / 1000).toInt())
         if (handle == 0L) return
         Native.mode(handle, dream(app))
         for (i in seen.indices) Native.look(handle, i, seen[i])

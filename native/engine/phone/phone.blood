@@ -15,6 +15,8 @@ pub struct Phone {
     pub warm: f32                           // what the phone says about its warmth: 1 = it starts to slow itself down
     pub warm_at: i64
     pub begun: i64                          // of the statistics
+    pub ready: u64                          // ms until the shaders were ready
+    pub knew: bool                          // they were kept from the last time
     pub pictures: u64
     pub rest: i64                           // no picture before this time: only for chips made of software, so that the virtual phone of the tests can breathe
 }
@@ -32,23 +34,42 @@ priv fn read_shader(droid: Android, manager: u64, i: u64) -> Vec<u8> needs { std
     }
 }
 
-/// Opens everything and gives the handle, 0 if this phone cannot do it.
-pub fn begin(env: u64, assets: u64, seed: u32) -> u64 needs { std.Unsafe, LibC, VkCall, Droid } {
+/// A text of Java. Places 169 and 170 in the table of JNI: GetStringUTFChars, ReleaseStringUTFChars.
+priv fn text_of(env: u64, text: u64) -> str needs { std.Unsafe, Droid } {
+    if text == 0 { return "" }
+    let table = peek<u64>(env)
+    let at = Droid.q_qqq(peek<u64>(table + 169 * 8), env, text, 0)
+    if at == 0 { return "" }
+    let out = text_at(at, 1024)
+    Droid.v_qqq(peek<u64>(table + 170 * 8), env, text, at)
+    out
+}
+
+/// Opens everything and gives the handle, 0 if this phone cannot do it. `folder`: where Android lets the app keep finished shaders (it empties it after an update).
+pub fn begin(env: u64, assets: u64, folder: u64, seed: u32) -> u64 needs { std.Unsafe, LibC, VkCall, Droid, std.sys.Fs } {
     let droid = Android.find()
     let pad = Pad.open(16384)
     let manager = Droid.q_qq(droid.assets, env, assets)
     let code: Vec<Vec<u8>> = []
     for i in 0..8 { code.push(read_shader(droid, manager, i)) }
-    let studio = Studio.open(true, false, seed, core.Limits {}, 0.75, code) catch {
+    let file = "${text_of(env, folder)}/shaders.kept"
+    let none: Vec<u8> = []
+    let kept = std.sys.Fs.read(file) catch { _ => none }
+    let started = std.perf.now_ns()
+    let studio = Studio.open(true, false, seed, core.Limits {}, 0.75, code, kept) catch {
         GpuError { what, code } => { droid.say(mut pad, "no picture: $what (Vulkan says $code)"); return 0 }
     }
+    let ready = (std.perf.now_ns() - started) / 1_000_000
+    let now = studio.gpu.kept()
+    let knew = now.len() == kept.len() && now.len() > 200
+    if !knew && now.len() > 0 { std.sys.Fs.write(file, now) catch { _ => { droid.say(mut pad, "the finished shaders could not be kept") } } }
     let model = droid.about(mut pad, c"ro.product.model")
     let system = "Android ${droid.about(mut pad, c"ro.build.version.release")}, ${droid.about(mut pad, c"ro.build.version.incremental")}"
-    droid.say(mut pad, "atelier ${core.VERSION} on $model with ${studio.gpu.name}")
+    droid.say(mut pad, "atelier ${core.VERSION} on $model with ${studio.gpu.name}; shaders ready after $ready ms${if knew { ", kept from the last time" } else { "" }}")
     let thermal = if droid.thermal != 0 && droid.headroom != 0 { Droid.q_(droid.thermal) } else { 0 }
     let p = Phone {
         studio, droid, hurry: Hurry.new(), pad, seen: [false; 4], windows: [0u64; 4], failed: "", model, system
-        thermal, warm: 0.0, warm_at: 0, begun: 0, pictures: 0, rest: 0
+        thermal, warm: 0.0, warm_at: 0, begun: 0, pictures: 0, rest: 0, ready, knew
     }
     p.pad.clear()
     match std.hot.try_box_new(p) { .Ok(h) => h, .Err(_) => 0 }

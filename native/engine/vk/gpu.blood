@@ -45,6 +45,7 @@ pub struct Gpu {
     pub numbers: Buffer
     pub passes: Passes
     pub pipes: Pipes
+    pub store: u64                      // the shaders as this chip wants them (pipeline cache)
     pub taken: u64                      // bytes of the chip's memory in use, for the report and the tests
 }
 
@@ -73,7 +74,7 @@ pub fn Gpu.open(window: bool, checked: bool) -> Gpu needs { std.Unsafe, LibC, Vk
         numbers: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }
         passes: Passes { cone: 0, inner: 0, stats: 0, points: 0, flow: 0, last_screen: 0, last_file: 0 }
         pipes: Pipes { cone: 0, fractal: 0, dream: 0, stats: 0, points: 0, flow: 0, last: 0 }
-        taken: 0
+        store: 0, taken: 0
     }
     let app = g.pad.put(VkApp { name: std.ffi.CStr.as_ptr(c"Atelier"), version: 1, api: 0x0040_1000 })
     let names = g.pad.list([std.ffi.CStr.as_ptr(c"VK_KHR_surface"), std.ffi.CStr.as_ptr(c"VK_KHR_android_surface")])
@@ -173,6 +174,9 @@ priv fn Gpu.open_device(mut g: Gpu, window: bool) needs { std.Unsafe, LibC, VkCa
         drop_sampler: of_device(g, c"vkDestroySampler", "vkDestroySampler")?
         module: of_device(g, c"vkCreateShaderModule", "vkCreateShaderModule")?
         drop_module: of_device(g, c"vkDestroyShaderModule", "vkDestroyShaderModule")?
+        store: of_device(g, c"vkCreatePipelineCache", "vkCreatePipelineCache")?
+        drop_store: of_device(g, c"vkDestroyPipelineCache", "vkDestroyPipelineCache")?
+        store_bytes: of_device(g, c"vkGetPipelineCacheData", "vkGetPipelineCacheData")?
         pipelines: of_device(g, c"vkCreateGraphicsPipelines", "vkCreateGraphicsPipelines")?
         drop_pipeline: of_device(g, c"vkDestroyPipeline", "vkDestroyPipeline")?
         layout: of_device(g, c"vkCreatePipelineLayout", "vkCreatePipelineLayout")?
@@ -230,7 +234,7 @@ priv fn Gpu.open_device(mut g: Gpu, window: bool) needs { std.Unsafe, LibC, VkCa
 priv fn no_device() -> OfDevice {
     OfDevice {
         destroy: 0, idle: 0, queue: 0, take: 0, give: 0, map: 0, buffer: 0, drop_buffer: 0, buffer_needs: 0, buffer_bind: 0, image: 0, drop_image: 0, image_needs: 0, image_bind: 0, view: 0, drop_view: 0, sampler: 0, drop_sampler: 0
-        module: 0, drop_module: 0, pipelines: 0, drop_pipeline: 0, layout: 0, drop_layout: 0, set_layout: 0, drop_set_layout: 0, pool: 0, drop_pool: 0, sets: 0, free_sets: 0, update_sets: 0, pass: 0, drop_pass: 0, frame: 0, drop_frame: 0
+        module: 0, drop_module: 0, store: 0, drop_store: 0, store_bytes: 0, pipelines: 0, drop_pipeline: 0, layout: 0, drop_layout: 0, set_layout: 0, drop_set_layout: 0, pool: 0, drop_pool: 0, sets: 0, free_sets: 0, update_sets: 0, pass: 0, drop_pass: 0, frame: 0, drop_frame: 0
         commands: 0, drop_commands: 0, command_buffers: 0, fence: 0, drop_fence: 0, wait: 0, reset: 0, semaphore: 0, drop_semaphore: 0, queries: 0, drop_queries: 0, results: 0, begin: 0, end: 0, submit: 0
         cmd_barrier: 0, cmd_begin: 0, cmd_end: 0, cmd_pipeline: 0, cmd_sets: 0, cmd_viewport: 0, cmd_scissor: 0, cmd_draw: 0, cmd_copy_out: 0, cmd_clear: 0, cmd_reset_queries: 0, cmd_stamp: 0
         chain: 0, drop_chain: 0, chain_images: 0, acquire: 0, present: 0, past: 0, cycle: 0
@@ -386,7 +390,7 @@ pub fn Gpu.pipe(mut g: Gpu, vert: (u64, u64), frag: (u64, u64), pass: u64, targe
     let dynamic = g.pad.put(VkDynamic { count: 2, states })
     let info = g.pad.put(VkPipeline { stage, vertex, shape, viewports, raster, samples, blend, dynamic, layout: g.layout, pass })
     let out = g.pad.room(8)
-    ok(VkCall.i_qqdqqq(g.d.pipelines, g.device, 0, 1, info, 0, out), what)?
+    ok(VkCall.i_qqdqqq(g.d.pipelines, g.device, g.store, 1, info, 0, out), what)?
     VkCall.v_qqq(g.d.drop_module, g.device, v, 0)
     VkCall.v_qqq(g.d.drop_module, g.device, f, 0)
     let pipe = peek<u64>(out)
@@ -399,6 +403,7 @@ pub fn Gpu.idle(mut g: Gpu) needs { std.Unsafe, VkCall } { let _ = VkCall.i_q(g.
 pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
     g.idle()
     for p in [g.pipes.cone, g.pipes.fractal, g.pipes.dream, g.pipes.stats, g.pipes.points, g.pipes.flow, g.pipes.last] { if p != 0 { VkCall.v_qqq(g.d.drop_pipeline, g.device, p, 0) } }
+    if g.store != 0 { VkCall.v_qqq(g.d.drop_store, g.device, g.store, 0) }
     for p in [g.passes.cone, g.passes.inner, g.passes.stats, g.passes.points, g.passes.flow, g.passes.last_screen, g.passes.last_file] { VkCall.v_qqq(g.d.drop_pass, g.device, p, 0) }
     for i in 0..SLOTS { VkCall.v_qqq(g.d.drop_fence, g.device, g.slots[i].done, 0) }
     g.drop_buffer(g.numbers)
@@ -412,6 +417,46 @@ pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
     VkCall.v_qq(g.d.destroy, g.device, 0)
     VkCall.v_qq(g.i.destroy, g.instance, 0)
     g.pad.close()
+}
+
+/// A number that is another one as soon as one byte is (FNV-1a).
+priv fn seal(bytes: [u8], n: u64) -> u64 {
+    let h = 0xCBF2_9CE4_8422_2325u64
+    for i in 0..n { h = (h ^ bytes[i].to_u64()).wrapping_mul(0x100_0000_01B3) }
+    h
+}
+
+/// Translating the shaders for the chip takes long. `Gpu.kept` gives what came out of it, to be put into a file, and with that the next start is quick.
+/// The last 8 bytes are a seal: a file that was only half written is not given to the chip. The chip itself notices when the file is from another driver.
+pub fn Gpu.know(mut g: Gpu, kept: Vec<u8>) needs { std.Unsafe, LibC, VkCall } {
+    let n = if kept.len() > 40 { kept.len() - 8 } else { 0 }
+    if n > 0 {
+        let s = seal(kept, n)
+        for i in 0..8 { if kept[n + i] != ((s >> (8 * i)) & 255).to_u8() { n = 0; break } }
+    }
+    let at = LibC.malloc(std.ffi.CSize.from_u64(n + 16))
+    defer { LibC.free(at) }
+    for i in 0..n { poke<u8>(at + i, kept[i]) }
+    let info = g.pad.put(VkStore { size: n, bytes: at })
+    g.store = g.make(g.d.store, info, "store") catch { GpuError { what, code } => 0 }     // it goes without
+    g.pad.clear()
+}
+
+pub fn Gpu.kept(mut g: Gpu) -> Vec<u8> needs { std.Unsafe, LibC, VkCall } {
+    let out: Vec<u8> = []
+    if g.store == 0 { return out }
+    let size = g.pad.room(8)
+    if VkCall.i_qqqq(g.d.store_bytes, g.device, g.store, size, 0) != 0 { return out }
+    let at = LibC.malloc(std.ffi.CSize.from_u64(peek<u64>(size) + 16))
+    defer { LibC.free(at) }
+    if VkCall.i_qqqq(g.d.store_bytes, g.device, g.store, size, at) != 0 { return out }
+    let n = peek<u64>(size)
+    g.pad.clear()
+    out.reserve(n + 8)
+    for i in 0..n { out.push(peek<u8>(at + i)) }
+    let s = seal(out, n)
+    for i in 0..8 { out.push(((s >> (8 * i)) & 255).to_u8()) }
+    out
 }
 
 /// The finished shaders, in the order in which `Gpu.make_pipes` wants them.
