@@ -37,9 +37,11 @@ priv const USUAL: f32 = 45.0
 pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 65]) {
     let mean: f32 = 0.0
     for c in change { mean += c / 65.0 }
-    p.long = (mean / USUAL).max(0.75).min(2.0)
+    // On the way into rooms or out of them much more changes, and most of it within a few 64ths. They get the time they need, or they would rush past
+    let (longest, slowest): (f32, f32) = if p.from.endless() || p.to.endless() { (3.0, 12.0) } else { (2.0, 4.0) }
+    p.long = (mean / USUAL).max(0.75).min(longest)
     let w: [f32; 65] = [1.0; 65]
-    for i in 0..65u64 { w[i] = (change[i] / mean.max(1.0e-6)).max(0.3).min(4.0) }
+    for i in 0..65u64 { w[i] = (change[i] / mean.max(1.0e-6)).max(0.3).min(slowest) }
     let all: f32 = 0.0
     for i in 0..65u64 {
         let (a, b) = (w[if i > 0 { i - 1 } else { 0 }], w[std.num.min(i + 1, 64)])
