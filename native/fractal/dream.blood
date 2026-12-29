@@ -185,8 +185,9 @@ pub fn dream(seed: u64, not: u32, lead: u32) -> Genome {
         }
     }
     if grows { round = 1.0 }
-    // other things have a size of one. Rooms are just as large, so that these fill them on the way from one to the other
-    let space = r.between(1.0, 1.7)
+    // A room turns its inside out, so nothing can be seen in it that is nearer to its middle than about `space * r2`. Other things have a
+    // size of one. They must reach out of that ball, or the rooms would be empty on the way from one to the other
+    let space = r.between(0.6, 1.2) / (if wa is .Rooms { a.r2 } else { b.r2 })
     if wa is .Rooms { a = a.resized(space) }
     if wb is .Rooms { b = b.resized(space) }
     if r.chance(0.5) {

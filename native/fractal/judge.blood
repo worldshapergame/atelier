@@ -122,11 +122,12 @@ pub struct Sight {
     pub steps: f32      // steps of a ray
     pub open: f32       // how much sky a place on it sees, 0 to 1. Low also where distances are far too careful
     pub wrong: f32      // part of the picture where a ray stopped inside, or never came to an end
+    pub grit: f32       // how unrelated the surface looks at places a few pixels apart. Up to 0.35 is ornament, from 0.5 on it is sandpaper, and shimmers
     pub reach: f32      // the most levels a place on it needed, with a pixel of the real picture
     pub score: f32
 }
 
-pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, quiet: 0.0, ways: 0.0, fine: 0.0, lost: 0.0, cost: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, reach: 0.0, score: -1.0 }
+pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, quiet: 0.0, ways: 0.0, fine: 0.0, lost: 0.0, cost: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, grit: 0.0, reach: 0.0, score: -1.0 }
 
 /// The normal at a place, times nothing: only its direction counts.
 pub fn normal(g: [f32; 192], p: V3, e: f32) -> V3 {
@@ -157,7 +158,7 @@ pub struct Glance {
     priv hits: f32, priv close: f32, priv pairs: f32, priv depth: f32, priv depth2: f32
     priv quiet: f32, priv turning: f32, priv levels: f32, priv steps: f32, priv open: f32, priv wrong: f32
     priv sum: V3
-    priv sharp: f32, priv sharp_hits: f32, priv sharp_lost: f32, priv reach: f32
+    priv sharp: f32, priv sharp_hits: f32, priv sharp_lost: f32, priv grit: f32, priv grits: f32, priv reach: f32
 }
 
 pub const SHARP_RAYS: u32 = 12
@@ -166,7 +167,7 @@ pub fn Glance.new(w: u32, h: u32) -> Glance {
     let o = v3(0.0, 0.0, 0.0)
     Glance {
         w, h, i: 0, blur: 0.006, row: [o; 12], row_hit: [false; 12], hits: 0.0, close: 0.0, pairs: 0.0, depth: 0.0, depth2: 0.0
-        quiet: 0.0, turning: 0.0, levels: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, sharp_lost: 0.0, reach: 0.0
+        quiet: 0.0, turning: 0.0, levels: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, sharp_lost: 0.0, grit: 0.0, grits: 0.0, reach: 0.0
     }
 }
 
@@ -186,7 +187,7 @@ pub fn Glance.done(s: Glance) -> bool {
     let n = std.num.min(s.i, all).to_f32()
     // it reads from above. There may be sky, but not only sky
     let least: f32 = if s.i > all * 2 / 3 { 0.35 } else { 0.1 }
-    s.hits < least * n || s.wrong > 0.08 * n || s.levels > 520.0 * n || s.pairs > 30.0 && (s.quiet < 0.03 * s.pairs || s.quiet > 0.97 * s.pairs)
+    s.hits < least * n || s.wrong > 0.08 * n || s.levels > 520.0 * n || s.pairs > 30.0 && (s.quiet < 0.03 * s.pairs || s.quiet > 0.97 * s.pairs) || s.grits > 15.0 && s.grit > 0.72 * s.grits
 }
 
 /// Two neighbours that look different ways by so much.
@@ -231,6 +232,12 @@ pub fn Glance.ray(mut s: Glance, g: [f32; 192]) {
         let near = look(g, on.add(n.scale(feel)), feel * 0.1).d / feel
         let far = look(g, on.add(n.scale(feel * 4.0)), feel * 0.4).d / (feel * 4.0)
         s.open += (near.max(0.0).min(1.0) + far.max(0.0).min(1.0)) * 0.5
+        if s.i % 2 == 0 && !ray.wrong {
+            let a = normal(g, on, ray.t * 0.002)
+            let side = a.cross(v3(0.3, 0.9, 0.4)).unit()
+            s.grit += 1.0 - a.dot(normal(g, on.add(side.scale(ray.t * 0.006)), ray.t * 0.002))
+            s.grits += 1.0
+        }
         if ray.t < 0.0505 * ZOOM { s.close += 1.0 }       // cut open by the free room around the eye
         let l = std.f32.log2(ray.t.max(0.01))
         s.depth += l
@@ -256,18 +263,18 @@ pub fn Glance.sight(s: Glance, calm: f32) -> Sight {
         cover: s.hits / all, close: s.close / all
         relief: (s.depth2 / some - mean * mean).max(0.0).sqrt()
         busy: s.turning / s.pairs.max(1.0), quiet: s.quiet / s.pairs.max(1.0), ways: 1.0 - s.sum.len() / some
-        fine: s.sharp / s.sharp_hits.max(1.0), lost: s.sharp_lost / SHARP_RAYS.to_f32(), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
+        fine: s.sharp / s.sharp_hits.max(1.0), lost: s.sharp_lost / SHARP_RAYS.to_f32(), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, grit: s.grit / s.grits.max(1.0), reach: s.reach, score: 0.0
     }
-    // a wall full of ornaments is only a carpet. A hall has near and far
+    // a wall full of ornaments is only a carpet, so there must be near and far
     let hall = s.blur > 0.01
-    let deep: f32 = if hall { 0.5 } else { 0.22 }
-    // and it may be deeper than any object, and cost more, for there is something to see everywhere
+    let deep: f32 = if hall { 0.27 } else { 0.22 }
+    // a hall may be deeper than any object, and cost more, for there is something to see everywhere
     let (deepest, dear, long): (f32, f32, f32) = if hall { (2.2, 260.0, 30.0) } else { (1.6, 180.0, 20.0) }
     // Fine work on open walls is a facade. The same without room in front of it is gravel
     let grain = if hall { grained(r.quiet).max(((r.open - 0.4) / 0.06).max(0.0).min(1.0)) } else { grained(r.quiet) }
     r.score = within(r.cover, 0.74 - 0.2 * calm, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, deep, deepest, 0.22)
         * within(r.busy, 0.22, 0.7 + 0.2 * calm, 0.2) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
-        * grain * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
+        * grain * within(r.grit, 0.0, if hall { 0.45 } else { 0.36 }, 0.2) * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
         * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.lost, 0.0, 0.05, 0.3) * within(r.cost, 0.0, 120.0 + 80.0 * calm, dear) * within(r.steps, 0.0, 20.0 + 10.0 * calm, long)
     r
 }
