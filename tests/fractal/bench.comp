@@ -1,0 +1,81 @@
+#version 460
+// The test bench: marches the fractal the way part A does and shades it plainly, so that its shape is easy to judge.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform Globals { vec4 gRes; vec4 gMeta; vec4 gSense[24]; vec4 gFractal[48]; vec4 gLight[40]; };
+layout(std430, set = 0, binding = 2) readonly buffer In { vec4 inp[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer Out { uint outp[]; };
+#define FRAC_COUNT
+//FRACTAL
+// job (gLight[0].x): 0 picture. 1 numbers for each pixel: distance, steps, levels, normal. 2 mapFractal at given places.
+vec3 normalAt(vec3 p, float e) {
+    const vec2 k = vec2(1, -1);
+    return normalize(k.xyy * mapFractal(p + k.xyy * e, e) + k.yyx * mapFractal(p + k.yyx * e, e) + k.yxy * mapFractal(p + k.yxy * e, e) + k.xxx * mapFractal(p + k.xxx * e, e));
+}
+vec3 picture(vec2 px, int job, uint i);
+void main() {
+    int job = int(gLight[0].x);
+    uvec2 px = gl_GlobalInvocationID.xy;
+    if (job == 2) {
+        uint i = px.x + px.y * uint(gRes.x);
+        vec4 q = inp[i];
+        outp[i] = floatBitsToUint(mapFractal(q.xyz, q.w));
+        return;
+    }
+    if (px.x >= uint(gRes.x) || px.y >= uint(gRes.y)) return;
+    uint i = px.y * uint(gRes.x) + px.x;
+    vec3 c = vec3(0);
+    int n = max(int(gLight[1].x), 1);                     // looks for each pixel, as part A gathers them over time
+    for (int k = 0; k < n; k++) c += picture(vec2(px) + (n == 1 ? vec2(0.5) : fract(vec2(0.5) + float(k) * vec2(0.7548777, 0.5698403))), job, i);
+    if (job != 1) outp[i] = packUnorm4x8(vec4(c / float(n), 1.0));
+}
+vec3 picture(vec2 px, int job, uint i) {
+    vec2 at = (px - 0.5 * gRes.xy) * vec2(1, -1) * gRes.z;
+    vec3 rd = normalize(vec3(at, 1.0));
+    float t = 0.0;
+    int steps = 0;
+    bool hit = false;
+    for (; steps < int(gMeta.y); steps++) {
+        float foot = max(t, 1e-3) * gRes.z, d = mapFractal(rd * t, foot);
+        if (d < 0.5 * foot) { hit = true; break; }
+        t += d;
+        if (t > 40.0) break;
+    }
+    bool gaveUp = !hit && t <= 40.0;
+    int levels = fracLevels;
+    vec3 n = vec3(0), c = vec3(0.02, 0.025, 0.035) * (1.5 + rd.y);
+    if (hit || gaveUp) {
+        vec3 p = rd * t;
+        float foot = t * gRes.z;
+        n = normalAt(p, foot * gLight[0].y);
+        // open sky seen from here: a few feelers along the normal
+        float open = 1.0, w = 0.5;
+        for (int i = 1; i < 5; i++) {
+            float h = 0.012 * t * float(i * i);
+            open -= w * clamp(1.0 - mapFractal(p + n * h, max(foot, 0.1 * h)) / h, 0.0, 1.0);
+            w *= 0.6;
+        }
+        open = clamp(open, 0.0, 1.0);
+        vec3 sun = normalize(vec3(-0.5, 0.8, -0.6)), half_ = normalize(sun - rd);
+        vec3 base = 0.62 + 0.25 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + 0.3 * n.x + 0.2 * n.y + 0.15 * log2(t)));
+        float lit = max(dot(n, sun), 0.0), back = max(dot(n, vec3(0.6, -0.2, -0.77)), 0.0);
+        c = base * open * (lit * vec3(2.0, 1.8, 1.55) + back * vec3(0.25, 0.35, 0.6) + (0.55 + 0.35 * n.y) * vec3(0.6, 0.7, 0.9))
+            + 0.6 * open * pow(max(dot(n, half_), 0.0), 40.0);
+        c = mix(c, vec3(0.03, 0.035, 0.05), 1.0 - exp(-0.02 * t * t * gLight[0].z));
+    }
+    if (job == 1) {
+        uint o = i * 6;
+        outp[o] = floatBitsToUint(hit ? t : gaveUp ? -t : 0.0);
+        outp[o + 1] = steps;
+        outp[o + 2] = levels;
+        outp[o + 3] = floatBitsToUint(n.x);
+        outp[o + 4] = floatBitsToUint(n.y);
+        outp[o + 5] = floatBitsToUint(n.z);
+        return c;
+    }
+    if (gLight[0].w > 0.5) {                              // show faults: red no normal, green gave up, blue stopped inside something
+        if (gaveUp) c = vec3(0, 9, 0);
+        else if (hit && mapFractal(rd * t, t * gRes.z) < 0.27 * t * gRes.z) c = vec3(0, 0, 9);
+        else if (any(isnan(n))) c = vec3(9, 0, 0);
+    }
+    return pow(c / (c + 0.6) * 1.35, vec3(1.0 / 2.2));
+}

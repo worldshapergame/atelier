@@ -1,0 +1,100 @@
+/// The bench program: draws sheets of pictures and measures. `tests/fractal/run.sh` shows how to call it.
+namespace bench
+
+const FAULTS: f32 = 0.0
+const LOOKS: f32 = 4.0
+
+/// A picture made of many small ones.
+pub struct Sheet { pub w: u64, pub h: u64, pub px: Vec<u8> }
+
+pub fn Sheet.new(w: u64, h: u64) -> Sheet { Sheet { w, h, px: Vec.filled(w * h * 4, 255) } }
+
+pub fn Sheet.save(s: Sheet, path: str) needs { std.sys.Fs } {
+    let img = image.Image { w: s.w.to_u32(), h: s.h.to_u32(), pixels: s.px.clone() }
+    let bytes = image.png_encode(img) catch { _ => [] }
+    std.sys.Fs.write(path, bytes) catch { _ => {} }
+}
+
+/// Everything the shader needs besides the fractal.
+pub fn globals(g: [f32; 192], w: u64, h: u64, steps: f32, job: f32) -> [f32; 456] {
+    let all: [f32; 456] = [0.0; 456]
+    all[0] = w.to_f32()
+    all[1] = h.to_f32()
+    all[2] = 1.2 / h.to_f32()
+    all[5] = steps
+    all[6] = 1.0
+    all[7] = 1.0
+    for i in 0..192u64 { all[104 + i] = g[i] }
+    all[296] = job
+    all[297] = 1.0
+    all[298] = 1.0
+    all[299] = FAULTS
+    all[300] = LOOKS
+    all
+}
+
+pub fn draw(gpu: Gpu, g: [f32; 192], w: u64, h: u64, mut s: Sheet, x: u64, y: u64) needs { Vk, std.Unsafe } fails { GpuError } {
+    gpu.set_globals(globals(g, w, h, 160.0, 0.0))
+    gpu.run(((w + 7) / 8).to_u32(), ((h + 7) / 8).to_u32())?
+    for j in 0..h {
+        for i in 0..w {
+            let c = gpu.out_u32(j * w + i)
+            let o = ((y + j) * s.w + x + i) * 4
+            s.px[o] = (c & 255).to_u8()
+            s.px[o + 1] = (c >> 8 & 255).to_u8()
+            s.px[o + 2] = (c >> 16 & 255).to_u8()
+        }
+    }
+}
+
+priv fn num(args: Vec<str>, i: u64, other: u64) -> u64 {
+    if args.len() > i { std.num.parse_u64(args[i]) catch { _ => other } } else { other }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, GpuError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let job = if args.len() > 0 { args[0].clone() } else { "sheet" }
+        let spv = std.sys.Fs.read("/tmp/bench.spv")?
+        provide { std.Unsafe } {
+            provide { Vk } {
+                let gpu = Gpu.open(spv, 64_000_000)?
+                if job == "dreams" { dreams(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 1) == 1, args[1])? }
+            }
+        }
+    }
+}
+
+/// A sheet of dreamt fractals, one after the other. `pick`: only those the judge likes.
+priv fn dreams(gpu: Gpu, first: u64, cols: u64, rows: u64, h: u64, pick: bool, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let s = Sheet.new(cols * (w + 4), rows * (h + 4))
+    let seed = first
+    let at: u64 = 0
+    let g: [f32; 192] = [0.0; 192]
+    let none: u64 = 0
+    let started = std.perf.now_ns()
+    let told = ""
+    while at < cols * rows && seed < first + 4000 {
+        let (f, ways) = fractal.dream(seed)
+        let endless = ways.a is .Rooms || ways.b is .Rooms
+        seed += 1
+        if !fractal.measure(mut f, mut g, endless) {
+            none += 1
+            continue
+        }
+        let sight = fractal.find_view(mut f, mut g, endless, 8)
+        if pick && sight.score < 0.3 { continue }
+        if sight.score < 0.0 {
+            none += 1
+            continue
+        }
+        draw(gpu, g, w, h, mut s, at % cols * (w + 4), at / cols * (h + 4))?
+        told.push("${at}: seed ${seed - 1} ${ways.a} ${ways.b} score ${sight.score} cover ${sight.cover} relief ${sight.relief} busy ${sight.busy} ways ${sight.ways} fine ${sight.fine} cost ${sight.cost} trust ${f.whole.trust} open ${sight.open} wrong ${sight.wrong}\n")
+        at += 1
+    }
+    s.save(path)
+    let ms = (std.perf.now_ns() - started) / 1_000_000
+    told.push("looked at ${seed - first}, nothing in ${none}, ${ms} ms\n")
+    std.sys.Stdio.eprintln(told)
+}
