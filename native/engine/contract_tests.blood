@@ -1,0 +1,24 @@
+namespace engine
+
+test "the four parts have the functions of the contract, and a frame allocates nothing" {
+    let sense: [f32; 96] = [0.0; 96]
+    let fr = fractal.fractal_reset(7)
+    let li = light.light_reset(7)
+    let se = senses.senses_open()
+    let a: [f32; 192] = [0.0; 192]
+    let b: [f32; 160] = [0.0; 160]
+    let before = std.perf.heap_allocs()
+    for i in 0..200 {
+        let time = i.to_f64() / 120.0
+        senses.senses_update(se, time)
+        senses.senses_fill(se, mut sense)
+        fractal.fractal_update(mut fr, fractal.FractalInputs { time, sense, pixel_angle: 0.001, seed: 7 })
+        fractal.fractal_fill(fr, mut a)
+        light.light_update(mut li, light.LightInputs { time, sense, render_scale: 0.5 })
+        light.light_fill(li, mut b)
+    }
+    assert std.perf.heap_allocs() == before
+    senses.senses_close(se)
+    for x in a { assert x == x && x.abs() < 1.0e6 }
+    for x in b { assert x == x && x.abs() < 1.0e6 }
+}

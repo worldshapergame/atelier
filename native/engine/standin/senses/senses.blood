@@ -1,0 +1,8 @@
+/// Stand-in for part D, only as long as native/senses does not exist: nothing is known, all channels are zero.
+namespace senses
+
+pub fn senses_open() -> u64 { 1 }
+pub fn senses_close(h: u64) { let _ = h }
+pub fn senses_push(h: u64, name: str, values: [f32], timestamp_seconds: f64) -> bool { let _ = (h, name.len(), values.len(), timestamp_seconds); true }
+pub fn senses_update(h: u64, time: f64) { let _ = (h, time) }
+pub fn senses_fill(h: u64, mut out: [f32]) { let _ = h; for i in 0..out.len() { out[i] = 0.0 } }

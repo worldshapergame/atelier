@@ -1,0 +1,4 @@
+Package {
+    name: "engine"
+    deps: [Dep { name: "core" }, Dep { name: "fractal" }, Dep { name: "light" }, Dep { name: "senses" }]
+}
