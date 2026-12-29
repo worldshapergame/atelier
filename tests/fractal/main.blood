@@ -438,7 +438,7 @@ priv fn moment(gpu: Gpu, seed: u64, second: u64, n: u64) needs { Vk, std.Unsafe,
 
 /// Pictures directly one after the other, `skip` apart, from one second on: does anything flicker?
 priv fn frames(gpu: Gpu, seed: u64, second: u64, cols: u64, skip: u64, h: u64, alive: bool, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
-    let w = h * 55 / 120
+    let w = if h == 2772 { 1280 } else { h * 55 / 120 }        // the whole screen of the phone
     let sheet = Sheet.new(cols * (w + 4), h + 4)
     let s = fractal.fractal_reset(seed.to_u32())
     let (g, was): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
