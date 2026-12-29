@@ -1,0 +1,58 @@
+/// A small phone for the tests: it pushes readings and lets frames pass.
+namespace senses_tests
+
+priv const FPS: f64 = 120.0
+
+priv struct Phone { h: u64, inbox: u64, now: f64 = 0.0, stamp: f64 = 1000.0 }
+
+priv fn phone() -> Phone {
+    let h = senses.senses_open()
+    assert h != 0
+    Phone { h, inbox: senses.senses_inbox(h) }
+}
+
+/// The phone says something now.
+priv fn say(mut p: Phone, name: str, values: [f32]) {
+    p.stamp += 0.001
+    assert senses.senses_push(p.h, name, values, p.stamp)
+}
+
+priv fn frame(mut p: Phone) {
+    p.now += 1.0 / FPS
+    p.stamp += 1.0 / FPS
+    senses.senses_update(p.h, p.now)
+}
+
+priv fn frames(mut p: Phone, seconds: f64) {
+    for _ in 0..(seconds * FPS).to_u64() { frame(mut p) }
+}
+
+/// The table as the engine gets it, sorted into channels.
+priv fn table(p: Phone) -> [[f32; 4]; 24] {
+    let flat: [f32; 96] = [9.0; 96]
+    senses.senses_fill(p.h, mut flat)
+    let out: [[f32; 4]; 24] = [[0.0; 4]; 24]
+    for i in 0..96 { out[i / 4][i % 4] = flat[i] }
+    out
+}
+
+priv fn done(move p: Phone) { senses.senses_close(p.h) }
+
+priv fn close_to(a: f32, b: f32, by: f32) -> bool { std.f32.abs(a - b) <= by }
+
+/// The distance between two phases, where 0 and 1 are the same.
+priv fn apart(a: f32, b: f32) -> f32 {
+    let d = std.f32.abs(a - b)
+    std.f32.min(d, 1.0 - d)
+}
+
+/// The rotation sensor's answer for a phone lying flat (`lean` 0) or standing (`lean` 90 degrees),
+/// its owner looking toward `heading` degrees.
+priv fn facing(heading: f32, lean: f32) -> [f32; 5] {
+    let h = -heading * std.f32.PI / 360.0
+    let l = lean * std.f32.PI / 360.0
+    let (sh, ch) = std.f32.sin_cos(h)
+    let (sl, cl) = std.f32.sin_cos(l)
+    // First lean about the phone's own x, then turn about the world's up.
+    [ch * sl, sh * sl, sh * cl, ch * cl, 0.1]
+}

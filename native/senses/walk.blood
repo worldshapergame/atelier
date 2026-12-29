@@ -1,0 +1,125 @@
+/// Steps and liveliness from the motion sensors. Android gives its own step counter only to apps
+/// that ask for a permission, so Atelier counts steps itself from the way the phone bobs.
+namespace senses
+
+/// How hard the body must push up, and then drop, for one step (m/s2).
+priv const STEP_UP: f32 = 1.0
+priv const STEP_DOWN: f32 = -0.6
+
+/// Steps closer together than this are shaking, further apart than this are not walking (seconds).
+priv const STEP_SOONEST: f64 = 0.25
+priv const STEP_LATEST: f64 = 1.5
+
+/// How many even steps in a row before they count.
+priv const STEPS_TO_TRUST: u64 = 4
+
+priv struct Walk {
+    up: [f32; 3] = [0.0, 0.0, 9.81]
+    bob: f32 = 0.0
+    rising: bool = false
+    last_beat: f64 = -100.0
+    last_step: f64 = -100.0
+    gap: f32 = 0.0
+    run: u64 = 0
+    count: u64 = 0
+    /// The phone's own step detector works, so its steps count and ours do not.
+    phone_steps: bool = false
+    energy: f32 = 0.0
+    spin: f32 = 0.0
+    at: f64 = 0.0
+    spin_at: f64 = 0.0
+    accel_at: f64 = 0.0
+    linear_at: f64 = -100.0
+    lively_at: f64 = -100.0
+}
+
+/// Seconds since `before`, at most a fifth: after a gap a filter goes on from where it was.
+priv fn since(now: f64, before: f64) -> f32 { std.f64.clamp(now - before, 0.0, 0.2).to_f32() }
+
+/// Up quickly, down slowly.
+priv fn swell(from: f32, to: f32, dt: f32) -> f32 {
+    let tau: f32 = if to > from { 0.25 } else { 1.2 }
+    from + (to - from) * (1.0 - std.f32.exp(-dt / tau))
+}
+
+priv fn walk_gravity(mut w: Walk, v: [f32; 3]) { w.up = v }
+
+/// Without a gravity sensor or a linear one, both come out of the plain accelerometer.
+priv fn walk_accel(mut w: Walk, v: [f32; 3], t: f64, gravity_known: bool) {
+    let dt = since(t, w.accel_at)
+    w.accel_at = t
+    if !gravity_known {
+        let k = 1.0 - std.f32.exp(-dt / 0.5)
+        for i in 0..3 { w.up[i] = w.up[i] + (v[i] - w.up[i]) * k }
+    }
+    if t - w.linear_at > 1.0 {
+        walk_move(mut w, [v[0] - w.up[0], v[1] - w.up[1], v[2] - w.up[2]], t)
+    }
+}
+
+priv fn walk_linear(mut w: Walk, v: [f32; 3], t: f64) {
+    w.linear_at = t
+    walk_move(mut w, v, t)
+}
+
+priv fn walk_move(mut w: Walk, v: [f32; 3], t: f64) {
+    let dt = since(t, w.at)
+    w.at = t
+    let size = length3(v[0], v[1], v[2])
+    w.energy = swell(w.energy, size * size, dt)
+    walk_mind(mut w, t)
+    let g = std.f32.max(length3(w.up[0], w.up[1], w.up[2]), 1.0)
+    let lift = (v[0] * w.up[0] + v[1] * w.up[1] + v[2] * w.up[2]) / g
+    w.bob += (lift - w.bob) * (1.0 - std.f32.exp(-dt / 0.06))
+    if !w.rising {
+        if w.bob > STEP_UP { w.rising = true }
+    } else if w.bob < STEP_DOWN {
+        w.rising = false
+        if !w.phone_steps { walk_step(mut w, t, STEPS_TO_TRUST) }
+    }
+}
+
+/// One step at `t`. Steps count once `trust` of them came evenly; then the first ones count too.
+priv fn walk_step(mut w: Walk, t: f64, trust: u64) {
+    // A tremble beats faster than any walk. It is measured from beat to beat, so it never counts.
+    let beat = t - w.last_beat
+    w.last_beat = t
+    if beat < STEP_SOONEST { return }
+    let gap = t - w.last_step
+    w.last_step = t
+    if gap > STEP_LATEST {
+        w.run = 1
+    } else {
+        let g = gap.to_f32()
+        let even = w.run < 2 || std.f32.abs(g - w.gap) < 0.4 * w.gap
+        w.gap = if w.run < 2 || !even { g } else { w.gap + (g - w.gap) * 0.4 }
+        w.run = if even { w.run + 1 } else { 2 }
+    }
+    if w.run == trust { w.count += trust } else if w.run > trust { w.count += 1 }
+}
+
+priv fn walk_spin(mut w: Walk, v: [f32; 3], t: f64) {
+    w.spin = swell(w.spin, length3(v[0], v[1], v[2]), since(t, w.spin_at))
+    w.spin_at = t
+    walk_mind(mut w, t)
+}
+
+/// The phone noticed by itself that its owner is on the move.
+priv fn walk_nudge(mut w: Walk, t: f64) {
+    w.energy = std.f32.max(w.energy, 6.0)
+    walk_mind(mut w, t)
+}
+
+priv fn walk_mind(mut w: Walk, t: f64) {
+    if walk_liveliness(w) > 0.06 { w.lively_at = t }
+}
+
+priv fn walk_liveliness(w: Walk) -> f32 {
+    1.0 - std.f32.exp(-(std.f32.sqrt(w.energy) / 4.0 + w.spin / 4.0))
+}
+
+priv fn walk_reading(w: Walk) -> Reading {
+    let trust: u64 = if w.phone_steps { 2 } else { STEPS_TO_TRUST }
+    let pace: f32 = if w.run >= trust && w.gap > 0.0 { 1.0 / w.gap } else { 0.0 }
+    Reading { v: [w.count.to_f32(), pace, walk_liveliness(w), 0.0, 0.0], count: 3 }
+}
