@@ -28,7 +28,7 @@ layout(set = 0, binding = 2) uniform Eng {
   vec4 engCone;      // xy = 1 / size of the memory of the thick rays, z = how far a thick ray reaches to the side at distance 1, w = pixels of a thick ray
   vec4 engField;     // xy = size of the field of points, zw = size of the field of movement
   vec4 engBefore;    // xy = size of the calculated picture before, in parts of the memory it lies in; z = how much nearer the shape may have come since then, w = 0: many pictures make up what is seen, 1: they come so slowly that each stands for itself
-  vec4 engDream[8];
+  vec4 engDream[8];  // the last number is not for the dream: how much deeper the tones are, because the picture is bright everywhere
 };
 layout(set = 0, binding = 3) uniform sampler2D engConeMap;
 layout(set = 0, binding = 4) uniform sampler2D engInner;
@@ -52,6 +52,15 @@ vec3 engTone(vec3 c) {
   c *= to / peak;
   return mix(c, vec3(to), 1.0 - 1.0 / (0.15 * (peak - to) + 1.0));
 }
+// How bright it is around the phone, as the eye would like it: in the sun strong light and deep shadow, in a dark room little of both. 0 in a lit room.
+// A phone that gets too hot does the same as a dark room: a darker picture takes less power on a screen whose pixels shine by themselves.
+// By the mean of red, green and blue, so no colour gains on the others.
+vec3 engMood(vec3 c) {
+  float day = clamp(gSense[9].w, 0.0, 1.0) * (clamp(gSense[9].x, 0.0, 1.0) - 0.42) - 0.4 * clamp(gSense[16].w, 0.0, 1.0) * smoothstep(0.8, 1.0, gSense[16].y);
+  float deep = engDream[7].w;
+  return c * exp2(0.9 * day - 1.3 * deep) * pow(max(c.r + c.g + c.b, 0.003) / 0.6, 0.55 * (day + deep));
+}
+vec3 engShown(vec3 c) { return engTone(engMood(max(c, vec3(0.0)))); }
 vec3 engEncode(vec3 c) { return mix(1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThan(c, vec3(0.0031308))); }
 float engGrey(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float engHash(uvec2 p) { uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u; h = (h ^ (h >> 15)) * 0x2C1B3C6Du; h = (h ^ (h >> 12)) * 0x297A2D39u; return float(h >> 8) / 16777216.0; }

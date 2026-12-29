@@ -96,7 +96,7 @@ void main() {
     c = shadeSurface(p, dot(n, rd) > 0.0 ? normalize(n - 1.02 * dot(n, rd) * rd) : n, rd, foot);
   } else c = shadeBackground(rd);
   c = mix(vec3(0.0), min(c, vec3(1e4)), equal(c, c));               // a number that is none becomes black, not a hole that spreads
-  engColour = vec4(engEncode(engTone(max(c, vec3(0.0)))), 1.0);
+  engColour = vec4(engEncode(engShown(c)), 1.0);
   engFar = t;
 }
 #endif

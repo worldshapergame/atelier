@@ -1,14 +1,15 @@
 /// The same picture without a phone: draws into a PNG on a computer. For tests, and to look at the work.
 ///
 /// What a phone would feel can be given too, with the names and numbers of docs/13-SENSES.md: `--feel light=320 --feel gravity=6.9,0,6.9`
+/// `--then light=40000 --after 4`: the same journey, but 4 seconds before the picture this changes
 namespace engine
 
-priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64, feels: Vec<str> }
+priv struct Wish { spv: str, out: str, keep: str, width: u32, height: u32, part: f32, scale: f32, time: f64, pictures: u64, dream: bool, seed: u32, checked: bool, hold: bool, every: u64, steps: f32, detail: f32, sharp: f32, fps: f64, feels: Vec<str>, then: Vec<str>, after: f64 }
 
 priv fn number(text: str) -> f64 { std.num.parse_f64(text) catch { _ => 0.0 } }
 
 priv fn wishes(a: Vec<str>) -> Wish {
-    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0, feels: [] }
+    let w = Wish { spv: "build/spv", out: "build/picture.png", keep: "", width: 1280, height: 2772, part: 0.75, scale: 0.30, time: 10.0, pictures: 48, dream: false, seed: 7, checked: false, hold: false, every: 0, steps: 96.0, detail: 0.5, sharp: 1.0, fps: 120.0, feels: [], then: [], after: 4.0 }
     let i = 0u64
     while i < a.len() {
         let value = if i + 1 < a.len() { a[i + 1].clone() } else { "" }
@@ -30,6 +31,8 @@ priv fn wishes(a: Vec<str>) -> Wish {
             "--sharp" => { w.sharp = number(value).to_f32() }
             "--fps" => { w.fps = number(value) }
             "--feel" => { w.feels.push(value) }
+            "--then" => { w.then.push(value) }
+            "--after" => { w.after = number(value) }
             "--dream" => { w.dream = true; step = 1 }
             "--hold" => { w.hold = true; step = 1 }
             "--checked" => { w.checked = true; step = 1 }
@@ -38,6 +41,17 @@ priv fn wishes(a: Vec<str>) -> Wish {
         i += step
     }
     w
+}
+
+/// Readings as text, like `light=320`, to the senses.
+priv fn push(h: u64, feels: Vec<str>, time: f64) needs { std.sys.Stdio } {
+    for f in feels {
+        let at = f.find("=") ?? f.len()
+        let values: Vec<f32> = []
+        let rest = if at < f.len() { f[at + 1..].clone() } else { "" }
+        if rest != "" { for n in rest.split(",") { values.push(number(n).to_f32()) } }
+        if !senses.senses_push(h, f[..at], values, time) { std.sys.Stdio.eprintln("the senses do not know: $f") }
+    }
 }
 
 priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdio } fails { GpuError, std.sys.IoError, image.Error } {
@@ -56,20 +70,22 @@ priv fn draw(w: Wish) needs { std.Unsafe, LibC, VkCall, std.sys.Fs, std.sys.Stdi
     s.numbers.detail = w.detail
     s.numbers.sharp = w.sharp
     s.canvases[0] = s.gpu.open_canvas(0, w.width, w.height, w.part, limits.most)?
-    let h = if w.feels.len() > 0 { senses.senses_open() } else { 0 }
-    for f in w.feels {
-        let at = f.find("=") ?? f.len()
-        let values: Vec<f32> = []
-        let rest = if at < f.len() { f[at + 1..].clone() } else { "" }
-        if rest != "" { for n in rest.split(",") { values.push(number(n).to_f32()) } }
-        if !senses.senses_push(h, f[..at], values, 0.0) { std.sys.Stdio.eprintln("the senses do not know: $f") }
-    }
+    let h = if w.feels.len() + w.then.len() > 0 { senses.senses_open() } else { 0 }
+    push(h, w.feels, 0.0)
     s.feel(h)
     let step = 1.0 / w.fps
     let start = std.f64.max(w.time - step * w.pictures.to_f64(), 0.0)
     // the parts remember things: let their time run there in larger steps
     let t = 0.0f64
-    while t < start { s.clock.seconds = t; s.clock.step = 0.05; s.advance(); t += 0.05 }
+    let changed = false
+    while t < start {
+        if !changed && t >= w.time - w.after { push(h, w.then, t); changed = true }
+        s.clock.seconds = t
+        s.clock.step = 0.05
+        s.advance()
+        t += 0.05
+    }
+    if !changed { push(h, w.then, start) }
     let before = std.perf.now_ns()
     let mean: [f32; 3] = [0.0; 3]
     let means = 0u32

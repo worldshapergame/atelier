@@ -168,3 +168,25 @@ test "a phone that is too slow at the start does not stay at 60 pictures a secon
         for cost in [8.0f32, 20.0, 40.0, 80.0, 120.0] { assert live(cost, 1.5, start, 20.0) > 118.0 }
     }
 }
+
+test "a pale picture gets deeper tones, slowly and without swinging, a dark one keeps its own" {
+    assert deepen(0.0, 0.29, 0.0, 0.1, true) == 0.0
+    assert deepen(0.0, 0.57, 0.0, 0.1, true) > 0.5 && deepen(0.0, 1.0, 0.0, 0.1, true) == 1.0
+    // a wall that would be shown with 0.57, and with 0.2 less when the tones are as deep as they go: ten observations a second
+    let deep = 0.0f32
+    let most = 0.0f32
+    let last = 0.0f32
+    for i in 0..600 {
+        let next = deepen(deep, 0.50 - 0.2 * deep, 0.0, 0.1, false)
+        assert (next - deep).abs() < 0.02
+        last = next - deep
+        deep = next
+        most = std.f32.max(most, deep)
+    }
+    assert (deep - 0.6).abs() < 0.02 && most < 0.62 && last.abs() < 0.001
+    // the wall is gone
+    for i in 0..600 { deep = deepen(deep, 0.29, 0.0, 0.1, false) }
+    assert deep == 0.0
+    // in the sun a picture may be brighter
+    assert deepen(0.0, 0.42, 0.55, 0.1, true) == 0.0
+}

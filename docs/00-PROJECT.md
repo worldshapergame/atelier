@@ -13,9 +13,10 @@ The first phone is a Xiaomi 2510ERA8BG: Android 16, Adreno 810, 1280 x 2772, 120
 
 | Document | What is in it |
 |---|---|
-| `00-PROJECT.md` | this overview, and how the fractals are invented (part B has no document of its own) |
+| `00-PROJECT.md` | this overview |
 | `DESIGN.md` | what Philipi ordered, in his words, with all changes of order, and the contract between the parts |
 | `10-ENGINE.md` | part A: the app, how a picture is drawn, the governor, the Dream mode, the build, what was measured |
+| `11-FRACTAL.md` | part B: how fractals are invented, judged and changed into each other. Written by part A from part B's code |
 | `12-LIGHT.md` | part C: the light and the colours |
 | `13-SENSES.md` | part D: the 24 channels, sensor by sensor |
 
@@ -61,12 +62,12 @@ the window                               and back: time of the chip → governor
 
 ## How the fractals are invented (part B)
 
-There is no list of fractals. There is one machine (`shaders/fractal/fractal.glsl`), and the same in Blood for the processor (`native/fractal/machine.blood`).
+In short; all of it is in `11-FRACTAL.md`. There is no list of fractals. There is one machine (`shaders/fractal/fractal.glsl`), and the same in Blood for the processor (`native/fractal/machine.blood`).
 
 - **The machine** repeats levels. Each level folds space and makes it larger: box fold, one mirror, one special operation (square, bulb, endless mirrored rooms, waves, a fold in a pipe, one more mirror), sphere fold, then turn, scale and shift. Two kinds of levels take turns. For every operation there are numbers at which it does nothing, so any fractal can slide into any other without a cut. It stops as soon as what is left is smaller than a pixel.
 - **The dreamer** (`dream.blood`) makes up the numbers from a random stream. The same seed gives the same journey. Two fractals in a row never use the same way of growing.
 - **The judge** (`judge.blood`) looks at each dreamt fractal through a very small picture before anybody sees it: does it fill the picture, does it have forms and fine detail, is it grain or mud, can its distances be believed, do rays get lost?
-- **The planner** (`plan.blood`) also walks the whole way to the next fractal and keeps it only if every part of the way is worth seeing: each way is looked at in 33 moments, exactly as it will be shown. It works a few rays with each picture, two fractals ahead. If nothing good is found in time, the journey goes back along its trail and looks from there.
+- **The planner** (`plan.blood`) also walks the whole way to the next fractal and keeps it only if every part of the way is worth seeing: each way is looked at in 33 moments, exactly as it will be shown. It works a few rays with each picture, two fractals ahead. Ways that rush, or where rays get stuck, are dropped. If nothing good is found for long, it takes a way with weaker moments, or a new way to a fractal from long ago, rather than the same way back.
 - **The morph** (`morph.blood`) goes through the sizes like a wave: only one level changes at a time, so the picture is a whole fractal at every moment. One way takes about 200 seconds, longer where much changes. The pace is measured, so the change looks equally fast everywhere.
 - **What the phone feels** (`feel.blood`) changes a few of the numbers of the machine, each channel in its own way. Beside it runs a slow inner life, so the picture never stands still.
 
@@ -86,11 +87,11 @@ blood run build.main -- phone             # build/atelier-<version>-a.apk, signe
 python3 tests/phone.py on|try|feel|live|off    # Android 16 on a virtual phone
 ```
 
-For a new version: `native/core/version.txt` **and** `native/core/core.blood`, documents, tests, APK, virtual phone, pictures into `images/`.
+For a new version: `version.txt` **and** `native/core/core.blood`, documents, tests, APK, virtual phone, pictures into `images/`.
 
 Rules of Philipi for everyone who works here: documents always up to date and inside the APK; the version rises with each APK and the old one goes; always run what was built and read its log; look at every picture without mercy; report to him in a short list without technical words.
 
-## Where it stands: version 0.3.0
+## Where it stands: version 0.4.0
 
 | | |
 |---|---|

@@ -1,6 +1,6 @@
 # Part A: the engine and the app
 
-The whole project at a glance: `00-PROJECT.md`. This document is about version 0.3.0, with the real parts B, C and D.
+The whole project at a glance: `00-PROJECT.md`. This document is about version 0.4.0, with the real parts B, C and D.
 
 Everything that thinks or draws is written in **Blood v0.0.26** (pinned in `workspace.blood`). The pictures are made by the graphics chip through Vulkan 1.1.
 
@@ -27,6 +27,7 @@ blood test native/engine native/core # governor, clock, statistics, struct sizes
 blood run build.main -- desk         # build/desk: pictures on this computer
 build/desk --out a.png --time 200 --width 640 --height 1386 --part 1 --scale 0.27        # --dream for the other mode
 build/desk --out b.png --time 200 --feel light=40000 --feel gravity=5.5,7.5,3            # what the phone would feel; names as in 13-SENSES.md
+build/desk --out c.png --time 200 --feel light=80 --then light=40000 --after 4           # the same journey, and 4 seconds before the picture one sense changes
 blood run build.main -- phone        # build/atelier-<version>-a.apk, signed and checked
 python3 tests/phone.py on|try|show|morph|feel|live|off    # Android 16 on a virtual phone (not while building: together they need too much memory)
 ```
@@ -75,10 +76,18 @@ every 0.3 seconds until Kotlin brings a new window or none. Only when the chip i
 The times go to the governor and, every 30 pictures, to the senses (channel 16: the picture feels how hard the phone works for it). The colours go to
 `light_observe`: the light then knows what was really shown and holds back a colour that comes too often.
 
+**The tones** (`engMood` and `engTone` in `shaders/engine/preamble.glsl`) turn light into what the screen can show. Three things move them, all by the mean of red, green and blue, so no colour gains on the others:
+
+- *The light around the phone* (channel 9): in the sun strong light and deep shadow, in a dark room darker and softer, as eyes like it. Part C keeps the brightness of its light even on purpose, so before 0.4.0
+  sun or darkness changed only a quarter of the picture within 4 seconds. Now it is more than half.
+- *A phone that gets too hot* (channel 16, from 80 % of the warmth at which Android slows it down): darker and softer. Dark pixels take less power on such a screen.
+- *A pale picture* (`native/core/tone.blood`): close to a wide wall everything is bright and nothing has a shadow; it looked like blotches. The engine measures the picture it has shown. When it is brighter than 0.38 on the
+  whole, the tones get deeper within a few seconds, until it is not, or they are as deep as they go. Pictures with dark places stay as they are.
+
 **Detail or noise?** One small picture is not what is shown: about 6 of them fill one large picture. So what differs between neighbours is detail. The engine
 makes part C's number for noise (`gLight[35].w`) smaller by the share of the pixels that are calculated, `(I / S)²`, and C softens the light of fine ground by its root (12-LIGHT.md).
 
-**Holes and blocks.** A distance says how far a ray may jump. At the edges of thin sheets the distance of part B is sometimes 3 to 5 times too long, and a ray jumps
+**Holes and blocks.** A distance says how far a ray may jump. At the edges of thin sheets the distance of part B was sometimes 3 to 5 times too long, and a ray jumps
 through the wall. When a thick ray does it, all of its 8 x 8 rays do, and the hole gets stairs. Being that careful everywhere would cost three times the
 work. But from close by a wall is always found. So every ray looks once at the place where the wall was in the picture before (the nearest of 6 x 6
 pixels). A wall that one pixel has found spreads over its neighbours, and the stairs are gone after about 10 pictures. It costs nothing that could be measured.
@@ -110,23 +119,25 @@ The engine tells Android how long each picture takes (performance hints), so the
 
 `shaders/engine/dream.frag`. People see faces and animals where two sides are alike, where two dark places lie side by side above a third one, and where a form has a light side and a dark side but no clear edge. So the land of dreams is made of soft masses, each a little mirrored around its own leaning axis and never quite even. Hints of sockets, a ridge and a shadow bend the masses; nothing is drawn. Two lands lie over each other and grow through each other within a minute; when one cannot be seen, it moves on to another place. Light and shadow have different colours of an even wheel.
 
-## What was measured (version 0.3.0)
+## What was measured (version 0.4.0; the older ones say so)
 
 A computer without a graphics chip did this, so **the times say nothing about a real phone**. That is what "Copy report" in the app is for.
 
 | What | Result |
 |---|---|
-| Tests in the merged whole | part A 18, B 15, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
+| Tests in the merged whole | part A 19, B 16, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
 | Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
-| Memory while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
-| Android takes a window away while a picture hangs for 12 seconds (a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
-| The right and the lower edge of the picture | before: thin layers broke off in the last 2 calculated pixels, because the rays there looked for the wall of the picture before beyond its edge. Now they stay inside; everywhere else the picture is the same (0.02 % of the points differ) |
+| Memory (0.3.0) while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
+| Android takes a window away while a picture hangs for 12 seconds (0.3.0, a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
+| The right and the lower edge of the picture (0.3.0) | before: thin layers broke off in the last 2 calculated pixels, because the rays there looked for the wall of the picture before beyond its edge. Now they stay inside; everywhere else the picture is the same (0.02 % of the points differ) |
 | A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
-| A slow phone, 4 pictures a second, scale 0.10 | no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
-| Colours over 10 minutes, three journeys, red / green / blue of 100 | 26.5 / 26.5 / 26.9, 26.3 / 25.8 / 25.6, 20.5 / 20.6 / 20.6 |
-| Colours of the Dream over 24 moments, red / green / blue of 255 | 76.5 / 73.2 / 75.0 |
+| A slow phone, 4 pictures a second, scale 0.10 (0.3.0) | no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
+| Colours over 10 minutes, four journeys, red / green / blue of 100 | 28.8 / 29.0 / 29.1, 28.7 / 28.1 / 27.7, 22.4 / 22.4 / 22.6, 29.8 / 29.9 / 29.5 |
+| Steps in soft colours (banding), 8 moments of 4 journeys | 4 hard steps in 22,081 soft places |
+| One sense changes, and 4 seconds later: which part of the picture is clearly another (the same second of the same journey, picture 18) | turning quickly 81 %, being pulled 63 %, tilted 76 %, shaken 75 %, another magnetic field 61 %, held another way 82 %, turned to the east 87 %, up a mountain 72 %, falling air pressure 79 %, out into daylight 48 %, into the dark 50 %, covered 72 %, 8000 steps 75 %, battery empty and warm 76 %, midnight in summer 90 %, screen turned 78 %, loud, with music 69 %, hot, memory full 61 %, losing power, saver on 73 %, on for ten days 76 %, screen bright, dark theme, headphones 70 %, sensors without a name 78 %, another, slow connection 41 % |
+| Colours of the Dream over 24 moments, red / green / blue of 255 (0.3.0) | 76.5 / 73.2 / 75.0 |
 | Does each ray find the right wall? Compared with rays of tiny steps, 8 moments | right in 99 % of the picture and more in six of them. In two (seed 350 at 55 s, seed 64 at 20 s) 6 and 8 % were wrong, with stairs; then 5 and 6 %, without stairs (picture 13). Measured with part B at 5a56917 |
 | Movement of the shape (measured with 0.2.0) | wrong by 0.03 of a pixel where it moved 0.40 |
 | Looks at the shape for one ray (measured with 0.2.0 and an earlier part B) | 20 before, 9 now |
@@ -138,11 +149,12 @@ Pictures: `images/README.md`, the newest first.
 
 ## For the other parts
 
-- **B:** at the edges of thin sheets the distance is sometimes 3 to 5 times too long. Measured with your 5a56917 (the same seconds show other fractals since d7f2cec): `build/desk --seed 350 --time 55 --pictures 1` and `--seed 64 --time 20`.
-  With steps of 0.6 of the distance half of the holes close, with 0.2 nearly all. The engine now hides the stairs, but the holes themselves can only be closed by the
-  distance: `Trust.answer` takes the third worst place of 24 rays; such edges are rare, so the rays seldom meet them.
+- **B:** the thin edges where a distance was 3 to 5 times too long are answered: since cbb22df your planner follows its rays as the engine does, and drops ways where they jam or leap.
+  `11-FRACTAL.md` was missing, so part A wrote it from your code (9ed3f66). Please correct it where it is wrong.
 - **C:** you were right about the blocks of 8 x 8 pixels, they were from the thick rays. They are gone (picture 13). `gLight[35].w` is scaled as you
   describe it, up to 1 on slow phones. `gFine` is gone. The test of the 24 channels no longer runs close to its limit.
+  New in 0.4.0: before `engTone` the picture goes through `engMood` (see "The tones" above). `light_shown` in your part does not know it; it changes brightness and depth, not the balance, and
+  `light_observe` sees the result. Measured over 10 minutes it is as even as before.
 - **B, C:** `gRes.w` is a 32-bit number and gets coarse after hours. Whatever must stay smooth is calculated in Blood with `time: f64` and handed over in
   `gFractal` / `gLight`.
 - **D:** all four entries for `Senses.kt` are in the library, because the engine is built as `app` (your second way). The build stops if one is missing.

@@ -88,6 +88,6 @@ void main() {
   c *= 1.0 - 0.85 * clamp(dark, 0.0, 1.0);
   vec2 rim = gl_FragCoord.xy / engIn.xy - 0.5;
   c *= 1.0 - 0.7 * dot(rim, rim);
-  engColour = vec4(engEncode(engTone(max(c, vec3(0.0)))), 1.0);
+  engColour = vec4(engEncode(engShown(c)), 1.0);
   engFar = 1000.0;
 }

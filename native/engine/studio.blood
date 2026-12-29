@@ -12,6 +12,7 @@ pub struct Studio {
     pub measured: Measured
     pub took: Took                      // the newest measured picture
     priv observed: f64                  // when the light last heard how colourful the picture really was
+    pub deep: f32                       // 0..1, how much deeper the tones are, because the picture is bright everywhere
     priv told: u64
     priv shape: fractal.FractalState
     priv lit: light.LightState
@@ -41,7 +42,7 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
         }
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
         measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
-        took: NOTHING, observed: 0.0, told: 0
+        took: NOTHING, observed: 0.0, deep: 0.0, told: 0
         shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, dream: Dream.new(seed)
     }
 }
@@ -69,6 +70,7 @@ pub fn Studio.advance(mut s: Studio) {
     light.light_fill(s.lit, mut s.numbers.light)
     s.dream.go(time, s.numbers.sense)
     s.dream.fill(mut s.numbers.dreams)
+    s.numbers.dreams[31] = if s.numbers.dream { 0.0 } else { s.deep }           // (the Dream is not measured)
 }
 
 /// Draws the present moment on one canvas.
@@ -80,7 +82,10 @@ pub fn Studio.draw(mut s: Studio, index: u64, wait: bool) needs { std.Unsafe, Vk
     let took = s.gpu.picture(mut s.canvases[index], index, mut s.numbers, wait)?
     s.took = took
     if took.saw {
-        light.light_observe(mut s.lit, took.mean, (s.clock.seconds - s.observed).to_f32())
+        let gone = (s.clock.seconds - s.observed).to_f32()
+        light.light_observe(mut s.lit, took.mean, gone)
+        let day = s.numbers.sense[39] * (s.numbers.sense[36] - 0.42)
+        s.deep = core.deepen(s.deep, (took.mean[0] + took.mean[1] + took.mean[2]) / 3.0, day, gone, s.observed == 0.0)
         s.observed = s.clock.seconds
     }
     if took.known {

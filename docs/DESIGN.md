@@ -270,7 +270,7 @@ Philipi: "everything in blood". All native code is written in the Blood programm
 
 # Added by A (engine): conventions, so that the four parts fit without asking
 
-The whole project at a glance is in `00-PROJECT.md`, also how part B invents its fractals: `11-FRACTAL.md` from the table above was never written.
+The whole project at a glance is in `00-PROJECT.md`. `11-FRACTAL.md` from the table above was written by part A, from part B's code.
 
 Everything above is Philipi's design. Only the list of the sense channels was completed, with what part D built. This part only says what A decides. The language is Blood, pinned to **v0.0.26** (`workspace.blood` on `atelier/engine`).
 

@@ -2,6 +2,7 @@
 
 | Number | Where | What it checks |
 |---|---|---|
+| 18 | Drawn on a computer | Every sense by itself: the same second of the same journey, and 4 seconds before it one sense changed. Row 1: nothing changed, turning quickly, being pulled, tilted, shaken, another magnetic field, held another way, turned to the east. Row 2: up a mountain, falling air pressure, out into daylight, into the dark, covered, after 8000 steps, battery empty and warm, midnight. Row 3: screen turned, loud music, hot, losing power, on for ten days, bright screen with dark theme and headphones, other sensors, another connection |
 | 17 | Virtual phone, as sharp as on a fast phone | The right edge of the picture. The same preview of the same journey before and after, and the edge of both enlarged: no straight strip any more |
 | 16 | Virtual phone, normal speed | The home screen changes with what the phone feels: lying still in a dim room, tilted, in the sun, covered. (The virtual phone has no graphics chip, so it calculates only 72 x 156 points) |
 | 15 | Virtual phone, as sharp as on a fast phone | Atelier's own window in both modes: Fractal and Dream |

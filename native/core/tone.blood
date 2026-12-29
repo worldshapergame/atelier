@@ -1,0 +1,13 @@
+/// How deep the tones of the picture are.
+namespace core
+
+/// How bright a picture may be on the whole, as the screen gets it (0..1). Above it there is hardly a dark place left.
+pub const PALE: f32 = 0.38
+
+/// Close to a wide pale wall the picture is bright everywhere and has no shadow. Then its tones get deeper: 0 as they are, 1 as deep as they go.
+/// `bright`: mean of the last picture. `day`: how much brighter than in a lit room it is around the phone, 0 to 0.6; in the sun the picture may be brighter.
+/// `gone`: seconds since the last answer; the first time nobody has seen anything yet, so it may jump.
+pub fn deepen(deep: f32, bright: f32, day: f32, gone: f32, first: bool) -> f32 {
+    let above = bright - PALE - 0.12 * std.f32.max(day, 0.0)
+    std.f32.clamp(if first { 3.5 * above } else { deep + above * std.f32.clamp(gone, 0.0, 0.25) }, 0.0, 1.0)
+}
