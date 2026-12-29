@@ -390,8 +390,9 @@ priv fn balance(mut s: LightState, dt: f32, slow: f32) {
     for i in 0..3u64 { s.gain[i] = (s.gain[i] * ((grey - s.held[i]) / grey.max(0.02) * step * 1.5).exp()).clamp(0.5, 2.0) }
     let y = light.spectral.brightness(s.gain)
     for i in 0..3u64 { s.gain[i] /= y }
-    // as bright on the whole in every light, a little less in the dark
-    let wanted = 0.36 * (1.0 + 0.3 * s.felt[32]) * (1.0 - 0.3 * s.felt[33]) * (0.92 + 0.08 * s.felt[51])
+    // As bright on the whole in every light: the engine's tones brighten the picture in the sun and dim it in the dark. In the sun a
+    // little less, for those tones lift what is bright most, and it would reach the top
+    let wanted = 0.36 * (1.0 - 0.3 * s.felt[32].max(0.0)) * (1.0 - 0.3 * s.felt[33]) * (0.92 + 0.08 * s.felt[51])
     s.exposure = (s.exposure * ((wanted - grey) / wanted * step).exp()).clamp(0.05, 8.0)
 }
 
