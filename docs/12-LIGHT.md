@@ -10,7 +10,7 @@ place.
 | `native/light/light.blood` | the state: slow clocks, what is felt, the balance; fills `gLight` |
 | `native/light/shade.blood` | the same light as the shader, on the CPU, for the balance and the tests |
 | `native/light/spectral.blood`, `optics.blood` | wavelengths and exact optics, ported from Specter (MIT) |
-| `tests/light/` | 16 tests, and a program that draws frames on a computer and measures their colours |
+| `tests/light/` | 17 tests, and a program that draws frames on a computer and measures their colours |
 
 ## What is Blood, and what is not
 
@@ -90,35 +90,48 @@ the broad form. Part A puts the shown picture together from many small ones, so 
   colour is held back a little, over about 5 seconds. All places of a picture get the same, so it is no filter and no grey.
 - Shorter wavelengths fold more often in caustics. Each gets the share that brings its mean back to that of the others.
 - `light_observe` closes the circle with the real picture, over about half a minute.
+- **How bright it is around the phone is the engine's matter** (`engMood`, since 0.4.0). The light itself stays as bright in the dark as in
+  a room, and gives a little less in the sun, because the engine's tones lift what is bright most. When both answered, up to
+  9.2 % of a picture in the sun reached the top; now it is 2.5 % for the same one.
 
-Measured on drawn frames, with part B's newest generator (5a56917). "Apart" is the largest of the three means less the smallest, as a share
-of their mean. Chroma is CIE Lab: 0 is grey, 20 plainly coloured. Two journeys of 32 minutes (seeds 7 and 58), 640 frames each:
+Measured on drawn frames, with part B's final generator (ffc0d61). "Apart" is the largest of the three means less the smallest, as a
+share of their mean. Chroma is CIE Lab: 0 is grey, 20 plainly coloured. Four journeys of 32 minutes, 640 frames each, with
+`light_observe` as in the app:
 
-| | by itself | with `light_observe` |
-|---|---|---|
-| mean R G B (of 100), seed 7 | 26.4 25.6 24.4 | 25.7 25.6 25.7 |
-| mean R G B (of 100), seed 58 | 40.6 39.9 40.1 | 40.1 40.1 40.1 |
-| **32 minutes, apart** | **7.8 % · 1.7 %** | **0.2 % · 0.1 %** |
-| any 10 minutes, worst (mean) | 18.8 % (5.4 %) · 8.5 % (4.6 %) | 3.1 % (1.1 %) · 2.6 % (1.1 %) |
-| any 5 minutes, worst (mean) | 27.6 % (8.4 %) · 18.4 % (6.6 %) | 6.6 % (2.5 %) · 4.4 % (2.0 %) |
-| any single minute, worst (mean) | 38 % (16 %) · 28 % (13 %) | 35 % (13 %) · 20 % (10 %) |
-| mean chroma, and of the palest frame | 32.9, 16.9 · 39.6, 23.4 | 32.9, 17.3 · 39.8, 25.2 |
-| share of the picture above chroma 20 | 75 % · 85 % | 75 % · 84 % |
-| pixels blown out | 0.0 % · 0.1 % | 0.0 % |
+| Seed | 7 | 58 | 201 | 500 |
+|---|---|---|---|---|
+| mean R G B (of 100) | 30.6 30.6 30.6 | 27.5 27.6 27.6 | 31.9 32.0 31.9 | 26.4 26.3 26.4 |
+| **32 minutes, apart** (without `light_observe`) | **0.0 %** (4.3 %) | **0.2 %** (1.3 %) | **0.2 %** (5.4 %) | **0.2 %** (3.8 %) |
+| any 10 minutes, worst (mean) | 2.1 % (1.0 %) | 2.4 % (1.1 %) | 2.2 % (1.0 %) | 2.6 % (1.2 %) |
+| any 5 minutes, worst (mean) | 4.2 % (2.1 %) | 5.7 % (2.5 %) | 5.8 % (2.2 %) | 4.9 % (2.0 %) |
+| any single minute, worst (mean) | 22 % (10 %) | 28 % (12 %) | 28 % (10 %) | 33 % (11 %) |
+| mean chroma, and of the palest frame | 36.2, 22.8 | 35.0, 19.7 | 37.6, 19.0 | 33.9, 18.6 |
+| share of the picture above chroma 20 | 78 % | 79 % | 82 % | 76 % |
+| pixels blown out | 0.0 % | 0.0 % | 0.0 % | 0.0 % |
 
-Seed 7 shows much open black between its forms, and black counts as grey here; what is lit is as colourful as elsewhere.
-With part B's version before (480015f) the same two journeys were 0.1 and 0.7 % apart, chroma 41 and 40.
+Black between the forms counts as grey here. No cast: added up as light, the four lie 0.006 to 0.007 from white in u'v' (0.02 begins to
+look like one). In Lab the ten pictures below lean by a +6, b +2; an even wheel of colours as strong as these leans by +4 to +6, +2 to +3.
 
 Single minutes may lean: that is what makes them vivid.
 
-**Finished pictures, judged one by one:** seventeen at the phone's numbers (384 x 832 calculated, 20 to 36 put together) from part A's
-engine, eleven with part B's 480015f and six with its 5a56917; twelve seeds, 40 seconds to 15 minutes in. Fifteen pass as they are:
-each holds 9 to 12 of 12 hues, no hue has more than 25 % of it, 0.4 to 6.2 % is grey or muddy, at most 0.5 % is clipped, and the
-chroma of what is lit is 31 to 47. No bands: a soft patch of mist of 480 x 400 pixels holds 45 000 colours. Two do not pass, both with
-480015f, and not because of the light (see "Known"): without those faults the same two moments have 7 and 12 hues, 1.1 and
-3.5 % grey, chroma 41 and 29.
+**Finished pictures, judged one by one**, in the whole size of the phone (1280 x 2772 shown, 384 x 832 calculated), engine 74c741b (0.4.0),
+shapes ffc0d61:
 
-The balance is of the numbers a screen is given. Added up as *light*, the same frames are 12 to 19 % apart (green a little
+| | hues of 12 | strongest hue | grey or muddy | clipped | chroma of what is lit |
+|---|---|---|---|---|---|
+| ten moments of ten journeys, a lit room | 8 to 12 | 12 to 28 % | 0.3 to 3.9 % | at most 0.08 % | 33 to 44 |
+| four in the sun, 100 000 lux | 10 to 12 | 15 to 22 % | 0.6 to 3.5 % | 0.1 to 2.5 % | 35 to 45 |
+| two in the dark, 0.5 lux | 9, 11 | 17, 24 % | 17, 1.2 % | 0 | 26, 36 |
+
+"Clipped": one colour within 1 of 255 of the top. No pixel is burnt to white. One of the two in the dark (seed 500, 68.5 s) is dull; the same
+second in a room has 9 %. No bands: in four soft patches of 480 x 400 pixels there is one hard step.
+
+**When the shape changes fast:** the two fastest of 33 minutes in four journeys (seed 58 at 147 s, seed 500 at 68 s) change 2.5 times
+as much as usual. Drawn moving, at 120 pictures a second, they look like the same moment held still, only a little softer. From
+one picture to the next the whole changes by at most 0.44 of 255, and no field flickers by more than 1.3, not even when the
+phone is jolted, turned and carried into the sun at once.
+
+The balance is of the numbers a screen is given. Added up as *light*, the same frames are 13 % apart (green a little
 low), because red and blue have the brighter peaks. Both cannot be nought at once.
 
 ## What the senses do
@@ -134,7 +147,7 @@ All go through two soft steps (0.12 s for how the phone is held, 0.35 s for the 
 | 6 compass | the first lamp stands towards the north; the film |
 | 7 height | film, how far colours part, filaments; the last ten minutes: layers; climbing: caustics |
 | 8 air pressure | film, mist; its change: film |
-| 9 light | bright: sharp and strong lamps. Dark: soft and quieter |
+| 9 light | bright: sharper lamps, a stronger first lamp. Dark: softer ones. (How bright the picture is: the engine) |
 | 10 near | covered: darker all over, narrow lamps, and mirrors glow |
 | 11 steps | caustics move on with each step; layers, swells |
 | 12 battery | level: narrower, purer colours. Warmth: film. Charging and plug: the fifth lamp comes up |
@@ -191,7 +204,7 @@ a second, as fast as part D lets them, and looks for a jump between two frames (
 ## Try it
 
 ```
-tests/light/run.sh                # 16 tests. Needs blood, clang, glslangValidator, spirv-opt and a Vulkan driver (lavapipe will do)
+tests/light/run.sh                # 17 tests. Needs blood, clang, glslangValidator, spirv-opt and a Vulkan driver (lavapipe will do)
 tests/light/run.sh check          # types, ownership, lint
 tests/light/run.sh build
 tests/light/run.sh frames still out.png 360 780 10 75 150 210        # pictures at those seconds, side by side
@@ -208,22 +221,17 @@ Blood (1 %) · the same with 16-bit numbers · 300 drawn frames.
 ## Known, and what is left
 
 - Not yet seen on the phone: the cost above, and how the 16-bit numbers behave on the Adreno.
-- **Blocks of 8 x 8 pixels, for part A.** Still there with engine a0e2f78 and shapes 480015f, and strong: `desk --seed 31 --time 60`. They are
-  gone when the thick rays are off (`engFree = 0.0` at the end of `cone.frag`), and more steps change nothing after that. So a
-  thick ray goes too far there, through walls. (Last picture below, left pair.) With shapes 5a56917 that moment is another view,
-  and six pictures show no blocks; nothing in the thick rays has changed, so it may come back.
-- **A moment that raced, for part B.** Shapes 480015f, `desk --seed 58 --time 610`: a tenth of a second later the view was another one, so
-  the pictures put together smeared into scribbles. With the time held (`--hold`) the same moment is crisp. (Right pair.) With
-  5a56917 that moment is calm.
-- **A test near its limit, for part A.** "each of the 24 channels changes the shape and the light" takes 20 of its 30 seconds with shapes
-  5a56917 on this computer, and ran out of time once when something else ran beside it. It passes with a longer limit.
+- Closed since: the blocks of 8 x 8 pixels (part A), the moment that raced (part B), the test near its limit (part A). In the ten pictures
+  above there is none of them.
 
 ## Pictures
 
-In `images/`. All from part A's engine 0.3.0 at the phone's numbers with part B's shapes of 480015f, made smaller for this page.
+In `images/`, newest first, made smaller for this page. `light-3` with engine 0.4.0, `light-2` with 0.3.0 and part B's shapes of 480015f.
 
 | Picture | What it checks |
 |---|---|
+| ![](../images/light-3-the-fastest-moment.webp) | The fastest moment: three pictures within 0.6 seconds, moving, and the last one held still (seed 58, 147.5 s) |
+| ![](../images/light-3-in-the-sun-before-and-after.webp) | In the sun, 100 000 lux: before, now (seed 201, 420 s), and another one now (seed 77, 150 s) |
 | ![](../images/light-2-terraces-and-caustic-spots.webp) | The brightest: fine relief without glitter, caustics as coloured spots, 0.5 % clipped (seed 13, 200 s) |
 | ![](../images/light-2-feathers-and-prisms.webp) | Dispersion: the whole spectrum across one fold, facets below (seed 77, 150 s) |
 | ![](../images/light-2-one-rainbow-over-many-strands.webp) | Colour follows the broad form: one rainbow over hundreds of strands (seed 350, 55 s) |
