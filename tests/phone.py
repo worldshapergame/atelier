@@ -4,8 +4,8 @@
   phone.py on                 starts the phone (needs Linux with /dev/kvm, 3 GB of memory, 3 GB in the temporary folder). It ends by itself 20 minutes after its last use
   phone.py try [folder]       installs the newest build/atelier-*.apk, opens it, changes the mode, copies the report, sets it as wallpaper, and takes pictures of all that
   phone.py show [folder]      the same, but every picture is drawn as a phone draws it that manages 120 a second (slow motion): so sharp is it on a fast phone
-  phone.py morph [folder]     after `try` or `show`: four pictures of the home screen, 50 seconds apart
-  phone.py feel [folder]      after `try` or `show`: tilts, lights, covers and shakes the virtual phone, and takes a picture of the home screen each time
+  phone.py morph [folder]     after `try`: four pictures of the home screen, 50 seconds apart
+  phone.py feel [folder]      after `try`: tilts, lights, covers and shakes the virtual phone, and takes a picture of the home screen each time
   phone.py live [rounds]      after `try`: screen off and on, app in front and away, again and again, and watches the memory
   phone.py off                ends the phone and deletes everything about it
 
@@ -220,7 +220,8 @@ def newest():
 
 def well(phone):
     said = phone.log()
-    if re.search(r'Fatal signal|FATAL EXCEPTION|the engine stopped|stopped:|no picture:', said):
+    # only the app itself counts: the tool that reads the screen for these tests sometimes ends badly too
+    if re.search(rf'FATAL EXCEPTION[^\n]*\n[^\n]*Process: {re.escape(APP)}\b|Fatal signal[^\n]*(atelier|picture)|>>> {re.escape(APP)}|the engine stopped|stopped:|no picture:|could not be kept', said):
         print(said[-6000:])
         sys.exit('FAILED: the app broke')
     return said

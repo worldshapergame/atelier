@@ -69,7 +69,8 @@ pub fn begin(env: u64, assets: u64, folder: u64, seed: u32) -> u64 needs { std.U
     let ready = (std.perf.now_ns() - started) / 1_000_000
     let now = studio.gpu.kept()
     let knew = now.len() == kept.len() && now.len() > 200
-    if !knew && now.len() > 0 { std.sys.Fs.write(file, now) catch { _ => { droid.say(mut pad, "the finished shaders could not be kept") } } }
+    // (`Fs.write` would also flush the folder to the disk, and Android refuses that)
+    if !knew && now.len() > 0 { std.sys.Fs.write_atomic(file, now) catch { _ => { droid.say(mut pad, "the finished shaders could not be kept") } } }
     let model = droid.about(mut pad, c"ro.product.model")
     let system = "Android ${droid.about(mut pad, c"ro.build.version.release")}, ${droid.about(mut pad, c"ro.build.version.incremental")}"
     droid.say(mut pad, "atelier ${core.VERSION} on $model with ${studio.gpu.name}; shaders ready after $ready ms${if knew { ", kept from the last time" } else { "" }}")

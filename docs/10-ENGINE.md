@@ -80,7 +80,8 @@ apart, each one counts more and more by itself: it is spread softly between the 
 its pixels. Without this, a grid of dots and sparkling points showed at 4 pictures a second. At 30 pictures a second and more nothing changes, and a
 single late picture does not count.
 
-**The finished shaders** are kept in the `code_cache` folder of the app, with a checksum, so the next start does not have to make them again.
+**The finished shaders** are kept in the `code_cache` folder of the app, with a checksum, so the next start does not have to make them again. They are written with
+`Fs.write_atomic`: Blood's plain `Fs.write` also flushes the folder to the disk, Android refuses that, and the write counts as failed although it was not.
 
 ## The governor
 
@@ -108,8 +109,8 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | What | Result |
 |---|---|
 | Tests in the merged whole | part A 18, B 13, C 17, D 40: all passed. They include: each of the 23 channels that can speak changes the shape and the light |
-| Virtual phone, Android 16, the same APK | @@PHONE@@ |
-| Memory while the screen went off and on and the app came and went | @@MEMORY@@ |
+| Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
+| Memory while the screen went off and on and the app came and went | 4 rounds: 53 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
 | A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
