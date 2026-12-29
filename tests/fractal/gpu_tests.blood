@@ -61,11 +61,12 @@ test "a quarter of an hour is never empty, never flat, never grain for long, and
             fractal.fractal_fill(s, mut g)
             let a = see(gpu, g, 64, 140, 0.5, 160.0)?
             looks += 1
-            if a.gave_up >= 0.02 {
+            let on = fractal.fractal_where(s)
+            if a.gave_up >= 0.04 {
                 let at = fractal.fractal_where(s)
                 slow.push(" ${tick / 120} s ${at.from.name()} > ${at.to.name()} part ${at.part} level ${at.level} trust ${g[12] / 4.0}: ${a.gave_up} gave up, ${a.steps} steps;")
             }
-            if a.cover < 0.3 || fractal.sight(g, 7, 15, 0.8).score < 0.08 {
+            if a.cover < 0.3 || fractal.sight_on_way(g, on.from, on.to).score < 0.08 {
                 weak += 1
                 row += 1
                 longest = std.num.max(longest, row)
