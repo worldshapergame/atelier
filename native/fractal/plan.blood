@@ -41,6 +41,8 @@ pub struct Planner {
     pub waiting: u64        // how many of `ready` are full
     pub lead: u32           // the way of growing the next one must use
     pub stubborn: u32       // how many dreams it has tried with this lead
+    priv since: u32         // how many rays it had used when it chose it
+    priv spurned: u32       // the leads that brought nothing from here
     priv scale: f32         // how much larger the rooms have been made, to fit what was there before
     priv barred: u32        // the ways the next one must not have, if it is not just the ones that do not fit the last
     pub age: f64            // how far the inner life will be at `last`, in `SPAN`
@@ -116,7 +118,7 @@ pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     let way = Way.Plan.new(first, first, false)
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 9], stage: .Dream, last: first, ready: [way; 2], waiting: 0
-        lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, drops: 0, now: way, before: way, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
+        lead: 0, stubborn: 0, since: 0, spurned: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, drops: 0, now: way, before: way, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
         trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, spare: way, spare_bad: NONE, walks: 0, tired: 0, leaps: 0, jams: 0, holes: 0, severe: 0, lowered: 0, proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
     }
 }
@@ -442,6 +444,7 @@ priv fn Planner.arrive(mut p: Planner, way: Way.Plan) {
     p.tries = 0
     p.looked = 0
     p.lead = 0
+    p.spurned = 0
     p.stage = .Dream
 }
 
@@ -732,13 +735,20 @@ priv fn Planner.start_look(mut p: Planner) {
 pub fn Planner.tried(p: Planner) -> str { p.dream.name() }
 pub fn Planner.at(p: Planner) -> u32 { p.i }
 
-/// Draws which way of growing comes next. If nothing good is found for long, it draws again.
+/// Draws which way of growing comes next. If nothing good is found for long, it draws another one. Without that it searched for a way into rooms for
+/// eight minutes once, although others would have led on.
 priv fn Planner.choose_lead(mut p: Planner, seed: u64) {
     p.stubborn += 1
     let not = p.shuns()
     if (not | p.left) & 31 != 31 { not |= p.left }
-    if p.lead != 0 && p.lead & not == 0 && p.stubborn < 60 { return }
+    if p.lead != 0 && p.lead & not == 0 {
+        if p.stubborn < 60 && p.looked < p.since + 150_000 { return }
+        p.spurned |= p.lead
+    }
+    if (not | p.spurned) & 31 == 31 { p.spurned = 0 }
+    not |= p.spurned
     p.stubborn = 0
+    p.since = p.looked
     let r = Rand.new(seed ^ 0x1ead)
     p.lead = 0
     // rooms can follow only one kind and are the hardest to reach, so they get three tickets
