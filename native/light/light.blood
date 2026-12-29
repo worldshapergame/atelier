@@ -31,6 +31,9 @@ pub struct LightState {
     seen: [f32; 3]
     seen_gain: [f32; 3]
     exposure: f32
+    /// The mean light of each wavelength in the caustics, on the surface and in the mist.
+    falls: [f32; 8]
+    mists: [f32; 8]
     probe: u32
 }
 
@@ -75,7 +78,7 @@ priv fn mixed(seed: u64) -> u64 {
 pub fn light_reset(seed: u32) -> LightState {
     let s = LightState {
         globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 64]
-        gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, probe: 0
+        gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, falls: [1.5; 8], mists: [1.5; 8], probe: 0
     }
     let at = seed.to_u64()
     for i in 0..8u64 {
@@ -193,14 +196,14 @@ priv fn compose(mut s: LightState, scale: f32) {
     let breath = 230.0 * clock(t, 97.0, b[0]).sin() + 130.0 * clock(t, 41.0, b[1]).sin()
     let film = 980.0 + breath + 90.0 * f[26] + 60.0 * f[27] + 85.0 * f[30] - 180.0 * f[31] + 120.0 * f[38] + 110.0 * f[47]
         + 70.0 * f[48] + 50.0 * f[58]
-    g[0] = [within(film, 560.0, 1500.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 210.0]
-    let layers = 1120.0 + 260.0 * clock(t, 73.0, b[2]).sin() + 90.0 * clock(t, 29.0, b[3]).sin() + 150.0 * f[45] + 90.0 * f[46]
+    g[0] = [within(film, 520.0, 1300.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 100.0]
+    let layers = 760.0 + 230.0 * clock(t, 73.0, b[2]).sin() + 90.0 * clock(t, 29.0, b[3]).sin() + 150.0 * f[45] + 90.0 * f[46]
         + 130.0 * f[37] + 110.0 * f[56] + 60.0 * f[19] + 50.0 * f[34].sin()
-    g[1] = [within(layers, 700.0, 1700.0), 170.0 + 60.0 * f[4], 260.0, 180.0 + 60.0 * f[5]]
+    g[1] = [within(layers, 480.0, 1080.0), 165.0 + 60.0 * f[4], 170.0, 60.0 + 50.0 * f[5]]
     // Which way is down for the film. (Where nothing says so, down is down on the screen)
     let down = light.shade.unit([f[8] + 0.2 * f[4], f[9] - 0.35, f[10] * 0.7 + 0.2 * f[6]])
     // How strongly the first lamp shines: with the sun's height, and with the light round the phone
-    let key = 2.6 + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32]
+    let key = 1.5 + 0.35 * f[53] + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32]
     g[2] = [down[0], down[1], down[2], key]
     g[3] = [2.36, 1.22, 0.25, 0.55]
 
@@ -217,7 +220,7 @@ priv fn compose(mut s: LightState, scale: f32) {
     // The lamps. They wander on their own, lean with the turning, and hold to the world when the phone is moved in it.
     let ways: [[f32; 3]; 5] = [[-0.42, 0.66, -0.62], [0.62, 0.24, 0.75], [-0.55, -0.52, 0.65], [0.12, 0.93, -0.35], [0.25, -0.85, -0.46]]
     let looks: [[f32; 4]; 5] = [
-        [0.94, 0.0040, 6.0, 0.9], [0.60, 0.0009, 2.2, 1.6], [0.72, 0.0006, 2.6, 1.6], [0.30, 0.0005, 3.0, 1.5], [0.82, 0.0020, 1.4, 0.6],
+        [0.94, 0.0040, 8.5, 1.3], [0.60, 0.0009, 3.0, 2.4], [0.72, 0.0006, 3.6, 2.4], [0.30, 0.0005, 4.0, 2.2], [0.82, 0.0020, 2.0, 0.9],
     ]
     let periods: [f64; 5] = [211.0, 127.0, 89.0, 163.0, 107.0]
     let sharp = (1.0 - 0.7 * f[32]) * (1.0 - 0.45 * f[33]) * (1.0 + 0.4 * f[56])
@@ -268,16 +271,16 @@ priv fn compose(mut s: LightState, scale: f32) {
         g[31][i] = clock(t, 61.0 + 17.0 * i.to_f64(), b[7 - i]) + 0.4 * f[4 + i % 3]
     }
     g[27] = [sun[0], sun[1], sun[2], 1.9]
-    g[28] = [0.008 + 0.01 * f[55] - 0.005 * f[53], 0.42 * (1.0 + 0.35 * f[53]), 0.30 + 0.14 * f[50] + 0.12 * f[54], 0.0]
+    g[28] = [0.008 + 0.01 * f[55] - 0.005 * f[53], 0.0, 0.30 + 0.14 * f[50] + 0.12 * f[54], 0.0]
 
     // The far side of the matter, that sends light back out
     let facet = light.shade.unit([
         0.55 * clock(t, 139.0, b[2]).sin() + 0.2 * f[24], 0.5 * clock(t, 113.0, b[5]).cos() + 0.2 * f[21], 0.72,
     ])
     g[30] = [facet[0], facet[1], facet[2], 0.42]
-    g[32] = [0.06, 0.94, 1.6 + 1.8 * f[37] + 0.8 * f[54], 1.6]
-    g[33] = [0.004 + 0.004 * f[57], 0.10, 0.030 + 0.02 * f[51], 0.05 + 0.03 * f[52]]
-    g[34] = [0.35, 0.62 + 0.1 * f[31], 0.06 + 0.05 * f[31], 5.0]
+    g[32] = [0.035, 0.965, 2.8 + 2.0 * f[37] + 0.8 * f[54], 1.42]
+    g[33] = [0.004 + 0.004 * f[57], 0.10, 0.034 + 0.02 * f[51], 5.0]
+    g[34] = [0.35, 0.62 + 0.1 * f[31], 0.06 + 0.05 * f[31], 1.8 + 0.4 * f[30]]
     // How much is looked at: the second look goes when the phone is short of time or the picture is small
     let whole = (1.0 - ((f[55] - 0.9) / 0.1).clamp(0.0, 1.0)) * (if scale > 0.0 { ((scale - 0.12) / 0.08).clamp(0.0, 1.0) } else { 1.0 })
     g[35] = [0.045, 0.16, whole, 1.0]
@@ -304,12 +307,21 @@ priv const PROBES: u64 = 48
 priv fn balance(mut s: LightState, dt: f32) {
     if dt <= 0.0 { return }
     let mean: [f32; 3] = [0.0; 3]
+    let (falls, mists): ([f32; 8], [f32; 8]) = ([0.0; 8], [0.0; 8])
     let g = s.globals
+    share(s, mut g)
     g[29] = [s.gain[0], s.gain[1], s.gain[2], s.exposure]
     for _ in 0..PROBES {
         s.probe = if s.probe > 4000000 { 0 } else { s.probe + 1 }
         let n = s.probe
         let rd = light.shade.unit([(evenly(n, 0) - 0.5) * 0.55, (evenly(n, 1) - 0.5) * 1.2, 1.0])
+        // (anywhere on the sheet, not only where a picture sees it: the mean is the sheet's own)
+        let at: [f32; 3] = [evenly(n, 2) * 9.0, evenly(n, 3) * 9.0, evenly(n, 4) * 9.0]
+        let (fall, mist) = (light.shade.caustic(g, at, [0.0, 0.0, 0.0], 1.0), light.shade.caustic(g, at, [0.0, 0.0, 0.0], g[34][3]))
+        for i in 0..8u64 {
+            falls[i] += fall[i] / PROBES.to_f32()
+            mists[i] += mist[i] / PROBES.to_f32()
+        }
         let c: [f32; 3] = if n % 8 == 0 {
             light.shade.background(g, rd)
         } else {
@@ -330,6 +342,11 @@ priv fn balance(mut s: LightState, dt: f32) {
     }
     let near = 1.0 - (-dt / 2.5).exp()
     for i in 0..3u64 { s.held[i] += (mean[i] - s.held[i]) * near }
+    let slow = 1.0 - (-dt / 8.0).exp()
+    for i in 0..8u64 {
+        s.falls[i] += (falls[i] - s.falls[i]) * slow
+        s.mists[i] += (mists[i] - s.mists[i]) * slow
+    }
     let grey = (s.held[0] + s.held[1] + s.held[2]) / 3.0
     let step = dt / 5.0
     for i in 0..3u64 { s.gain[i] = (s.gain[i] * ((grey - s.held[i]) / grey.max(0.02) * step * 1.5).exp()).clamp(0.5, 2.0) }
@@ -340,7 +357,18 @@ priv fn balance(mut s: LightState, dt: f32) {
     s.exposure = (s.exposure * ((wanted - grey) / wanted * step).exp()).clamp(0.05, 8.0)
 }
 
+/// Gives each wavelength its fair share of the caustics.
+priv fn share(s: LightState, mut g: [[f32; 4]; 40]) {
+    for i in 0..8u64 {
+        g[36 + i / 4][i % 4] = 1.0 / s.falls[i].max(0.1)
+        g[38 + i / 4][i % 4] = 1.0 / s.mists[i].max(0.1)
+    }
+}
+
 priv fn write_balance(mut s: LightState) {
+    let g = s.globals
+    share(s, mut g)
+    s.globals = g
     for i in 0..3u64 { s.globals[29][i] = s.gain[i] * s.seen_gain[i] }
     s.globals[29][3] = s.exposure
 }

@@ -50,25 +50,29 @@ void lightFilm(float c, float path, float film, float under, out vec4 lo, out ve
 // Caustics: how densely light arrives at eight wavelengths, through a sheet of clear matter with gentle waves. The sheet
 // bends light by its slope, more at shorter wavelengths, so a bundle of rays is squeezed by the determinant of
 // (1 - depth * curvature): where that is nought, light folds over itself into a bright line, for each wavelength at a
-// place of its own. Exact for the sheet; `bend` lets the fractal's own surface move the bundle.
-void lightCaustic(vec3 q, vec3 bend, out vec4 lo, out vec4 hi) {
+// place of its own. Exact for the sheet; `bend` lets the fractal's own surface move the bundle, and `more` parts the
+// wavelengths further. Folding moves light and makes none: gLight[36] to [39] hold what brings each wavelength's mean back
+// to one (shorter ones fold more often).
+void lightCaustic(vec3 q, vec3 bend, float more, out vec4 lo, out vec4 hi) {
     vec3 at = q * gLight[18].w + bend;
     float x = dot(at, gLight[18].xyz), y = dot(at, gLight[19].xyz);
     vec4 far = sin(x * gLight[21].wzyx - y * gLight[20].wzyx + gLight[31]);
     vec4 g = gLight[23] * cos(x * gLight[20] + y * gLight[21] + gLight[22] + gLight[19].w * far);
     float xx = dot(g, gLight[24]), xy = dot(g, gLight[25]), yy = dot(g, gLight[26]);
     float trace = xx + yy, both = xx * yy - xy * xy;
-    vec4 a = 1.0 - gLight[6] * (trace - gLight[6] * both), b = 1.0 - gLight[7] * (trace - gLight[7] * both);
+    vec4 a = 1.0 + (gLight[6] - 1.0) * more, b = 1.0 + (gLight[7] - 1.0) * more;
+    a = 1.0 - a * (trace - a * both);
+    b = 1.0 - b * (trace - b * both);
     float apart = (b.w - a.x) * 0.16, soft = gLight[28].x + apart * apart;
-    lo = gLight[28].y * inversesqrt(a * a + soft);
-    hi = gLight[28].y * inversesqrt(b * b + soft);
+    lo = inversesqrt(a * a + soft);
+    hi = inversesqrt(b * b + soft);
 }
 
 // Eight wavelengths to red, green and blue: with the balance, the colours further from grey, and those a screen cannot show drawn in to the most
 // intense it can, at the same brightness.
-vec3 lightEmit(vec4 lo, vec4 hi) {
+vec3 lightEmit(vec4 lo, vec4 hi, vec3 balance) {
     vec3 c = vec3(dot(lo, LIGHT_RED_LO) + dot(hi, LIGHT_RED_HI), dot(lo, LIGHT_GREEN_LO) + dot(hi, LIGHT_GREEN_HI),
-        dot(lo, LIGHT_BLUE_LO) + dot(hi, LIGHT_BLUE_HI)) * gLight[29].rgb;
+        dot(lo, LIGHT_BLUE_LO) + dot(hi, LIGHT_BLUE_HI)) * balance;
     float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least;
     c = y + (c - y) * gLight[32].w;
     least = min(c.r, min(c.g, c.b));
@@ -89,7 +93,7 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
     float c = clamp(-dot(rd, n), 0.03, 1.0);
 
     // the film: thicker below, as soap runs down, in the hollows, and in slow swells
-    vec4 swell = sin(q.x * vec4(1.3, -0.7, 2.1, 0.4) + q.y * vec4(0.9, 1.7, -0.6, -1.4) + q.z * vec4(-0.5, 1.1, 0.8, 1.9)
+    vec4 swell = sin(q.x * vec4(2.3, -1.2, 3.6, 0.7) + q.y * vec4(1.6, 2.9, -1.0, -2.4) + q.z * vec4(-0.9, 1.9, 1.4, 3.2)
         + gLight[31]);
     float film = gLight[0].x + gLight[0].y * (swell.x + swell.y * swell.z) + gLight[0].z * dot(n, gLight[2].xyz)
         + gLight[0].w * (1.0 - open);
@@ -115,11 +119,13 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
         d = w / (d * d + w);
         shine += look.y * d * d * sqrt(look.x / w);
     }
-    shine = (shine + gLight[33].w * (0.6 + 0.4 * back.y)) * open;
+    shine = (shine + gLight[27].w * 0.04 * (0.6 + 0.4 * back.y)) * open;
 
     // what lights the matter from outside: the first lamp, gathered into caustics, and a little from all round
     vec4 fallLo, fallHi;
-    lightCaustic(q, n * gLight[27].w, fallLo, fallHi);
+    lightCaustic(q, n * gLight[27].w, 1.0, fallLo, fallHi);
+    fallLo *= gLight[36];
+    fallHi *= gLight[37];
     float key = max(dot(fine, gLight[27].xyz) * 0.75 + 0.25, 0.0) * lit * gLight[2].w;
     float round = gLight[28].z * open * (0.7 + 0.3 * fine.y);
     fallLo = fallLo * key + round;
@@ -133,10 +139,11 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
     float inside = open * 0.6 + 0.4;
     vec4 lo = passLo * passLo * bodyLo * fallLo + passLo * deepLo * (inside * (0.25 + bodyLo)) + (1.0 - passLo) * shine;
     vec4 hi = passHi * passHi * bodyHi * fallHi + passHi * deepHi * (inside * (0.25 + bodyHi)) + (1.0 - passHi) * shine;
-    return lightEmit(lo, hi);
+    return lightEmit(lo, hi, gLight[29].rgb);
 }
 
-// Where there is no surface: a dim mist in which the lamps draw their rainbows.
+// Where there is no surface: a dim mist in which the lamps draw their rainbows. It is neutral by itself, so it takes no
+// part in the balance: what holds back a colour of the surfaces would only tint it.
 vec3 shadeBackground(vec3 rd) {
     vec4 lo = vec4(gLight[33].z * (0.7 + 0.3 * rd.y)), hi = lo;
     for (int k = 0; k < 2; k++) {
@@ -146,8 +153,8 @@ vec3 shadeBackground(vec3 rd) {
             lo, hi);
     }
     vec4 a, b;
-    lightCaustic(rd * 1.6, vec3(0.0), a, b);
-    return lightEmit(lo * (0.55 + a), hi * (0.55 + b));
+    lightCaustic(rd * 1.2, vec3(0.0), gLight[34].w, a, b);
+    return lightEmit(lo * (0.3 + a * gLight[38]), hi * (0.3 + b * gLight[39]), vec3(1.0));
 }
 
 vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
@@ -172,6 +179,6 @@ vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
     float rough = turn < 0.12 ? turn : 0.12;
     vec3 c = lightSurface(lightPlace(p, t), n, broad, rd, open, lit, rough);
     // far away it goes over into the mist
-    float haze = 1.0 - exp(-gLight[34].z * max(t - gLight[34].w, 0.0));
+    float haze = 1.0 - exp(-gLight[34].z * max(t - gLight[33].w, 0.0));
     return haze > 0.004 ? mix(c, shadeBackground(rd), haze) : c;
 }
