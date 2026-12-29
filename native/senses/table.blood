@@ -58,7 +58,7 @@ priv struct Source { v: [f32; 5] = [0.0; 5], seen: u64 = 0, known: bool = false,
 priv struct Table {
     begun: bool = false
     time: f64 = 0.0
-    from: [Source; 26] = [Source {}; 26]
+    from: [Source; 27] = [Source {}; 27]
     goal: [[f32; 4]; 24] = [[0.0; 4]; 24]
     known: [bool; 24] = [false; 24]
     /// How far each channel has faded in, 0..1.
@@ -76,7 +76,8 @@ priv struct Table {
     level: f32 = 0.0
     lately: f32 = 0.0
     usual: f32 = 0.0
-    air_known: bool = false
+    /// 0 nothing, 1 the air, 2 the last known place.
+    height_from: u64 = 0
     covered: bool = false
     trust: f32 = 0.0
     north: bool = false
@@ -213,20 +214,28 @@ priv fn believe_north(mut t: Table, clear: bool, dt: f32) {
     if t.trust >= 1.0 { t.north = true } else if t.trust <= 0.0 { t.north = false }
 }
 
-/// Channels 7 and 8: height from the air pressure. The absolute height drifts with the weather, so
-/// the change against the last ten minutes and the climb are given too: those show a staircase.
+/// Channels 7 and 8: height, from the air pressure or else from the last known place. The height
+/// above the sea drifts with the weather, so the change against the last ten minutes and the climb
+/// are given too: those show a staircase.
 priv fn aim_air(mut t: Table, dt: f32) {
     let air = t.from[PRESSURE]
-    t.known[7] = air.known
+    let place = t.from[HEIGHT]
+    t.known[7] = air.known || place.known
     t.known[8] = air.known
-    if !air.known {
-        t.air_known = false
+    if !t.known[7] {
+        t.height_from = 0
         return
     }
     let hpa = std.f32.clamp(air.v[0], 200.0, 1200.0)
-    let height = 44330.0 * (1.0 - std.f32.pow(hpa / 1013.25, 0.190263))
-    if !t.air_known {
-        t.air_known = true
+    let height = if air.known {
+        44330.0 * (1.0 - std.f32.pow(hpa / 1013.25, 0.190263))
+    } else {
+        std.f32.clamp(place.v[0], -1000.0, 20000.0)
+    }
+    let from: u64 = if air.known { 1 } else { 2 }
+    if t.height_from != from {
+        // The two do not agree on where zero is, so a change of source is no climb.
+        t.height_from = from
         t.level = height
         t.lately = height
         t.usual = hpa
@@ -234,9 +243,11 @@ priv fn aim_air(mut t: Table, dt: f32) {
     t.level += (height - t.level) * (1.0 - std.f32.exp(-dt / 600.0))
     t.usual += (hpa - t.usual) * (1.0 - std.f32.exp(-dt / 600.0))
     t.lately += (height - t.lately) * (1.0 - std.f32.exp(-dt / 0.7))
-    let climb = (height - t.lately) / 0.7
-    aim(mut t, 7, unit((height + 100.0) / 9100.0), soft((height - t.level) / 15.0), soft(climb / 1.5), 1.0)
-    aim(mut t, 8, unit((hpa - 300.0) / 800.0), soft((hpa - t.usual) / 1.5), 0.0, 1.0)
+    // A place is known only now and then, and then it leaps: it has no climb.
+    let climb: f32 = if air.known { (height - t.lately) / 0.7 } else { 0.0 }
+    let above = if place.known { place.v[0] } else { height }
+    aim(mut t, 7, unit((above + 100.0) / 9100.0), soft((height - t.level) / 15.0), soft(climb / 1.5), 1.0)
+    if air.known { aim(mut t, 8, unit((hpa - 300.0) / 800.0), soft((hpa - t.usual) / 1.5), 0.0, 1.0) }
 }
 
 /// Channels 9, 10, 21, 22 and 23: what is around the phone.

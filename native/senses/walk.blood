@@ -30,6 +30,8 @@ priv struct Walk {
     spin_at: f64 = 0.0
     accel_at: f64 = 0.0
     linear_at: f64 = -100.0
+    /// The last motion reading of any kind, and the last one that was more than lying still.
+    heard_at: f64 = -100.0
     lively_at: f64 = -100.0
 }
 
@@ -111,8 +113,13 @@ priv fn walk_nudge(mut w: Walk, t: f64) {
 }
 
 priv fn walk_mind(mut w: Walk, t: f64) {
-    if walk_liveliness(w) > 0.06 { w.lively_at = t }
+    // After a silence somebody has just woken the phone, so it counts as moved.
+    if walk_liveliness(w) > 0.06 || t - w.heard_at > 3.0 { w.lively_at = t }
+    w.heard_at = t
 }
+
+/// How long the phone has lain still, in seconds, as far as the readings tell.
+priv fn walk_rest(w: Walk) -> f64 { w.heard_at - w.lively_at }
 
 priv fn walk_liveliness(w: Walk) -> f32 {
     1.0 - std.f32.exp(-(std.f32.sqrt(w.energy) / 4.0 + w.spin / 4.0))

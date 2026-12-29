@@ -125,6 +125,21 @@ test "air pressure gives height, and stairs show" {
     done(move p)
 }
 
+test "without a barometer the last known place gives the height" {
+    let p = phone()
+    say(mut p, "height", [650.0])
+    rests_at(mut p, 7, [0.0824, 0.0, 0.0, 1.0])
+    only(p, [7])
+    say(mut p, "height", [2650.0])
+    frames(mut p, 6.0)
+    let t = table(p)[7]
+    assert close_to(t[0], 0.3022, 0.01) && t[1] > 0.95 && t[2] == 0.0
+    // With both, the place says how high above the sea and the air how much it changes.
+    say(mut p, "pressure", [740.0])
+    rests_at(mut p, 7, [0.3022, 0.0, 0.0, 1.0])
+    done(move p)
+}
+
 test "battery" {
     let p = phone()
     say(mut p, "battery", [0.62, 35.0, 1.0, 0.67])

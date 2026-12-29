@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A wallpaper that only listens, to try Senses.kt and the Blood library on a (virtual) phone. It is not part of Atelier. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.brainiac.atelier.sensestest">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application android:label="Senses test" android:extractNativeLibs="false">
+        <service android:name="com.brainiac.atelier.Probe" android:exported="true" android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper" android:resource="@xml/probe" />
+        </service>
+    </application>
+</manifest>
