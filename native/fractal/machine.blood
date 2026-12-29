@@ -43,8 +43,9 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
     let kinds = g[15].to_u32()
     let enough = g[23] * g[12] / foot
     let bail = g[21]
-    let (x0, y0, z0) = (x, y, z)
+    let (x0, y0, z0, dr0) = (x, y, z, 1.0f32)     // the starting place, and how much larger things are there
     let dr: f32 = 1.0
+    let (bend, bend_was): (f32, f32) = (0.0, 0.0)
     let (was_x, was_y, was_z, dr_was) = (x, y, z, 1.0f32)
     let r2 = x * x + y * y + z * z
     let levels: u32 = 0
@@ -58,6 +59,7 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
         was_y = y
         was_z = z
         dr_was = dr
+        bend_was = bend
         x = fold(x, g[o + 4], g[o + 8])
         y = fold(y, g[o + 5], g[o + 9])
         z = fold(z, g[o + 6], g[o + 10])
@@ -108,7 +110,10 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
                 z -= more * c
             }
         }
-        let s = (g[o + 12] / (x * x + y * y + z * z).max(1.0e-12)).max(g[o + 13]).min(g[o + 14])
+        let q2 = (x * x + y * y + z * z).max(1.0e-12)
+        let s = (g[o + 12] / q2).max(g[o + 13]).min(g[o + 14])
+        // turned inside out: what is far gets nearer than `dr` tells. 1/d = s/D + 1/r is always true. A fifth of it is nearly always enough
+        if s > g[o + 13] && s < g[o + 14] { bend += 0.2 * dr / q2.sqrt() }
         x *= s
         y *= s
         z *= s
@@ -119,23 +124,35 @@ pub fn look(g: [f32; 192], at: V3, foot: f32) -> Look {
         x = nx
         y = ny
         z = nz
-        dr = dr * s * g[o + 15] + add
+        dr = dr * s * g[o + 15] + add * dr0
+        if kind == 3 {
+            let w = g[o + 19]
+            x0 = mix(x0, x, w)
+            y0 = mix(y0, y, w)
+            z0 = mix(z0, z, w)
+            dr0 = mix(dr0, dr, w)
+        }
         r2 = x * x + y * y + z * z
         if r2 > bail || dr > enough { break }
         i += 1
     }
     let away = r2 > bail
     let d: f32 = 0.0
+    let curl = 1.0 - g[22]
     if away {
         let r = r2.sqrt()
-        d = mix(r - g[20], 0.25 * r * std.f32.ln(r2), g[22]) / dr
+        d = mix(r - g[20], 0.25 * r * std.f32.ln(r2), g[22])
+        d = (d / (dr + bend * d.max(0.0) * curl)).max(0.6 * foot / g[12])
     } else {
-        d = stone(g, x, y, z) / dr
+        d = stone(g, x, y, z)
+        d = d / (dr + bend * d.max(0.0) * curl)
+        let e = stone(g, was_x, was_y, was_z)
+        e = e / (dr_was + bend_was * e.max(0.0) * curl)
         if dr > enough {
-            let part = (std.f32.log2(enough / dr_was) / std.f32.log2(dr / dr_was)).max(0.0).min(1.0)
-            d = mix(stone(g, was_x, was_y, was_z) / dr_was, d, part)
+            // what is left is near, at most about a room away, also if the last fold threw the place far out for a moment
+            d = mix(e.min(3.0 / dr_was), d.min(3.0 / dr), (std.f32.log2(enough / dr_was) / std.f32.log2(dr / dr_was)).max(0.0).min(1.0))
         } else {
-            d = mix(stone(g, was_x, was_y, was_z) / dr_was, d, g[13] - (most.to_f32() - 1.0)) - g[22] * 20.0 / dr
+            d = mix(e, d, g[13] - (most.to_f32() - 1.0)) - g[22] * 20.0 / dr
         }
     }
     d *= g[12]

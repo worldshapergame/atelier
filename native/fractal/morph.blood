@@ -11,16 +11,51 @@ pub struct Way.Plan {
     pub large_first: bool   // the wave starts at the largest shapes, or at the finest
     pub stand: [View; 9]    // where the eye is at each eighth of the way. The ends are the views of the two fractals
     pub trust: [f32; 9]     // how far distances may be believed at each eighth of the way, measured
+    pub pace: [f32; 33]     // how slow it goes at each 32nd of the way: where the picture changes much, it takes more time. The mean is 1
+    pub long: f32           // how long all of it takes, in `SPAN`
 }
 
 /// A way that nobody has looked at yet: the eye goes around the middle, as near to it as at the two ends.
 pub fn Way.Plan.new(from: Genome, to: Genome, large_first: bool) -> Way.Plan {
-    let p = Way.Plan { from, to, large_first, stand: [from.view; 9], trust: [from.whole.trust.min(to.whole.trust); 9] }
+    let p = Way.Plan { from, to, large_first, stand: [from.view; 9], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 33], long: 1.0 }
     p.stand[8] = to.view
     p.stand[4] = halfway(from.view, to.view)
     p.fill(0, 4)
     p.fill(4, 4)
     p
+}
+
+/// The usual change of a picture along a whole way.
+priv const USUAL: f32 = 50.0
+
+/// Sets the pace from how much the picture changes at each 32nd of the way. Then the change looks equally fast everywhere.
+pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 33]) {
+    let mean: f32 = 0.0
+    for c in change { mean += c / 33.0 }
+    p.long = (mean / USUAL).max(0.75).min(1.8)
+    let w: [f32; 33] = [1.0; 33]
+    for i in 0..33u64 { w[i] = (change[i] / mean.max(1.0e-6)).max(0.3).min(4.0) }
+    let all: f32 = 0.0
+    for i in 0..33u64 {
+        let (a, b) = (w[if i > 0 { i - 1 } else { 0 }], w[std.num.min(i + 1, 32)])
+        p.pace[i] = 0.25 * a + 0.5 * w[i] + 0.25 * b
+        all += p.pace[i] * (if i == 0 || i == 32 { 0.5 } else { 1.0 }) / 32.0
+    }
+    for i in 0..33u64 { p.pace[i] /= all }
+}
+
+/// Where on the way it is after this part of its time. Between the 32nds the pace changes evenly, so nothing jerks.
+pub fn Way.Plan.at(p: Way.Plan, time: f32) -> f32 {
+    if time <= 0.0 { return 0.0 }
+    if time >= 1.0 { return 1.0 }
+    let left = time * 32.0
+    for i in 0..32u64 {
+        let (a, b) = (p.pace[i], p.pace[i + 1])
+        let part = 0.5 * (a + b)
+        if left <= part { return ((i.to_f32() + 2.0 * left / (a + (a * a + 2.0 * (b - a) * left).max(0.0).sqrt())) / 32.0).min(1.0) }
+        left -= part
+    }
+    1.0
 }
 
 /// Halfway from a to b, around the middle of the fractal.
@@ -38,29 +73,28 @@ pub fn Way.Plan.fill(mut p: Way.Plan, k: u64, n: u64) {
 }
 
 /// How long the wave stays at level i, in parts: large shapes are seen best, so they change slowest. Levels too small to be
-/// seen are passed quickly, or the picture would seem to rest. `dusty`: endless rooms come or go. While they are small they fill
-/// all of space with dust, so this must not last.
-priv fn stay(i: u32, reach: f32, dusty: bool) -> f32 {
+/// seen are passed quickly, or the picture would seem to rest. `rooms`: endless rooms come or go. Three levels of rooms with
+/// the other fractal in them are splendid, more of them get too busy, so the later levels take less time.
+priv fn stay(i: u32, reach: f32, rooms: bool) -> f32 {
     let x = i.to_f32() / 3.0
     let seen = (reach + 1.0 - i.to_f32()).max(0.0).min(1.0)
-    let part = (1.0 / (1.0 + x * x)).max(0.09)
-    (if dusty && i > 4 { DUST } else { part }) * seen.max(0.004)
+    (if rooms && i > 2 { LATE } else { (1.0 / (1.0 + x * x)).max(0.09) }) * seen.max(0.004)
 }
-priv const DUST: f32 = 0.06
+priv const LATE: f32 = 0.1
 
 /// Which level changes at part u of the way, and how far it is.
 @derive(Copy)
 pub struct Front { pub level: u32, pub t: f32 }
 
-pub fn front(u: f32, large_first: bool, reach: f32, dusty: bool) -> Front {
+pub fn front(u: f32, large_first: bool, reach: f32, rooms: bool) -> Front {
     let most = LEVELS.to_u32()
     let all: f32 = 0.0
-    for i in 0..most { all += stay(i, reach, dusty) }
+    for i in 0..most { all += stay(i, reach, rooms) }
     let left = u.max(0.0).min(1.0) * all
     let k: u32 = 0
     while k < most {
         let level = if large_first { k } else { most - 1 - k }
-        let s = stay(level, reach, dusty)
+        let s = stay(level, reach, rooms)
         if left <= s || k == most - 1 { return Front { level, t: (left / s).min(1.0) } }
         left -= s
         k += 1
@@ -155,6 +189,9 @@ pub fn Way.Plan.write(p: Way.Plan, u: f32, t: Touch, mut g: [f32; 192]) {
     // what belongs to the finest levels changes when they do: at the very start, or at the very end
     let deep = if p.large_first { ease((u - 0.82) / 0.18) } else { ease(u / 0.18) }
     let w = Whole.between(p.from.whole, p.to.whole, ease(u), deep)
+    // on the way a place has got away only where it has from both. At the ends it must be what it is there
+    let (end, v) = if u < 0.5 { (p.from.whole.away, u) } else { (p.to.whole.away, 1.0 - u) }
+    w.away = pow2(mix(std.f32.log2(end), std.f32.log2(w.away), glide(v / 0.03)))
     let x = u.max(0.0).min(1.0) * 8.0
     let k = std.num.min(x.to_u64(), 7)
     let believe = mix(p.trust[k], p.trust[k + 1], x - k.to_f32())
