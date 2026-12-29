@@ -25,7 +25,7 @@ priv linear struct Senses { inbox: std.sync.Shared<Inbox>, pusher: u64, table: T
 /// The side of the readings.
 priv linear struct Pusher {
     inbox: std.sync.Shared<Inbox>
-    last: [f64; 25]
+    last: [f64; 26]
     gravity_known: bool
     walk: Walk
     others: [Other; 16]
@@ -39,7 +39,7 @@ pub fn senses_open() -> u64 {
     let inbox = Shared.new(Inbox { cells: Vec.zeroed_atomic_u64(SOURCES * WORDS) })
     let pusher = Pusher {
         inbox: inbox.share(),
-        last: [-1000000.0; 25],
+        last: [-1000000.0; 26],
         gravity_known: false,
         walk: Walk {},
         others: [Other {}; 16],
@@ -92,13 +92,10 @@ pub fn inbox_push(inbox: u64, key: u64, values: [f32], timestamp: f64) -> bool {
     with_pusher<bool>(inbox) { mut p => pusher_take(mut p, source, r, timestamp) } ?? false
 }
 
-/// How many motion readings a second are worth having now: 50 while the phone moves, 12 once it
-/// has lain still for a quarter of a minute.
+/// How many motion readings a second are worth having now: 50 while the phone moves and just after
+/// it woke, 12 once it has lain still for a quarter of a minute.
 pub fn inbox_rate(inbox: u64) -> i32 {
-    with_pusher<i32>(inbox) { mut p =>
-        let now = std.f64.max(p.walk.at, p.walk.spin_at)
-        if now - p.walk.lively_at > 15.0 { 12 } else { 50 }
-    } ?? 50
+    with_pusher<i32>(inbox) { mut p => if walk_rest(p.walk) > 15.0 { 12 } else { 50 } } ?? 50
 }
 
 /// One frame further. Call it once a frame, before [[senses_fill]]. `time` is the picture's own

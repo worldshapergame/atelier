@@ -5,11 +5,11 @@ namespace senses
 
 /// Everything the phone can tell, by the name Kotlin and the tests push it under.
 /// The numbers behind each name are listed in docs/13-SENSES.md.
-priv const NAMES: [str; 25] = [
+priv const NAMES: [str; 26] = [
     "gyro", "accel", "gravity", "linear", "magnet", "rotvec", "gamerot", "northacc",
     "pressure", "light", "near", "steps", "step", "nudge", "battery", "power",
     "clock", "screen", "audio", "system", "frame", "uptime", "room", "link",
-    "other",
+    "height", "other",
 ]
 
 priv const GYRO: u64 = 0
@@ -36,13 +36,14 @@ priv const FRAME: u64 = 20
 priv const UPTIME: u64 = 21
 priv const ROOM: u64 = 22
 priv const LINK: u64 = 23
-priv const OTHER: u64 = 24
+priv const HEIGHT: u64 = 24
+priv const OTHER: u64 = 25
 /// What the sensor side works out by itself: steps, steps a second, liveliness.
-priv const WALK: u64 = 25
-priv const SOURCES: u64 = 26
+priv const WALK: u64 = 26
+priv const SOURCES: u64 = 27
 
 /// The fewest numbers a reading of each name must bring. Fewer is a mistake and is refused.
-priv const LEAST: [u64; 25] = [3, 3, 3, 3, 3, 4, 4, 1, 1, 1, 2, 1, 0, 0, 4, 3, 4, 3, 3, 4, 2, 2, 3, 3, 1]
+priv const LEAST: [u64; 26] = [3, 3, 3, 3, 3, 4, 4, 1, 1, 1, 2, 1, 0, 0, 4, 3, 4, 3, 3, 4, 2, 2, 3, 3, 1, 1]
 
 /// The most numbers one reading holds.
 priv const WIDTH: u64 = 5
@@ -65,11 +66,11 @@ priv fn key_of(name: str) -> u64 {
     key
 }
 
-priv const KEYS: [u64; 25] = keys_of_names()
+priv const KEYS: [u64; 26] = keys_of_names()
 
-priv fn keys_of_names() -> [u64; 25] {
-    let keys: [u64; 25] = [0; 25]
-    for i in 0..25 { keys[i] = key_of(NAMES[i]) }
+priv fn keys_of_names() -> [u64; 26] {
+    let keys: [u64; 26] = [0; 26]
+    for i in 0..26 { keys[i] = key_of(NAMES[i]) }
     keys
 }
 
