@@ -31,8 +31,9 @@ priv linear struct Pusher {
     others: [Other; 16]
 }
 
+/// `most` starts above the noise of a sensor that has nothing to say.
 @derive(Copy)
-priv struct Other { v: [f32; 3] = [0.0; 3], most: f32 = 0.0, known: bool = false }
+priv struct Other { v: [f32; 3] = [0.0; 3], most: f32 = 0.1, known: bool = false }
 
 /// New senses that know nothing yet. 0 when there is no room for them.
 pub fn senses_open() -> u64 {
@@ -90,6 +91,12 @@ pub fn inbox_push(inbox: u64, key: u64, values: [f32], timestamp: f64) -> bool {
     let event = source == STEP || source == NUDGE
     r.count = if values.len() == 0 && !event { 0 } else { std.num.max(n, 1) }
     with_pusher<bool>(inbox) { mut p => pusher_take(mut p, source, r, timestamp) } ?? false
+}
+
+/// [[inbox_push]] with the numbers one by one, as they come over from Kotlin. `count` of them count.
+pub fn inbox_take(inbox: u64, key: u64, count: i32, a: f32, b: f32, c: f32, d: f32, e: f32, timestamp: f64) -> bool {
+    let v: [f32; 5] = [a, b, c, d, e]
+    inbox_push(inbox, key, v[0..std.num.clamp(count, 0, 5).to_u64()], timestamp)
 }
 
 /// How many motion readings a second are worth having now: 50 while the phone moves and just after
@@ -210,7 +217,7 @@ priv fn pusher_other(mut p: Pusher, r: Reading) {
         let o = p.others[place]
         o.known = true
         for i in 0..3 { o.most = std.f32.max(o.most, std.f32.abs(r.v[i + 1])) }
-        for i in 0..3 { o.v[i] = if o.most > 0.0 { r.v[i + 1] / o.most } else { 0.0 } }
+        for i in 0..3 { o.v[i] = r.v[i + 1] / o.most }
         p.others[place] = o
     }
     let sum: [f32; 3] = [0.0; 3]

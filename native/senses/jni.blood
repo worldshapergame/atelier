@@ -22,9 +22,7 @@ pub fn inbox(env: u64, me: u64, h: u64) -> u64 {
 @export("Java_com_brainiac_atelier_Senses_senses_1push_1native")
 pub fn push(env: u64, me: u64, inbox: u64, key: u64, count: i32, a: f32, b: f32, c: f32, d: f32, e: f32, timestamp: f64) -> bool {
     let _ = (env, me)
-    let v: [f32; 5] = [a, b, c, d, e]
-    let n = std.num.clamp(count, 0, 5).to_u64()
-    senses.inbox_push(inbox, key, v[0..n], timestamp)
+    senses.inbox_take(inbox, key, count, a, b, c, d, e, timestamp)
 }
 
 @export("Java_com_brainiac_atelier_Senses_senses_1rate_1native")

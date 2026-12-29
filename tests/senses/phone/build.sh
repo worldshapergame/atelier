@@ -6,11 +6,11 @@ root=$(cd "$(dirname "$0")/../../.." && pwd)
 out=$(realpath -m "$1")
 work=$(mktemp -d "${TMPDIR:-/tmp}/atelier-probe.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/blood/native" "$work/blood/tests" "$work/apk/lib/arm64-v8a"
+mkdir -p "$work/blood/native/probe" "$work/apk/lib/arm64-v8a"
 cp -R "$root/native/senses" "$work/blood/native/senses"
-mkdir "$work/blood/tests/phone"
-cp "$root"/tests/senses/phone/*.blood "$work/blood/tests/phone/"
-echo 'Workspace { members: ["native/*", "tests/*"] }' > "$work/blood/workspace.blood"
+# Blood leaves packages in a folder named "tests" out of a library, so here the probe stands beside the senses.
+cp "$root"/tests/senses/phone/*.blood "$work/blood/native/probe/"
+echo 'Workspace { members: ["native/*"] }' > "$work/blood/workspace.blood"
 (cd "$work/blood" && env -u BLOOD_CC blood build app --emit cdylib --target android-arm64 -o "$work/apk/lib/arm64-v8a/libatelier.so")
 java="$JAVA_HOME/bin/java"
 stdlib="$KOTLIN/lib/kotlin-stdlib.jar"

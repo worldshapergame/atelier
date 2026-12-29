@@ -227,7 +227,10 @@ test "sensors without a name are blended, each by its own size" {
     rests_at(mut p, 22, [1.0, 0.0, 0.0, 1.0])
     say(mut p, "other", [0.0, 100.0])
     rests_at(mut p, 22, [0.25, 0.0, 0.0, 1.0])
+    // Noise around zero stays small.
     say(mut p, "other", [1.0, -0.002])
+    rests_at(mut p, 22, [0.125, -0.01, 0.0, 1.0])
+    say(mut p, "other", [1.0, -0.4])
     rests_at(mut p, 22, [0.125, -0.5, 0.0, 1.0])
     say(mut p, "other", [0.0])
     rests_at(mut p, 22, [0.0, -1.0, 0.0, 1.0])
