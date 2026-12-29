@@ -219,9 +219,10 @@ by D so they never jump or spin the picture wildly. Fixed indices:
 
 ---
 
-# Addendum of 2026-12-29: Rust, with blood
+# Addendum of 2026-12-29: Rust
 
-Everything above stays as it was written, except the language. Philipi, before the work started: *"make it in rust with blood"*.
+Everything above stays as it was written, except the language: Philipi asked for Rust before the work started.
+**The look is the one above:** neutral balanced spectral colour, iridescent splitting, caustics. An earlier version of this addendum had a part about blood in the picture. That was a misunderstanding and is cancelled: no red theme, no veins, no pulse.
 This part was added by A (engine). It only turns the contract above into Rust and says the conventions that A decides, so that the four parts fit without asking.
 
 ## Rust instead of C++
@@ -268,10 +269,4 @@ The app loads one library, `System.loadLibrary("atelier")` (`libatelier.so`, bui
 - **March:** from t = 0, steps by exactly what `mapFractal` returns, a hit is `d < 0.5 * foot`, a miss is `t > 40`. All movement of the "camera" (flying, turning, zooming) is done by B inside `mapFractal`.
 - **`foot`** may be larger than one pixel: A first walks with thick rays (8 x 8 pixels) to skip empty space, with the same `mapFractal`. So `mapFractal` must work for any `foot`, and with a larger one it should be cheaper, never further away.
 - **`gPrev`:** `texture(gPrev, uv)` gives the numbers as they were displayed (sRGB encoded, 0..1), uv (0,0) is the top left. It can be larger than the internal picture. A smooths over time by itself: B and C need no filter of their own.
-- **Shader language:** `#version 460`, Vulkan 1.3, fragment. Names that A uses at the top level start with `eng` or `blood`; so please use `frac...` and `light...` for your own helpers.
-
-## With blood
-
-The picture carries blood as a visible element: deep red, wet, organic, living surfaces and veins that flow through the light. It is a living presence that comes and goes, on top of the neutral spectral colour. **It is not a constant red tint:** the long-run balance R = G = B still holds.
-
-A draws it, in the engine's main and in the last grade: after `shadeSurface` / `shadeBackground`, and A gives back to the rest of the picture the green and blue that the blood takes away.
+- **Shader language:** `#version 460`, Vulkan 1.3, fragment. Names that A uses at the top level start with `eng`, so please use `frac...` and `light...` for your own helpers.
