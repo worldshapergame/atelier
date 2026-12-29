@@ -98,7 +98,7 @@ pub fn cost(gpu: Gpu, seed: u64, n: u64, per: u64) needs { Vk, std.Unsafe, std.s
         let line = "${way.to.name()}:"
         for k in 0..per {
             let u = (k.to_f32() + 0.5) / per.to_f32()
-            way.write(u, fractal.life(((plan.age - 1).to_f64() + u.to_f64()) * fractal.SPAN.to_f64()), mut g)
+            way.write(u, way.life(u), mut g)
             let (a, b) = (see(gpu, g, 64, 140, 1.0, 400.0)?, see(gpu, g, 64, 140, 0.5, 400.0)?)
             if b.steps > 60.0 {
                 let v = fractal.sight(g, 7, 15, 0.0)
@@ -121,10 +121,33 @@ pub fn cost(gpu: Gpu, seed: u64, n: u64, per: u64) needs { Vk, std.Unsafe, std.s
     tell("full size: ${all[0]} steps, ${all[1]} levels a pixel, 99 of 100 below ${all[2]} steps, gave up ${all[3]}\nhalf size: ${all[4]} steps, ${all[5]} levels a pixel, 99 of 100 below ${all[6]} steps, gave up ${all[7]}, dearest moment ${worst} levels")
 }
 
+/// A phone in a hand, on the way through a day: every channel says something, and most of them change.
+pub fn in_the_hand(t: f64) -> [f32; 96] {
+    let s: [f32; 96] = [0.0; 96]
+    for c in 0..24u64 {
+        for j in 0..3u64 {
+            let k = (c * 3 + j).to_f64()
+            // each with a rhythm of its own, from seconds to minutes, around a middle of its own
+            let period = 3.0 + (k * 7.31) % 90.0
+            let x = t / period + k * 0.37
+            s[c * 4 + j] = 0.35 * std.f32.sin(((x - x.floor()) * std.f64.TAU).to_f32()) + 0.35 * std.f32.sin((k * 2.4).to_f32())
+        }
+        s[c * 4 + 3] = 1.0
+    }
+    // how it is held, slowly turning
+    let half = 0.35 * std.f32.sin((t % 41.0 / 41.0 * std.f64.TAU).to_f32())
+    s[20] = std.f32.sin(half)
+    s[21] = 0.0
+    s[22] = 0.0
+    s[23] = std.f32.cos(half)
+    for (i, period) in [(52u64, 60.0f64), (53, 3600.0), (54, 86400.0)] { s[i] = (t / period - (t / period).floor()).to_f32() }
+    s[55] = 0.99
+    s
+}
+
 /// Lives through `seconds` of the wallpaper as the engine does it, at 120 pictures a second, from second `from`. Every `every` seconds it looks.
-pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs { Vk, std.Unsafe, std.sys.Stdio } fails { GpuError } {
+pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64, alive: bool) needs { Vk, std.Unsafe, std.sys.Stdio } fails { GpuError } {
     let s = fractal.fractal_reset(seed.to_u32())
-    let sense: [f32; 96] = [0.0; 96]
     let g: [f32; 192] = [0.0; 192]
     let ticks: u64 = 0
     let last: Option<Seen> = .None
@@ -136,17 +159,25 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
     let all_score: f32 = 0.0
     let (fastest, mean_speed): (f32, f32) = (0.0, 0.0)
     let dull: u64 = 0
+    let (halls, dull_halls): (u64, u64) = (0, 0)     // looks on ways through endless rooms
+    let hall_score: f32 = 0.0
     let passed: u64 = 0
     let longest: u64 = 0        // pictures with nothing planned and the way at its end
     let hands: u64 = 0
+    let (near, aside): (f32, f32) = (9.0, 0.0)
+    let close: u64 = 0          // pictures with something very close to the eye
     let last_tick: u64 = 0
     let told = ""
     while ticks < (from + seconds) * 120 {
         let time = ticks.to_f64() / 120.0
+        let sense: [f32; 96] = if alive { in_the_hand(time) } else { [0.0; 96] }
         fractal.fractal_update(mut s, fractal.FractalInputs { time, sense, pixel_angle: 0.000866, seed: seed.to_u32() })
         ticks += 1
         let at = fractal.fractal_where(s)
         if at.part >= 1.0 { longest += 1 }
+        if at.near < near { near = at.near }
+        if at.near < 0.18 { close += 1 }
+        aside = aside.max(at.aside)
         let fresh = at.passed != passed
         passed = at.passed
         if ticks < from * 120 { continue }
@@ -184,6 +215,12 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
                 most_busy = most_busy.max(a.busy)
                 let v = fractal.sight_on_way(was, at.from, at.to)
                 if v.score > 0.0 { all_score += v.score }
+                let hall = at.from.endless() || at.to.endless()
+                if hall {
+                    halls += 1
+                    hall_score += v.score.max(0.0)
+                    if v.score < 0.1 { dull_halls += 1 }
+                }
                 if a.gave_up > 0.004 { told.push("\n  gave up at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: ${a.gave_up}, trust ${was[12] / fractal.ZOOM}, steps ${a.steps}, 99 of 100 below ${a.most}") }
                 if v.score < 0.1 {
                     dull += 1
@@ -202,5 +239,32 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
             }
         }
     }
-    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs most ${hand}\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}${told}")
+    tell("seed $seed, ${seconds} s, ${looks} looks, ${passed} fractals passed, waited ${longest} pictures for a plan\n  cover at least ${least_cover}, busy ${least_busy} to ${most_busy}, dull looks ${dull}, mean score ${all_score / looks.max(1.0)}\n  changed after ${every} s: mean ${mean_change / looks.max(1.0)}, least ${least_change}\n  changed from one picture to the next, seen with a coarse pixel: mean ${mean_jump / looks.max(1.0)}, most ${jump}, at ${hands} hand-overs most ${hand}\n  the eye makes the picture move by ${mean_speed / looks.max(1.0)} of its height in a second, at most ${fastest}
+  nearest thing at least ${near} away, below 0.18 in ${close} of ${ticks} pictures, the eye stepped aside by at most ${aside}
+  in endless rooms ${halls} looks, dull ${dull_halls}, mean score ${hall_score / halls.to_f32().max(1.0)}${told}")
+}
+
+/// What the judge says at every 64th of the ways of a journey, for the first `ways` of them.
+pub fn along(seed: u64, ways: u64) needs { std.sys.Stdio } {
+    let s = fractal.fractal_reset(seed.to_u32())
+    let g: [f32; 192] = [0.0; 192]
+    let (ticks, k): (u64, u64) = (0, 0)
+    let passed: u64 = 0
+    let told = ""
+    while passed <= ways {
+        fractal.fractal_update(mut s, fractal.FractalInputs { time: ticks.to_f64() / 120.0, sense: [0.0; 96], pixel_angle: 0.000866, seed: seed.to_u32() })
+        ticks += 1
+        let at = fractal.fractal_where(s)
+        if at.passed != passed {
+            passed = at.passed
+            k = 0
+            told.push("\n${at.from.name()} to ${at.to.name()}:")
+        }
+        if passed == 0 || at.part * 64.0 < k.to_f32() { continue }
+        fractal.fractal_fill(s, mut g)
+        let v = fractal.sight_on_way(g, at.from, at.to)
+        told.push("${if k % 4 == 0 { " | " } else { " " }}${(v.score.max(0.0) * 100.0).round().to_i32()}")
+        k += 1
+    }
+    tell(told)
 }
