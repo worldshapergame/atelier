@@ -32,7 +32,8 @@ void main() {
     else {
       vec3 mean = texture(engMean, at).rgb, wide = texture(engSigma, at).rgb * 0.5 * 2.0 + 0.004;
       vec3 old = clamp(engOld(from), mean - wide, mean + wide);
-      float near = exp(-0.8 * dot(far, far));
+      // a point listens to what was measured within 0.8 pixels; if the measured points lie very far apart, a little further, or a grid would show
+      float wideness = max(0.79, 0.21 * engOut.x / engIn.x), near = exp(-0.5 * dot(far, far) / (wideness * wideness));
       c = mix(old, now, 0.25 * near * engTime.w);
     }
   }

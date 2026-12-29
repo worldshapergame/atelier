@@ -1,0 +1,190 @@
+/// Builds Atelier. Start it in the folder of the project:
+///
+///   . scripts/env.sh
+///   blood run build.main -- shaders      the shaders only: build/spv
+///   blood run build.main -- desk         and the program that draws into PNG files on this computer: build/desk
+///   blood run build.main -- phone        the app: build/atelier-<version>-a.apk, signed and checked
+namespace build
+
+pub struct Broken { pub what: str }
+
+priv const PACKAGE: str = "com.brainiac.atelier"
+priv const SDK: str = "36"
+priv const LEAST: str = "31"                 // Android 12
+priv const MAIN: str = "android/app/src/main"
+priv const SHADERS: [str; 8] = ["full", "cone", "fractal", "dream", "stats", "points", "flow", "last"]
+
+/// Runs a program and gives what it says. Its whole answer is in the error if it fails.
+priv fn call(words: Vec<str>) -> str needs { std.sys.Process } fails { Broken } {
+    let c = std.sys.command(words[0])
+    for i in 1..words.len() { std.sys.arg(mut c, words[i]) }
+    let out = std.sys.Process.run(c) catch {
+        std.sys.Nonzero { output } => { fail Broken { what: "${words[0]}\n${output.stdout}\n${output.stderr}" } }
+        _ => { fail Broken { what: "cannot start ${words[0]}" } }
+    }
+    out.stdout.clone()
+}
+
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Broken } { std.sys.Fs.read(path) catch { _ => { fail Broken { what: "cannot read $path" } } } }
+priv fn write(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Broken } { std.sys.Fs.write(path, bytes) catch { _ => { fail Broken { what: "cannot write $path" } } } }
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { _ => false } }
+priv fn text(path: str) -> str needs { std.sys.Fs } fails { Broken } { std.text.from_utf8_lossy(read(path)?) }
+
+/// A folder of the pinned tools.
+priv fn tool(name: str) -> str needs { std.sys.Process } fails { Broken } { call(["python3", "scripts/fetch_toolchain.py", "path", name.clone()])?.trim().clone() }
+
+/// All files below a folder, sorted.
+priv fn files(folder: str) -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    let out: Vec<str> = []
+    let left: Vec<str> = [folder.clone()]
+    while left.len() > 0 {
+        let at = left.pop() ?? break
+        let all = std.sys.Fs.list(at) catch { _ => { fail Broken { what: "cannot read the folder $at" } } }
+        for e in all {
+            if e.name == "__pycache__" { continue }
+            if e.kind == .Dir { left.push("$at/${e.name}") } else { out.push("$at/${e.name}") }
+        }
+    }
+    out.sort()
+    out
+}
+
+/// The real part of another chat as soon as it is there, and the stand-in until then.
+priv fn chosen(real: str, standin: str) -> str needs { std.sys.Fs } { if is_there(real) { real.clone() } else { standin.clone() } }
+
+priv fn shaders(ndk: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Broken } {
+    let _ = call(["mkdir", "-p", "build/spv"])?
+    let shape = chosen("shaders/fractal/fractal.glsl", "native/engine/standin/fractal/fractal.glsl")
+    let light = chosen("shaders/light/light.glsl", "native/engine/standin/light/light.glsl")
+    std.sys.Stdio.eprintln("shape: $shape\nlight: $light")
+    let first = text("shaders/engine/preamble.glsl")?
+    // #line keeps the numbers of the lines right in what the compiler says; the second number names the text: 1 engine, 2 shape, 3 light
+    let whole = "$first\n#line 1 1\n${text("shaders/engine/march.glsl")?}\n#line 1 2\n${text(shape)?}\n#line 1 3\n${text(light)?}"
+    for name in SHADERS {
+        let from = "build/spv/$name.${if name == "full" { "vert" } else { "frag" }}"
+        let body = if name == "full" { text("shaders/engine/full.vert")? } else if name == "cone" || name == "fractal" || name == "points" { whole.clone() } else { "$first\n#line 1 1\n${text("shaders/engine/$name.frag")?}" }
+        write(from, std.bytes.of_str(body))?
+        let words: Vec<str> = ["$ndk/shader-tools/linux-x86_64/glslc", "-O", "--target-env=vulkan1.1"]
+        if name == "cone" { words.push("-DENG_CONE") }
+        if name == "points" { words.push("-DENG_POINTS") }
+        words.push(from)
+        words.push("-o")
+        words.push("build/spv/$name.spv")
+        let _ = call(words)?
+    }
+}
+
+/// Kotlin, made small: build/shell/classes.dex. Only when a file changed.
+priv fn kotlin(java: str, platform: str, tools: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Broken } {
+    let all = files("$MAIN/java")?
+    if !is_there("$MAIN/java/com/brainiac/atelier/Senses.kt") { all.push("native/engine/standin/senses/Senses.kt") }
+    let sum = 0u32
+    for f in all { sum = std.hash.crc32_from(sum, read(f)?) }
+    let mark = "build/shell/$sum.dex"
+    if is_there(mark) { return mark }
+    let kotlin = tool("kotlin")?
+    let _ = call(["mkdir", "-p", "build/shell/out"])?
+    let words: Vec<str> = ["$java/bin/java", "-Xmx900m", "-cp", "$kotlin/lib/kotlin-compiler.jar:$kotlin/lib/*", "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib", "-no-reflect", "-jvm-target", "17", "-cp", "$platform/android.jar:$kotlin/lib/kotlin-stdlib.jar", "-d", "build/shell/kotlin.jar"]
+    for f in all { words.push(f.clone()) }
+    let _ = call(words)?
+    write("build/shell/keep.txt", std.bytes.of_str("-keep class $PACKAGE.*Activity, $PACKAGE.*Wallpaper { public <init>(); }\n-keepclasseswithmembers,includedescriptorclasses class $PACKAGE.** { native <methods>; }\n-dontwarn **\n-dontobfuscate\n"))?
+    let _ = call(["$java/bin/java", "-Xmx900m", "-cp", "$tools/lib/d8.jar", "com.android.tools.r8.R8", "--release", "--min-api", LEAST.clone(), "--lib", "$platform/android.jar", "--pg-conf", "build/shell/keep.txt", "--output", "build/shell/out", "build/shell/kotlin.jar", "$kotlin/lib/kotlin-stdlib.jar"])?
+    let _ = call(["mv", "build/shell/out/classes.dex", mark.clone()])?
+    mark
+}
+
+/// What the app carries besides its program: every paper, and the shaders.
+priv fn papers() -> Vec<str> needs { std.sys.Fs } fails { Broken } {
+    let out: Vec<str> = ["README.md", "LICENSE", "version.txt"]
+    for f in files("docs")? { out.push(f.clone()) }
+    out
+}
+
+priv fn put(mut a: zip.Archive, path: str, bytes: [u8], how: zip.Method) fails { Broken } { a.put(path, bytes, how) catch { _ => { fail Broken { what: "cannot pack $path" } } } }
+
+priv fn phone(ndk: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Broken } {
+    let version = text("version.txt")?.trim().clone()
+    if version != core.VERSION { fail Broken { what: "version.txt says $version, native/core/core.blood says ${core.VERSION}" } }
+    let code = 0u64
+    for n in version.split(".") { code = code * 1000 + (std.text.parse_u64(n) catch { _ => { fail Broken { what: "the version is no number" } } }) }
+    let tools = tool("android-build-tools")?
+    let platform = tool("android-platform")?
+    let java = tool("java")?
+    let with_java = "JAVA_HOME=$java"
+    let _ = call(["mkdir", "-p", "build/shell"])?
+
+    std.sys.Stdio.eprintln("the engine, for the phone …")
+    let _ = call(["env", "-u", "BLOOD_CC", "ANDROID_NDK_HOME=$ndk", "blood", "build", "app", "--emit", "cdylib", "--target", "android-arm64", "-o", "build/libatelier.so"])?
+    std.sys.Stdio.eprintln("the shell in Kotlin …")
+    let dex = kotlin(java, platform, tools)?
+    let _ = call(["$tools/aapt2", "compile", "--dir", "$MAIN/res", "-o", "build/shell/res.zip"])?
+    let _ = call(["$tools/aapt2", "link", "-I", "$platform/android.jar", "--manifest", "$MAIN/AndroidManifest.xml", "--min-sdk-version", LEAST.clone(), "--target-sdk-version", SDK.clone(), "--version-code", "$code", "--version-name", version.clone(), "-o", "build/shell/base.apk", "build/shell/res.zip"])?
+
+    let a = zip.Archive.from_bytes(read("build/shell/base.apk")?) catch { _ => { fail Broken { what: "aapt2 made no good package" } } }
+    put(mut a, "classes.dex", read(dex)?, .Deflated)?
+    put(mut a, "lib/arm64-v8a/libatelier.so", read("build/libatelier.so")?, .Stored)?
+    for name in SHADERS { put(mut a, "assets/shaders/$name.spv", read("build/spv/$name.spv")?, .Deflated)? }
+    for f in papers()? { put(mut a, "assets/${if f.starts_with("docs/") { "" } else { "docs/" }}$f", read(f)?, .Deflated)? }
+    write("build/shell/loose.apk", a.to_bytes())?
+    let _ = call(["$tools/zipalign", "-f", "-P", "16", "4", "build/shell/loose.apk", "build/shell/aligned.apk"])?
+    if !is_there("build/shell/key.pk8") { let _ = call(["python3", "scripts/key.py", "build/shell/key.pk8", "build/shell/key.der"])? }
+    let out = "build/atelier-$version-a.apk"
+    let _ = call(["env", with_java.clone(), "$java/bin/java", "-jar", "$tools/lib/apksigner.jar", "sign", "--key", "build/shell/key.pk8", "--cert", "build/shell/key.der", "--min-sdk-version", LEAST.clone(), "--v4-signing-enabled", "false", "--out", out.clone(), "build/shell/aligned.apk"])?
+    check(out, version, ndk, tools, java)?
+    let size = read(out)?.len()
+    std.sys.Stdio.eprintln("$out: $size bytes\n${call(["md5sum", out.clone()])?.trim()}")
+}
+
+/// Every function that Kotlin wants from the library must be in it: Android itself only notices at the first call.
+priv fn entries(ndk: str) needs { std.sys.Fs, std.sys.Process } fails { Broken } {
+    let names = call(["$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm", "-D", "--defined-only", "build/libatelier.so"])?
+    for f in files("$MAIN/java")? {
+        if !f.ends_with(".kt") { continue }
+        let class = ""
+        for part in f.split("/") { class = part.clone() }
+        let body = text(f)?
+        for line in body.lines() {
+            let at = line.find("external fun ") ?? continue
+            let rest = line[at + 13..].clone()
+            let end = rest.find("(") ?? continue
+            let name = rest[..end].clone()
+            let symbol = "Java_com_brainiac_atelier_${class[..class.len() - 3].clone()}_${name.replace("_", "_1")}"
+            if !names.contains(" T $symbol\n") { fail Broken { what: "$f wants $name, but the library has no $symbol" } }
+        }
+    }
+}
+
+/// What must be true before anybody gets the app.
+priv fn check(apk: str, version: str, ndk: str, tools: str, java: str) needs { std.sys.Fs, std.sys.Process } fails { Broken } {
+    entries(ndk)?
+    let signed = call(["$java/bin/java", "-jar", "$tools/lib/apksigner.jar", "verify", "--verbose", "--min-sdk-version", LEAST.clone(), apk.clone()])?
+    if !signed.contains("(APK Signature Scheme v3): true") { fail Broken { what: "the signature is not right:\n$signed" } }
+    let _ = call(["$tools/zipalign", "-c", "-P", "16", "4", apk.clone()])?
+    let about = call(["$tools/aapt2", "dump", "badging", apk.clone()])?
+    let wanted: Vec<str> = ["name='$PACKAGE'", "versionName='$version'", "minSdkVersion:'$LEAST'", "targetSdkVersion:'$SDK'", "launchable-activity: name='$PACKAGE.AtelierActivity'", "native-code: 'arm64-v8a'"]
+    for want in wanted { if !about.contains(want) { fail Broken { what: "the app lacks $want:\n$about" } } }
+    if about.contains("application-isGame") { fail Broken { what: "the app calls itself a game" } }
+    let inside = zip.Archive.from_bytes(read(apk)?) catch { _ => { fail Broken { what: "the package cannot be read" } } }
+    for f in papers()? {
+        let at = "assets/${if f.starts_with("docs/") { "" } else { "docs/" }}$f"
+        let bytes = inside.bytes(at, zip.Options.default()) catch { _ => { fail Broken { what: "$at is missing" } } }
+        if bytes != read(f)? { fail Broken { what: "$at differs" } }
+    }
+    let library = call(["$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf", "-lW", "build/libatelier.so"])?
+    for line in library.lines() { if line.contains(" LOAD ") && !line.trim().ends_with("0x4000") { fail Broken { what: "the library does not fit phones with memory pages of 16 KB" } } }
+}
+
+priv fn work(what: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Broken } {
+    let ndk = tool("ndk")?
+    shaders(ndk)?
+    if what == "desk" { let _ = call(["blood", "build", "engine.main", "-o", "build/desk"])? }
+    if what == "phone" { phone(ndk)? }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        work(if a.len() > 0 { a[0].clone() } else { "phone" }) catch { Broken { what } => { std.sys.Stdio.eprintln("FAILED: $what"); return 1 } }
+    }
+    0
+}

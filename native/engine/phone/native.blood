@@ -1,132 +1,28 @@
-/// The entries for Kotlin (android/java/com/brainiac/atelier/Native.kt). They all run on one thread, the one that makes the pictures.
+/// The entries for Kotlin (Native.kt). They all run on one thread, the one that makes the pictures.
 /// The app lives behind one number, the handle. Every entry says 1 when all is well, and 0 when Kotlin has to open the engine anew.
-namespace engine
-
-pub struct Phone {
-    studio: Studio
-    droid: Android
-    hurry: Hurry
-    pad: Pad                            // for texts; the chip has its own
-    seen: [bool; 4]
-    windows: [u64; 4]
-    failed: str
-    model: str
-    system: str
-    thermal: u64
-    warm: f32                           // what the phone says about its warmth: 1 = it starts to slow itself down
-    warm_at: i64
-    begun: i64                          // of the statistics
-    pictures: u64
-    rest: i64                           // no picture before this time: only for chips made of software, so that the virtual phone of the tests can breathe
-}
-
-priv fn read_shader(droid: Android, manager: u64, i: u64) -> Vec<u8> needs { std.Unsafe, Droid } {
-    match i {
-        0 => droid.asset(manager, c"shaders/full.spv")
-        1 => droid.asset(manager, c"shaders/cone.spv")
-        2 => droid.asset(manager, c"shaders/fractal.spv")
-        3 => droid.asset(manager, c"shaders/dream.spv")
-        4 => droid.asset(manager, c"shaders/stats.spv")
-        5 => droid.asset(manager, c"shaders/points.spv")
-        6 => droid.asset(manager, c"shaders/flow.spv")
-        _ => droid.asset(manager, c"shaders/last.spv")
-    }
-}
-
-priv fn begin(env: u64, assets: u64, seed: u32) -> u64 needs { std.Unsafe, LibC, VkCall, Droid } {
-    let droid = Android.find()
-    let pad = Pad.open(16384)
-    let manager = Droid.q_qq(droid.assets, env, assets)
-    let code: Vec<Vec<u8>> = []
-    for i in 0..8 { code.push(read_shader(droid, manager, i)) }
-    let studio = Studio.open(true, false, seed, core.Limits {}, 0.75, code) catch {
-        GpuError { what, code } => { droid.say(mut pad, "no picture: $what (Vulkan says $code)"); return 0 }
-    }
-    let model = droid.about(mut pad, c"ro.product.model")
-    let system = "Android ${droid.about(mut pad, c"ro.build.version.release")}, ${droid.about(mut pad, c"ro.build.version.incremental")}"
-    droid.say(mut pad, "atelier ${core.VERSION} on $model with ${studio.gpu.name}")
-    let thermal = if droid.thermal != 0 && droid.headroom != 0 { Droid.q_(droid.thermal) } else { 0 }
-    let p = Phone {
-        studio, droid, hurry: Hurry.new(), pad, seen: [false; 4], windows: [0u64; 4], failed: "", model, system
-        thermal, warm: 0.0, warm_at: 0, begun: 0, pictures: 0, rest: 0
-    }
-    p.pad.clear()
-    match std.hot.try_box_new(p) { .Ok(h) => h, .Err(_) => 0 }
-}
-
-priv fn Phone.drop_window(mut p: Phone, i: u64) needs { std.Unsafe, LibC, VkCall, Droid } {
-    if p.studio.canvases[i].open { p.studio.gpu.close_canvas(mut p.studio.canvases[i]) }
-    if p.windows[i] != 0 { Droid.v_q(p.droid.drop_window, p.windows[i]) }
-    p.windows[i] = 0
-}
-
-/// Opens the canvas for the window in place `i`.
-priv fn Phone.open_window(mut p: Phone, i: u64, width: u32, height: u32) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
-    let w = p.windows[i]
-    if p.droid.rate != 0 { let _ = Droid.i_qfb(p.droid.rate, w, 120.0, 0) }
-    if p.studio.canvases[i].open { p.studio.gpu.close_canvas(mut p.studio.canvases[i]) }
-    let c = p.studio.gpu.open_canvas(w, width, height, p.studio.part, p.studio.governor.limits.most)?
-    p.studio.canvases[i] = c
-    p.droid.say(mut p.pad, "window $i: ${c.width} x ${c.height}, shown ${c.out_width} x ${c.out_height} in ${c.shown_count} pictures, ${p.studio.gpu.taken / 1048576} MB")
-    p.pad.clear()
-}
-
-priv fn Phone.fail_with(mut p: Phone, what: str, code: i32) needs { std.Unsafe, Droid } {
-    p.failed = "$what (Vulkan says $code)"
-    p.droid.say(mut p.pad, "stopped: ${p.failed}")
-    p.pad.clear()
-}
-
-priv fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
-    if now < p.rest { return }
-    let begun = std.perf.now_ns()
-    let gap = now - p.studio.clock.last_beat()
-    if p.studio.clock.tick(now) { p.studio.measured.missed += 1 }
-    if gap > 0 && gap < 1_000_000_000 { p.studio.measured.gap.add((gap.to_f64() / 1.0e6).to_f32()) }
-    p.studio.advance()
-    for i in 0..SURFACES {
-        if !p.seen[i] || !p.studio.canvases[i].open { continue }
-        if p.studio.canvases[i].stale {
-            let c = p.studio.canvases[i]
-            p.open_window(i, c.width, c.height)?
-        }
-        p.studio.draw(i, false)?
-    }
-    p.pictures += 1
-    if p.studio.gpu.software { p.rest = now + std.num.min(((p.studio.took.march + p.studio.took.help + p.studio.took.last) * 2.0e6).to_i64(), 500_000_000) }
-    let cpu = (std.perf.now_ns() - begun).to_i64()
-    p.studio.measured.cpu.add((cpu.to_f64() / 1.0e6).to_f32())
-    let gpu = p.studio.took.march + p.studio.took.help + p.studio.took.last
-    p.pad.clear()
-    if p.studio.took.known { p.hurry.tell(p.droid, mut p.pad, now, cpu, (gpu * 1.0e6).to_i64()) }
-    if p.thermal != 0 && now - p.warm_at > 5_000_000_000 {
-        // Asked too often, Android answers with nothing. 1 means: now the phone would slow itself down
-        p.warm_at = now
-        let w = Droid.f_qd(p.droid.headroom, p.thermal, 10)
-        if w == w && w >= 0.0 { p.warm = w }
-        p.studio.governor.warm = std.f32.clamp((p.warm - 0.80) / 0.20, 0.0, 1.0)
-    }
-}
+///
+/// They stand in the namespace `app`: `blood build app` takes all exports in `app` and below into the library, those of part D too, whichever package they are in.
+namespace app.engine
 
 @export("Java_com_brainiac_atelier_Native_open")
 pub fn native_open(env: u64, class: u64, assets: u64, seed: u32) -> u64 {
     let _ = class
-    provide { std.Unsafe } { provide { LibC, VkCall, Droid } { begin(env, assets, seed) } }
+    provide { std.Unsafe } { provide { engine.LibC, engine.VkCall, engine.Droid } { engine.begin(env, assets, seed) } }
 }
 
 /// A window came (surface not 0) or went (0).
 @export("Java_com_brainiac_atelier_Native_window")
 pub fn native_window(env: u64, class: u64, h: u64, place: i32, surface: u64, width: i32, height: i32) -> i32 {
     let _ = class
-    let .Some(p) = std.hot.try_box_take<Phone>(h) else { return 0 }
-    let i = std.num.min(place.to_u64(), SURFACES - 1)
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
+    let i = std.num.min(place.to_u64(), engine.SURFACES - 1)
     let good = 1i32
-    provide { std.Unsafe } { provide { LibC, VkCall, Droid } {
+    provide { std.Unsafe } { provide { engine.LibC, engine.VkCall, engine.Droid } {
         p.drop_window(i)
         if surface != 0 {
-            p.windows[i] = Droid.q_qq(p.droid.window, env, surface)
+            p.windows[i] = engine.Droid.q_qq(p.droid.window, env, surface)
             if p.windows[i] != 0 {
-                p.open_window(i, width.to_u32(), height.to_u32()) catch { GpuError { what, code } => { p.fail_with(what, code); good = 0 } }
+                p.open_window(i, width.to_u32(), height.to_u32()) catch { engine.GpuError { what, code } => { p.fail_with(what, code); good = 0 } }
             }
         }
     } }
@@ -138,8 +34,8 @@ pub fn native_window(env: u64, class: u64, h: u64, place: i32, surface: u64, wid
 @export("Java_com_brainiac_atelier_Native_look")
 pub fn native_look(env: u64, class: u64, h: u64, place: i32, seen: u8) -> i32 {
     let _ = env + class
-    let .Some(p) = std.hot.try_box_take<Phone>(h) else { return 0 }
-    p.seen[std.num.min(place.to_u64(), SURFACES - 1)] = seen != 0
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
+    p.seen[std.num.min(place.to_u64(), engine.SURFACES - 1)] = seen != 0
     if !(p.seen[0] || p.seen[1] || p.seen[2] || p.seen[3]) { p.studio.clock.pause() }
     let _ = std.hot.try_box_put(h, move p)
     1
@@ -148,7 +44,7 @@ pub fn native_look(env: u64, class: u64, h: u64, place: i32, seen: u8) -> i32 {
 @export("Java_com_brainiac_atelier_Native_mode")
 pub fn native_mode(env: u64, class: u64, h: u64, dream: u8) -> i32 {
     let _ = env + class
-    let .Some(p) = std.hot.try_box_take<Phone>(h) else { return 0 }
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
     p.studio.numbers.dream = dream != 0
     p.studio.forget()
     let _ = std.hot.try_box_put(h, move p)
@@ -159,7 +55,7 @@ pub fn native_mode(env: u64, class: u64, h: u64, dream: u8) -> i32 {
 @export("Java_com_brainiac_atelier_Native_feel")
 pub fn native_feel(env: u64, class: u64, h: u64, senses: u64) -> i32 {
     let _ = env + class
-    let .Some(p) = std.hot.try_box_take<Phone>(h) else { return 0 }
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
     p.studio.feel(senses)
     let _ = std.hot.try_box_put(h, move p)
     1
@@ -169,10 +65,10 @@ pub fn native_feel(env: u64, class: u64, h: u64, senses: u64) -> i32 {
 @export("Java_com_brainiac_atelier_Native_frame")
 pub fn native_frame(env: u64, class: u64, h: u64, now: i64) -> i32 {
     let _ = env + class
-    let .Some(p) = std.hot.try_box_take<Phone>(h) else { return 0 }
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
     let good = 1i32
-    provide { std.Unsafe } { provide { LibC, VkCall, Droid } {
-        p.frame(now) catch { GpuError { what, code } => { p.fail_with(what, code); good = 0 } }
+    provide { std.Unsafe } { provide { engine.LibC, engine.VkCall, engine.Droid } {
+        p.frame(now) catch { engine.GpuError { what, code } => { p.fail_with(what, code); good = 0 } }
     } }
     let _ = std.hot.try_box_put(h, move p)
     good
@@ -182,12 +78,12 @@ pub fn native_frame(env: u64, class: u64, h: u64, now: i64) -> i32 {
 @export("Java_com_brainiac_atelier_Native_report")
 pub fn native_report(env: u64, class: u64, h: u64) -> u64 {
     let _ = class
-    let .Some(p) = std.hot.try_box_take<Phone>(h) else { return 0 }
+    let .Some(p) = std.hot.try_box_take<engine.Phone>(h) else { return 0 }
     let out = 0u64
-    provide { std.sys.Host } { provide { std.Unsafe } { provide { Droid } {
+    provide { std.sys.Host } { provide { std.Unsafe } { provide { engine.Droid } {
         p.pad.clear()
         // place 167 in the table of JNI: NewStringUTF
-        out = Droid.q_qq(peek<u64>(peek<u64>(env) + 167 * 8), env, p.pad.text(p.report()))
+        out = engine.Droid.q_qq(engine.peek<u64>(engine.peek<u64>(env) + 167 * 8), env, p.pad.text(p.report()))
         p.pad.clear()
     } } }
     let _ = std.hot.try_box_put(h, move p)
@@ -197,9 +93,9 @@ pub fn native_report(env: u64, class: u64, h: u64) -> u64 {
 @export("Java_com_brainiac_atelier_Native_close")
 pub fn native_close(env: u64, class: u64, h: u64) -> i32 {
     let _ = env + class
-    let .Some(p) = std.hot.try_box_into_inner<Phone>(h) else { return 0 }
-    provide { std.Unsafe } { provide { LibC, VkCall, Droid } {
-        for i in 0..SURFACES { p.drop_window(i) }
+    let .Some(p) = std.hot.try_box_into_inner<engine.Phone>(h) else { return 0 }
+    provide { std.Unsafe } { provide { engine.LibC, engine.VkCall, engine.Droid } {
+        for i in 0..engine.SURFACES { p.drop_window(i) }
         p.pad.close()
         let studio = move p.studio
         (move studio).close()

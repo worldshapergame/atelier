@@ -90,6 +90,7 @@ class AtelierActivity : Activity(), SurfaceHolder.Callback {
 
     private fun copy() = Painter.report { all ->
         val text = all + ends()
+        android.util.Log.i("atelier-report", text)
         runOnUiThread {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Atelier report", text))
             Toast.makeText(this, "Report copied", Toast.LENGTH_SHORT).show()

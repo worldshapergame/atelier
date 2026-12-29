@@ -1,0 +1,5 @@
+Package {
+    name: "build"
+    entry: "build.main"
+    deps: [Dep { name: "core" }, Dep { name: "zip", source: .Blood }]
+}

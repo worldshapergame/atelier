@@ -3,7 +3,7 @@
 
   phone.py on                 starts the phone (needs Linux with /dev/kvm, 3 GB of memory, 3 GB in the temporary folder). It ends by itself 20 minutes after its last use
   phone.py try [folder]       installs the newest build/atelier-*.apk, opens it, changes the mode, copies the report, sets it as wallpaper, and takes pictures of all that
-  phone.py live [seconds]     start and stop, screen off and on, many times, and watches the memory
+  phone.py live [rounds]      after `try`: screen off and on, app in front and away, again and again, and watches the memory
   phone.py off                ends the phone and deletes everything about it
 
 It is the same APK as for the real phone: this Android translates its ARM code. The graphics chip is made of software, so the speeds say nothing about a real phone.
@@ -196,13 +196,6 @@ class Device:
             time.sleep(1)
         return [(t or d, (int(a) + int(c)) // 2, (int(b) + int(e)) // 2) for t, d, a, b, c, e in re.findall(r'<node[^>]*? text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tree)]
 
-    def tap(self, words):
-        """Taps what carries these words."""
-        all = self.words()
-        for text, x, y in all:
-            if words.lower() in text.lower():
-                return self.shell(f'input tap {x} {y}')
-        raise RuntimeError(f'nothing says {words!r}: {[t for t, _, _ in all if t]}')
 
     def memory(self):
         """MB of the app: (all, of the program itself)."""
@@ -235,27 +228,72 @@ def install(phone):
     phone.shell(f'pm clear {APP}; logcat -c')
 
 
+def wait_for(phone, words, seconds=30):
+    """The place of these words, as soon as they are there. The virtual phone is slow."""
+    end = time.time() + seconds
+    while time.time() < end:
+        for text, x, y in phone.words():
+            if words.lower() in text.lower():
+                return x, y
+        time.sleep(1)
+    sys.exit(f'FAILED: {words!r} never came')
+
+
+def press(phone, words):
+    x, y = wait_for(phone, words)
+    phone.shell(f'input tap {x} {y}')
+
+
+def is_set(phone):
+    return f'mWallpaperComponent=ComponentInfo{{{APP}/' in phone.shell('dumpsys wallpaper')
+
+
 def attempt(folder):
     phone = device()
     folder.mkdir(parents=True, exist_ok=True)
     install(phone)
-    phone.shell(f'am start -W -n {APP}/.AtelierActivity')
-    time.sleep(6)
-    phone.shot(folder / '1-window.png')
-    print(well(phone))
-    phone.tap('Mode: Fractal')
-    time.sleep(3)
-    phone.shot(folder / '2-dream.png')
-    phone.tap('Mode: Dream')
-    time.sleep(3)
-    phone.tap('Copy report')
+    print(phone.shell(f'am start -W -n {APP}/.AtelierActivity | grep TotalTime').strip(), 'ms until the window is there')
+    time.sleep(8)
+    phone.shot(folder / 'window.png')
+    press(phone, 'Mode: Fractal')
+    wait_for(phone, 'Mode: Dream')
+    time.sleep(8)
+    phone.shot(folder / 'window-dream.png')
+    press(phone, 'Mode: Dream')
+    press(phone, 'Copy report')
     time.sleep(1)
-    phone.shot(folder / '3-copied.png')
-    phone.tap('Set as wallpaper')
+    print(phone.shell('logcat -d -s atelier-report:I -v raw'))
+    press(phone, 'Set as wallpaper')
+    press(phone, 'Set wallpaper')
+    press(phone, 'Home screen and lock screen')
     time.sleep(5)
-    phone.shot(folder / '4-android.png')
-    print([t for t, _, _ in phone.words() if t])
+    phone.shell('input keyevent HOME')
+    time.sleep(8)
+    phone.shot(folder / 'home.png')
     well(phone)
+    if not is_set(phone):
+        sys.exit('FAILED: it is not the wallpaper')
+    print('it is the wallpaper of the home screen and the lock screen; memory (all, native) MB', phone.memory())
+
+
+def live(rounds):
+    """Screen off and on, app in front and away, again and again. The memory must stay where it is, and the chip must get every picture back."""
+    phone = device()
+    if not is_set(phone):
+        sys.exit('first: phone.py try')
+    phone.shell('logcat -c')
+    first = None
+    for i in range(rounds):
+        phone.shell('input keyevent SLEEP; sleep 1; input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 2')
+        phone.shell(f'am start -n {APP}/.AtelierActivity >/dev/null; sleep 2; input keyevent HOME; sleep 2')
+        well(phone)
+        now = phone.memory()
+        first = first or now
+        print(f'round {i + 1}: memory (all, native) MB {now}', flush=True)
+    pid = phone.shell(f'pidof {APP}').strip()
+    print('the same process all the time:', pid)
+    if now[1] > first[1] + 6:
+        sys.exit('FAILED: the memory grows')
 
 
 if __name__ == '__main__':
@@ -268,5 +306,7 @@ if __name__ == '__main__':
         switch_off()
     elif args[:1] == ['try']:
         attempt(Path(args[1] if len(args) > 1 else BUILD / 'phone'))
+    elif args[:1] == ['live']:
+        live(int(args[1]) if len(args) > 1 else 5)
     else:
         sys.exit(__doc__)
