@@ -82,6 +82,23 @@ test "every number of every sense that is known changes the colours" {
     assert deaf == ""
 }
 
+/// How bright the light is on the whole with so much light round the phone (channel 9, from 0 to 1).
+priv fn bright(around: f32) -> f32 {
+    let sense = light_tests.scene.quiet()
+    sense[36] = around
+    sense[39] = 1.0
+    let g = light_tests.scene.rows(light_tests.scene.lit(5, 40.0, sense))
+    let sum = 0.0f32
+    for n in 0..1500u64 { for x in light_tests.scene.place(g, n) { sum += x } }
+    sum / 4500.0
+}
+
+test "sun and darkness leave the brightness to the engine: as bright in the dark as in a room, a little less in the sun" {
+    let (dark, room, sun) = (bright(0.05), bright(0.5), bright(1.0))
+    assert (dark / room - 1.0).abs() < 0.08
+    assert sun < 0.97 * room && sun > 0.75 * room
+}
+
 test "it flows: no frame differs much from the one before, not even when every sense goes to its other end in half a second" {
     // (a hundred days in, where the clocks have few digits left)
     for start in [0.0f64, 8640000.0] {
