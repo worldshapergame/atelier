@@ -111,16 +111,18 @@ pub struct Sight {
     pub close: f32      // part where the free room around the eye cuts through something
     pub relief: f32     // how much near and far there is
     pub busy: f32       // how much neighbours look different ways: 0 a flat wall, 1 noise
+    pub quiet: f32      // part of the neighbours that look nearly the same way. Large forms with fine detail between them are in the middle: 0 is grain, 1 a lump
     pub ways: f32       // how many ways the whole looks: 0 all the same way
     pub fine: f32       // part whose detail goes down to a pixel
     pub cost: f32       // levels for a ray
+    pub steps: f32      // steps of a ray
     pub open: f32       // how much sky a place on it sees, 0 to 1. Low also where distances are far too careful
     pub wrong: f32      // part of the picture where a ray stopped inside, or never came to an end
     pub reach: f32      // the most levels a place on it needed, with a pixel of the real picture
     pub score: f32
 }
 
-pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, ways: 0.0, fine: 0.0, cost: 0.0, open: 0.0, wrong: 0.0, reach: 0.0, score: -1.0 }
+pub const BLIND: Sight = Sight { cover: 0.0, close: 1.0, relief: 0.0, busy: 0.0, quiet: 0.0, ways: 0.0, fine: 0.0, cost: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, reach: 0.0, score: -1.0 }
 
 /// The normal at a place, times nothing: only its direction counts.
 pub fn normal(g: [f32; 192], p: V3, e: f32) -> V3 {
@@ -136,6 +138,9 @@ priv fn within(x: f32, a: f32, b: f32, soft: f32) -> f32 {
     if x < a { (1.0 - (a - x) / soft).max(0.0) } else if x > b { (1.0 - (x - b) / soft).max(0.0) } else { 1.0 }
 }
 
+/// 0 for a picture that is only grain, 1 as soon as it has forms.
+priv fn grained(quiet: f32) -> f32 { ((quiet - 0.08) / 0.08).max(0.0).min(1.0) }
+
 /// A small picture, one ray after the other.
 @derive(Copy)
 pub struct Glance {
@@ -145,7 +150,7 @@ pub struct Glance {
     priv row: [V3; 12]
     priv row_hit: [bool; 12]
     priv hits: f32, priv close: f32, priv pairs: f32, priv depth: f32, priv depth2: f32
-    priv turning: f32, priv levels: f32, priv open: f32, priv wrong: f32
+    priv quiet: f32, priv turning: f32, priv levels: f32, priv steps: f32, priv open: f32, priv wrong: f32
     priv sum: V3
     priv sharp: f32, priv sharp_hits: f32, priv reach: f32
 }
@@ -156,14 +161,26 @@ pub fn Glance.new(w: u32, h: u32) -> Glance {
     let o = v3(0.0, 0.0, 0.0)
     Glance {
         w, h, i: 0, row: [o; 12], row_hit: [false; 12], hits: 0.0, close: 0.0, pairs: 0.0, depth: 0.0, depth2: 0.0
-        turning: 0.0, levels: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, reach: 0.0
+        quiet: 0.0, turning: 0.0, levels: 0.0, steps: 0.0, open: 0.0, wrong: 0.0, sum: o, sharp: 0.0, sharp_hits: 0.0, reach: 0.0
     }
 }
 
 /// Finished, or already so bad that the rest does not matter.
 pub fn Glance.done(s: Glance) -> bool {
-    let n = s.i.to_f32()
-    s.i >= s.w * s.h + SHARP_RAYS || s.i > s.w * s.h / 3 && (s.hits < 0.35 * n.min((s.w * s.h).to_f32()) || s.wrong > 0.08 * n || s.levels > 520.0 * n)
+    let all = s.w * s.h
+    if s.i >= all + SHARP_RAYS { return true }
+    if s.i <= all / 3 { return false }
+    let n = std.num.min(s.i, all).to_f32()
+    // it reads from above. There may be sky, but not only sky
+    let least: f32 = if s.i > all * 2 / 3 { 0.35 } else { 0.1 }
+    s.hits < least * n || s.wrong > 0.08 * n || s.levels > 520.0 * n || s.pairs > 30.0 && (s.quiet < 0.03 * s.pairs || s.quiet > 0.97 * s.pairs)
+}
+
+/// Two neighbours that look different ways by so much.
+priv fn Glance.pair(mut s: Glance, turned: f32) {
+    s.pairs += 1.0
+    s.turning += turned
+    if turned < 0.12 { s.quiet += 1.0 }
 }
 
 pub fn Glance.ray(mut s: Glance, g: [f32; 192]) {
@@ -188,6 +205,7 @@ pub fn Glance.ray(mut s: Glance, g: [f32; 192]) {
     let rd = v3(x, y, 1.0).unit()
     let ray = march(g, rd, 0.002, 90)
     s.levels += ray.levels.to_f32()
+    s.steps += ray.steps.to_f32()
     let n = v3(0.0, 0.0, 0.0)
     let k = i.to_u64()
     if ray.hit {
@@ -205,12 +223,10 @@ pub fn Glance.ray(mut s: Glance, g: [f32; 192]) {
         s.depth2 += l * l
         s.sum = s.sum.add(n)
         if i > 0 && s.row_hit[k - 1] {
-            s.pairs += 1.0
-            s.turning += 1.0 - n.dot(s.row[k - 1])
+            s.pair(1.0 - n.dot(s.row[k - 1]))
         }
         if j > 0 && s.row_hit[k] {
-            s.pairs += 1.0
-            s.turning += 1.0 - n.dot(s.row[k])
+            s.pair(1.0 - n.dot(s.row[k]))
         }
     }
     s.row[k] = n
@@ -225,12 +241,13 @@ pub fn Glance.sight(s: Glance, calm: f32) -> Sight {
     let r = Sight {
         cover: s.hits / all, close: s.close / all
         relief: (s.depth2 / some - mean * mean).max(0.0).sqrt()
-        busy: s.turning / s.pairs.max(1.0), ways: 1.0 - s.sum.len() / some
-        fine: s.sharp / s.sharp_hits.max(1.0), cost: s.levels / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
+        busy: s.turning / s.pairs.max(1.0), quiet: s.quiet / s.pairs.max(1.0), ways: 1.0 - s.sum.len() / some
+        fine: s.sharp / s.sharp_hits.max(1.0), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
     }
     r.score = within(r.cover, 0.74, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, 0.22, 1.2, 0.22)
-        * within(r.busy, 0.24, 0.6, 0.34) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
-        * within(r.open, 0.3, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.cost, 0.0, 200.0, 300.0)
+        * within(r.busy, 0.22, 0.7, 0.2) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
+        * grained(r.quiet) * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
+        * within(r.open, 0.3, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.cost, 0.0, 200.0, 300.0) * within(r.steps, 0.0, 26.0, 24.0)
     r
 }
 

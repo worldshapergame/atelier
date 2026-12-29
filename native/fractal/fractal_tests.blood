@@ -1,0 +1,333 @@
+/// What must always be true of the journey, whatever the phone feels and however long it runs.
+namespace fractal
+
+priv const SILENT: [f32; 96] = [0.0; 96]
+
+/// Lives through so many pictures at 120 a second.
+priv fn live(mut s: FractalState, mut tick: u64, pictures: u64, sense: [f32; 96]) {
+    for _ in 0..pictures {
+        fractal_update(mut s, FractalInputs { time: tick.to_f64() / 120.0, sense, pixel_angle: 0.0009, seed: 1 })
+        tick += 1
+    }
+}
+
+/// Lets the planner work until it has a way, and takes it.
+priv fn next_way(mut p: Planner) -> Way.Plan {
+    while p.waiting == 0 { p.work(64) }
+    p.take() ?? p.ready[0]
+}
+
+/// What the shape is at some places in front of the eye.
+priv const PLACES_SEEN: u64 = 32
+priv fn feelers(g: [f32; 192], foot: f32) -> [f32; 32] {
+    let d: [f32; 32] = [0.0; 32]
+    let r = Rand.new(5)
+    for i in 0..PLACES_SEEN {
+        let far = r.between(0.3, 6.0)
+        d[i] = look(g, v3(r.between(-0.25, 0.25) * far, r.between(-0.55, 0.55) * far, far), foot * far).d
+    }
+    d
+}
+priv fn apart(a: [f32; 32], b: [f32; 32]) -> f32 {
+    let most: f32 = 0.0
+    for i in 0..PLACES_SEEN { most = most.max((a[i] - b[i]).abs()) }
+    most
+}
+
+test "the same seed gives the same journey, another seed another one" {
+    let (a, b, c) = (fractal_reset(11), fractal_reset(11), fractal_reset(12))
+    let (ta, tb, tc): (u64, u64, u64) = (0, 0, 0)
+    live(mut a, mut ta, 1500, SILENT)
+    live(mut b, mut tb, 1500, SILENT)
+    live(mut c, mut tc, 1500, SILENT)
+    let (x, y, z): ([f32; 192], [f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192], [0.0; 192])
+    fractal_fill(a, mut x)
+    fractal_fill(b, mut y)
+    fractal_fill(c, mut z)
+    let other: u32 = 0
+    for i in 0..NUMBERS {
+        assert x[i] == y[i]
+        if x[i] != z[i] { other += 1 }
+    }
+    assert other > 40
+}
+
+@budget(max_heap_allocs: 0)
+priv fn live_lean(mut s: FractalState, mut tick: u64, pictures: u64, mut g: [f32; 192]) {
+    for _ in 0..pictures {
+        fractal_update(mut s, FractalInputs { time: tick.to_f64() / 120.0, sense: SILENT, pixel_angle: 0.0009, seed: 1 })
+        fractal_fill(s, mut g)
+        tick += 1
+    }
+}
+
+test "a picture takes no memory" {
+    let s = fractal_reset(3)
+    let g: [f32; 192] = [0.0; 192]
+    let tick: u64 = 0
+    let before = std.perf.heap_allocs()
+    live_lean(mut s, mut tick, 6000, mut g)
+    assert std.perf.heap_allocs() == before
+    assert fractal_where(s).planned > 0
+}
+
+/// How far 80 rays through the picture go, with a pixel eight times as wide as on the phone, so that fine grain does not count.
+priv fn depths(g: [f32; 192]) -> [f32; 80] {
+    let d: [f32; 80] = [0.0; 80]
+    for i in 0..80u64 {
+        let rd = v3(((i % 8).to_f32() / 7.0 - 0.5) * 0.55, ((i / 8).to_f32() / 9.0 - 0.5) * 1.2, 1.0).unit()
+        d[i] = march(g, rd, 0.004, 160).t
+    }
+    d
+}
+/// The part of them that suddenly goes much farther or less far.
+priv fn jumped(a: [f32; 80], b: [f32; 80]) -> f32 {
+    let n: f32 = 0.0
+    for i in 0..80u64 { if (a[i] - b[i]).abs() > 0.06 * a[i].max(b[i]) { n += 1.0 / 80.0 } }
+    n
+}
+
+test "nothing ever jumps, also where one way ends and the next begins" {
+    let s = fractal_reset(4)
+    let tick: u64 = 0
+    let g: [f32; 192] = [0.0; 192]
+    let last: [f32; 80] = [0.0; 80]
+    let kept: u64 = 1000
+    live(mut s, mut tick, 60, SILENT)
+    let (worst, all, n, seam_worst, seams): (f32, f32, f32, f32, u32) = (0.0, 0.0, 0.0, 0.0, 0)
+    let quick = ""
+    // four ways, 800 seconds. It looks at a pair of pictures every half a second, and at the seams at every picture
+    while fractal_where(s).passed < 5 {
+        live(mut s, mut tick, 1, SILENT)
+        let at = fractal_where(s)
+        let seam = at.passed > 1 && (at.part < 0.0001 || at.part > 0.9999)
+        if tick % 61 > 1 && !seam { continue }
+        fractal_fill(s, mut g)
+        let now = depths(g)
+        if kept + 1 == tick {
+            let j = jumped(last, now)
+            if seam {
+                seam_worst = seam_worst.max(j)
+                seams += 1
+            } else {
+                worst = worst.max(j)
+                if j > 0.3 { quick.push(" ${tick / 120} s, way ${at.passed} part ${at.part} level ${at.level}: ${j} from ${last[40]} to ${now[40]};") }
+                all += j
+                n += 1.0
+            }
+        }
+        last = now
+        kept = tick
+    }
+    let _ = dbg((worst, all / n, seam_worst, seams))
+    assert seams >= 8
+    assert all / n < 0.02
+    assert quick == ""
+    assert seam_worst < 0.1
+}
+
+test "a night of sleep, a clock that goes back and broken numbers do no harm" {
+    let s = fractal_reset(5)
+    let tick: u64 = 0
+    let (a, b): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
+    live(mut s, mut tick, 2400, SILENT)
+    fractal_fill(s, mut a)
+    let part = fractal_where(s).part
+    let nan = 0.0 / tick.to_f32().min(0.0)
+    let broken: [f32; 96] = [nan; 96]
+    for time in [28_800.0f64, 3.0, 1.0e12, -5.0, 0.0] {
+        fractal_update(mut s, FractalInputs { time, sense: SILENT, pixel_angle: 0.0009, seed: 1 })
+    }
+    fractal_fill(s, mut b)
+    assert (fractal_where(s).part - part).abs() < 0.003
+    assert apart(feelers(a, 0.02), feelers(b, 0.02)) < 0.5
+    for time in [0.1f64, 0.2, 0.3, 0.4] {
+        fractal_update(mut s, FractalInputs { time, sense: broken, pixel_angle: 0.0009, seed: 1 })
+        fractal_update(mut s, FractalInputs { time: time + 0.05, sense: [1.0e30; 96], pixel_angle: nan, seed: 1 })
+    }
+    fractal_fill(s, mut b)
+    for x in b { assert x.is_finite() && x.abs() < 1.0e7 }
+}
+
+test "two fractals in a row never grow in the same way" {
+    for seed in 1..4u64 {
+        let (first, number) = first_of(seed)
+        let p = Planner.new(seed, first, number)
+        let ways: [u32; 6] = [0; 6]
+        for _ in 0..8 {
+            let w = next_way(mut p)
+            assert w.from.ways & w.to.ways == 0
+            assert w.to.ways != 0
+            assert !(w.from.endless() && w.to.ways & POWERS != 0)
+            for i in 0..5u64 { if w.to.ways >> i.to_u32() & 1 == 1 { ways[i] += 1 } }
+        }
+        let kinds_seen: u32 = 0
+        for n in ways { if n > 0 { kinds_seen += 1 } }
+        assert kinds_seen >= 3
+    }
+}
+
+test "the wave has no seam between two levels" {
+    let (first, number) = first_of(2)
+    let p = Planner.new(2, first, number)
+    let (a, b): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
+    for _ in 0..4 {
+        let w = next_way(mut p)
+        let last = w.front(0.0).level
+        let seams: u32 = 0
+        for k in 1..20001u32 {
+            let u = k.to_f32() / 20000.0
+            let now = w.front(u).level
+            if now != last {
+                w.write(u - 0.00005, UNTOUCHED, mut a)
+                w.write(u, UNTOUCHED, mut b)
+                assert apart(feelers(a, 0.02), feelers(b, 0.02)) < 0.05
+                seams += 1
+            }
+            last = now
+        }
+        assert seams >= 6
+    }
+}
+
+/// Which numbers of a channel carry something, as part D promises.
+priv const CARRIES: [u32; 17] = [3, 3, 3, 4, 3, 4, 3, 1, 1, 1, 1, 3, 4, 4, 3, 2, 3]
+
+test "everything the phone feels changes the shape, and what it does not feel changes nothing" {
+    let s = fractal_reset(9)
+    let tick: u64 = 0
+    live(mut s, mut tick, 6000, SILENT)
+    let g: [f32; 192] = [0.0; 192]
+    let way = fractal_where(s)
+    let still = Way.Plan.new(way.from, way.from, false)
+    let least: f32 = 1.0e9
+    let weak = ""
+    for c in 0..17u64 {
+        for j in 0..std.num.min(CARRIES[c].to_u64(), 4) {
+            let sense = SILENT
+            sense[c * 4 + 3] = 1.0
+            // one number of a turn means nothing without the others
+            if c == 5 && j == 3 { sense[c * 4] = 0.5 }
+            let f = Feel.new()
+            for _ in 0..1200 { f.update(sense, 0.0083) }
+            still.write(1.0, life(100.0).plus(f.touch()), mut g)
+            let without = feelers(g, 0.004)
+            // the last number says that the channel is there. Where it also carries something, more of it is tried
+            sense[c * 4 + j] = if j == 3 { 0.3 } else { 0.4 }
+            for _ in 0..1200 { f.update(sense, 0.0083) }
+            still.write(1.0, life(100.0).plus(f.touch()), mut g)
+            let change = apart(without, feelers(g, 0.004))
+            if change <= 0.002 { weak.push(" channel ${c} number ${j}: ${change}") }
+            least = least.min(change)
+            // the same numbers without the word that they are there
+            if c != 13 {
+                sense[c * 4 + 3] = 0.0
+                let deaf = Feel.new()
+                for _ in 0..100 { deaf.update(sense, 0.0083) }
+                still.write(1.0, life(100.0).plus(deaf.touch()), mut g)
+                // the time is always there, so it is taken out of the comparison by its own silence
+                let none = Feel.new()
+                for _ in 0..100 { none.update(SILENT, 0.0083) }
+                let h: [f32; 192] = [0.0; 192]
+                still.write(1.0, life(100.0).plus(none.touch()), mut h)
+                for i in 0..NUMBERS { assert g[i] == h[i] }
+            }
+        }
+    }
+    assert weak == ""
+}
+
+test "midnight and north are no jump" {
+    for i in [25u64, 52, 53, 54, 55, 56] {
+        let sense = SILENT
+        sense[i / 4 * 4 + 3] = 1.0
+        sense[i] = 0.999
+        let f = Feel.new()
+        for _ in 0..2400 { f.update(sense, 0.0083) }
+        let a = f.touch()
+        sense[i] = 0.001
+        for _ in 0..2400 {
+            f.update(sense, 0.0083)
+            let b = f.touch()
+            assert b.turn.sub(a.turn).len() + b.turn2.sub(a.turn2).len() + b.shift.sub(a.shift).len() + b.shift2.sub(a.shift2).len() + b.wave_at.sub(a.wave_at).len() < 0.004
+        }
+    }
+}
+
+test "a thick ray never thinks it is farther away than a fine one, and is cheaper" {
+    let (first, number) = first_of(6)
+    let p = Planner.new(6, first, number)
+    let g: [f32; 192] = [0.0; 192]
+    let r = Rand.new(77)
+    let (fine, thick): (u64, u64) = (0, 0)
+    let (bad, all): (u32, u32) = (0, 0)
+    for _ in 0..6 {
+        let w = next_way(mut p)
+        for k in 0..8u32 {
+            w.write((k.to_f32() + r.unit()) / 8.0, UNTOUCHED, mut g)
+            for _ in 0..200 {
+                let rd = v3(r.between(-0.275, 0.275), r.between(-0.6, 0.6), 1.0).unit()
+                let ray = march(g, rd, 0.0009, 160)
+                let t = ray.t * r.between(0.5, 1.0)
+                let foot = t.max(0.001) * 0.0009
+                let (a, b) = (look(g, rd.scale(t), foot), look(g, rd.scale(t), 8.0 * foot))
+                fine += a.levels.to_u64()
+                thick += b.levels.to_u64()
+                all += 1
+                if b.d > a.d.max(0.0) + 8.0 * foot { bad += 1 }
+            }
+        }
+    }
+    let _ = dbg((bad, all, fine, thick))
+    assert bad * 1000 <= all
+    assert thick < fine
+}
+
+/// Which of 22 x 22 x 22 small cells around the middle of a fractal hold a part of its surface.
+priv const SIDE: u64 = 22
+priv fn cells(f: Genome, turned: Quat) -> Vec<bool> {
+    let g: [f32; 192] = [0.0; 192]
+    bare(f, mut g)
+    let (x, y, z) = turned.rows()
+    put(mut g, 0, x, 0.0)
+    put(mut g, 4, y, 0.0)
+    put(mut g, 8, z, 0.0)
+    g[12] = 1.0
+    let cell = 2.2 / SIDE.to_f32()
+    let on = Vec.filled(SIDE * SIDE * SIDE, false)
+    for i in 0..SIDE * SIDE * SIDE {
+        let at = v3((i % SIDE).to_f32() + 0.5, (i / SIDE % SIDE).to_f32() + 0.5, (i / (SIDE * SIDE)).to_f32() + 0.5).scale(cell).sub(v3(1.1, 1.1, 1.1))
+        on[i] = at.len() < 1.1 && look(g, at, 0.01).d.abs() < 0.5 * cell
+    }
+    on
+}
+/// The part of all cells with surface that both have.
+priv fn likeness(a: Vec<bool>, b: Vec<bool>) -> f32 {
+    let (both, any): (f32, f32) = (0.0, 0.0)
+    for i in 0..a.len() {
+        if a[i] && b[i] { both += 1.0 }
+        if a[i] || b[i] { any += 1.0 }
+    }
+    both / any.max(1.0)
+}
+
+@timeout(ms: 90000)
+test "two fractals in a row are radically different shapes" {
+    let (next, itself, n, most): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    for seed in 1..4u64 {
+        let (first, number) = first_of(seed)
+        let p = Planner.new(seed, first, number)
+        for _ in 0..6 {
+            let w = next_way(mut p)
+            let a = cells(w.from, STILL)
+            let l = likeness(a, cells(w.to, STILL))
+            next += l
+            most = most.max(l)
+            // for comparison: the same fractal, turned by 5 degrees
+            itself += likeness(a, cells(w.from, Quat.around(v3(0.6, 0.0, 0.8), 0.087)))
+            n += 1.0
+        }
+    }
+    let told = "alike in a row: mean ${next / n}, most ${most}; a fractal and itself a little turned: ${itself / n}"
+    if next / n > 0.25 || most > 0.5 { assert told == "" }
+}

@@ -55,8 +55,9 @@ priv fn Feel.round(f: Feel, c: u64, j: u64) -> (f32, f32) {
     (s * f.sure[c], k * f.sure[c])
 }
 
-/// Adds everything felt to a touch.
-pub fn Feel.apply(f: Feel, mut t: Touch) {
+/// Everything felt, as a touch.
+pub fn Feel.touch(f: Feel) -> Touch {
+    let t = UNTOUCHED
     // 0 turning the phone twists the levels against each other
     let gyro = f.three(0)
     t.turn = t.turn.add(gyro.scale(0.16))
@@ -115,6 +116,7 @@ pub fn Feel.apply(f: Feel, mut t: Touch) {
     let (hs, hc) = f.round(13, 2)
     let (ds, dc) = f.round(13, 3)
     t.wave_at = t.wave_at.add(v3(0.04 * ss, 0.04 * sc, 0.0))
+    t.shift2 = t.shift2.add(v3(0.0, 0.02 * ss, 0.02 * sc))
     t.turn = t.turn.add(v3(0.04 * ms, 0.04 * mc, 0.0))
     t.turn2 = t.turn2.add(v3(0.06 * hs, 0.0, 0.06 * hc))
     t.shift = t.shift.add(v3(0.04 * ds, 0.0, 0.04 * dc))
@@ -136,6 +138,7 @@ pub fn Feel.apply(f: Feel, mut t: Touch) {
         t.turn = t.turn.add(v.scale(0.05))
         t.shift2 = t.shift2.add(v3(v.y, v.z, v.x).scale(0.03))
     }
+    t
 }
 
 /// How far into its present round something is that takes `period` seconds, 0 to 1.
@@ -146,7 +149,7 @@ priv fn part_of(clock: f64, period: f64) -> f32 {
 
 priv fn swing(clock: f64, period: f64, at: f32) -> f32 { std.f32.sin((part_of(clock, period) + at) * std.f32.TAU) }
 
-/// The slow inner life: it goes on when the phone lies still. `clock`: seconds, only ever forward.
+/// The slow inner life: it goes on when the phone lies still. `clock`: seconds of the journey, only ever forward.
 pub fn life(clock: f64) -> Touch {
     let t = UNTOUCHED
     t.turn = v3(swing(clock, 131.0, 0.0), swing(clock, 173.0, 0.3), swing(clock, 107.0, 0.6)).scale(0.05)
@@ -157,5 +160,13 @@ pub fn life(clock: f64) -> Touch {
     t.wave_at = v3(part_of(clock, 211.0), part_of(clock, 263.0), part_of(clock, 307.0))
     t.eye = v3(swing(clock, 61.0, 0.0) * 0.045, swing(clock, 79.0, 0.35) * 0.045, swing(clock, 101.0, 0.7) * 0.04)
     t.at = v3(swing(clock, 73.0, 0.15), swing(clock, 67.0, 0.55), 0.0).scale(0.04)
+    t
+}
+
+/// The breath: tiny and never still, also while nothing else happens.
+pub fn breath(clock: f64) -> Touch {
+    let t = UNTOUCHED
+    t.eye = v3(swing(clock, 19.0, 0.0), swing(clock, 23.0, 0.3), swing(clock, 29.0, 0.6)).scale(0.012)
+    t.turn = v3(swing(clock, 31.0, 0.2), swing(clock, 37.0, 0.5), swing(clock, 41.0, 0.8)).scale(0.006)
     t
 }
