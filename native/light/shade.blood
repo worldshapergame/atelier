@@ -1,0 +1,158 @@
+/// The same light as shaders/light/light.glsl, on the CPU: `light.balance` follows it to keep the colours neutral,
+/// and the tests hold the two against each other. `g` is gLight.
+namespace light.shade
+
+
+pub const LAMPS: u64 = 5
+
+@inline
+pub fn dot(a: [f32; 3], b: [f32; 3]) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+@inline
+priv fn dot4(a: [f32; 3], b: [f32; 4]) -> f32 { a[0] * b[0] + a[1] * b[1] + a[2] * b[2] }
+@inline
+pub fn unit(a: [f32; 3]) -> [f32; 3] {
+    let k = 1.0 / dot(a, a).max(1e-20).sqrt()
+    [a[0] * k, a[1] * k, a[2] * k]
+}
+/// Which of gLight's numbers holds a value for wavelength `i`, where two of its rows hold all eight.
+@inline
+priv fn band(g: [[f32; 4]; 40], row: u64, i: u64) -> f32 { g[row + i / 4][i % 4] }
+
+priv fn ring(x: [f32; 8], at: f32, wide: f32, rough: f32, bright: f32, mut bands: [f32; 8]) {
+    let apart = (x[7] - x[0]) * 0.16
+    let w = wide + rough + apart * apart
+    let k = bright * (wide / w).sqrt()
+    for i in 0..8u64 {
+        let a = x[i] - at
+        let l = w / (a * a + w)
+        bands[i] += l * l * k
+    }
+}
+
+/// What a thin film lets through: exact for one layer (Specter's `coated`, tested against light.optics).
+pub fn film(c: f32, path: f32, index: f32, under: f32) -> [f32; 8] {
+    let s = 1.0 - c * c
+    let f = (1.0 - s / (index * index)).sqrt()
+    let u = (1.0 - s / (under * under)).max(1e-4).sqrt()
+    let first: [f32; 2] = [(c - index * f) / (c + index * f), (index * c - f) / (index * c + f)]
+    let last: [f32; 2] = [(index * f - under * u) / (index * f + under * u), (under * f - index * u) / (under * f + index * u)]
+    let pass: [f32; 8] = [0.0; 8]
+    for way in 0..2u64 {
+        let (aa, bb) = (first[way] * first[way], last[way] * last[way])
+        for i in 0..8u64 {
+            let k = (path * f * 6.2831853 / light.spectral.WAVELENGTHS[i]).cos()
+            pass[i] += 0.5 * (1.0 - aa) * (1.0 - bb) / (1.0 + aa * bb + 2.0 * first[way] * last[way] * k)
+        }
+    }
+    pass
+}
+
+pub fn caustic(g: [[f32; 4]; 40], q: [f32; 3], bend: [f32; 3], deep: f32, more: f32) -> [f32; 8] {
+    let k = g[18][3]
+    let at: [f32; 3] = [q[0] * k + bend[0], q[1] * k + bend[1], q[2] * k + bend[2]]
+    let (x, y) = (dot4(at, g[18]), dot4(at, g[19]))
+    let (xx, xy, yy) = (0.0f32, 0.0f32, 0.0f32)
+    for i in 0..4u64 {
+        let far = (x * g[21][3 - i] - y * g[20][3 - i] + g[31][i]).sin()
+        let w = g[23][i] * (x * g[20][i] + y * g[21][i] + g[22][i] + g[19][3] * far).cos()
+        xx += w * g[24][i]
+        xy += w * g[25][i]
+        yy += w * g[26][i]
+    }
+    let (trace, both) = (xx + yy, xx * yy - xy * xy)
+    let bands: [f32; 8] = [0.0; 8]
+    for i in 0..8u64 {
+        let depth = deep + deep * more * (band(g, 6, i) - 1.0)
+        bands[i] = 1.0 - depth * (trace - depth * both)
+    }
+    let apart = (bands[7] - bands[0]) * 0.16
+    let soft = g[28][0] + apart * apart
+    for i in 0..8u64 { bands[i] = 1.0 / (bands[i] * bands[i] + soft).sqrt() }
+    bands
+}
+
+pub fn emit(g: [[f32; 4]; 40], bands: [f32; 8], balance: [f32; 4]) -> [f32; 3] {
+    let c = light.spectral.color(bands)
+    for i in 0..3u64 { c[i] *= balance[i] }
+    let y = light.spectral.brightness(c).max(0.0)
+    let least = c[0].min(c[1].min(c[2]))
+    let fuller = 1.0 + g[32][3] * (least / c[0].max(c[1].max(c[2])).max(1e-5)).clamp(0.0, 1.0)
+    for i in 0..3u64 { c[i] = y + (c[i] - y) * fuller }
+    least = c[0].min(c[1].min(c[2]))
+    if least < 0.0 {
+        let k = y / (y - least).max(1e-5)
+        for i in 0..3u64 { c[i] = y + (c[i] - y) * k }
+    }
+    for i in 0..3u64 { c[i] *= g[29][3] }
+    c
+}
+
+/// Between two normals, `part` of the way to the second.
+priv fn between(a: [f32; 3], b: [f32; 3], part: f32) -> [f32; 3] {
+    unit([a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part])
+}
+
+pub fn surface(g: [[f32; 4]; 40], q: [f32; 3], fine: [f32; 3], broad: [f32; 3], rd: [f32; 3], open: f32, lit: f32, rough: f32) -> [f32; 3] {
+    let n = between(broad, fine, g[3][2])
+    let mirror = between(broad, fine, g[3][3])
+    let c = (-dot(rd, n)).clamp(0.03, 1.0)
+    let (kx, ky, kz): ([f32; 4], [f32; 4], [f32; 4]) = ([2.3, -1.2, 3.6, 0.7], [1.6, 2.9, -1.0, -2.4], [-0.9, 1.9, 1.4, 3.2])
+    let swell: [f32; 4] = [0.0; 4]
+    for i in 0..4u64 { swell[i] = (q[0] * kx[i] + q[1] * ky[i] + q[2] * kz[i] + g[31][i]).sin() }
+    let path = g[0][0] + g[0][1] * (swell[0] + swell[1] * swell[2]) + g[0][2] * dot4(n, g[2]) + g[0][3] * (1.0 - open)
+    let pass = film(c, path, g[3][0], g[3][1])
+
+    let away = 2.0 * dot(rd, mirror)
+    let back: [f32; 3] = [rd[0] - away * mirror[0], rd[1] - away * mirror[1], rd[2] - away * mirror[2]]
+    let s = 1.0 - c * c
+    let into: [f32; 8] = [0.0; 8]
+    let hit: [f32; 8] = [0.0; 8]
+    let (rf, nf) = (dot4(rd, g[30]), dot4(n, g[30]))
+    for i in 0..8u64 {
+        let a = band(g, 4, i)
+        into[i] = c * a - (1.0 - s * a * a).sqrt()
+        hit[i] = 2.0 * g[30][3] * (a * rf + into[i] * nf)
+    }
+    let deep: [f32; 8] = [0.0; 8]
+    let shine = 0.0f32
+    for k in 0..LAMPS {
+        let (lamp, look) = (g[8 + k], g[13 + k])
+        let (r, m) = (dot4(rd, lamp), dot4(n, lamp))
+        let f = lamp[0] * g[30][0] + lamp[1] * g[30][1] + lamp[2] * g[30][2]
+        let x: [f32; 8] = [0.0; 8]
+        for i in 0..8u64 { x[i] = band(g, 4, i) * r + into[i] * m - hit[i] * f }
+        ring(x, lamp[3], look[0], rough * 0.12, look[2], mut deep)
+        let w = look[0] + rough * g[3][3] * g[3][3]
+        let d = dot4(back, lamp) - lamp[3]
+        d = w / (d * d + w)
+        shine += look[1] * d * d * (look[0] / w).sqrt()
+    }
+    shine = (shine + g[27][3] * 0.04 * (0.6 + 0.4 * back[1])) * open
+
+    let bend = g[27][3]
+    let fall = caustic(g, q, [n[0] * bend, n[1] * bend, n[2] * bend], 1.0, 1.0)
+    let key = (dot4(fine, g[27]) * 0.75 + 0.25).max(0.0) * lit * g[2][3]
+    let round = g[28][2] * open * (0.7 + 0.3 * fine[1])
+    let layers = g[1][0] + g[1][1] * (swell[3] + swell[2] * swell[0]) + g[1][2] * c + g[1][3] * open
+    let inside = open * 0.6 + 0.4
+    let bands: [f32; 8] = [0.0; 8]
+    for i in 0..8u64 {
+        let turn = (layers * 6.2831853 / light.spectral.WAVELENGTHS[i]).cos()
+        let body = g[32][0] + g[32][1] / (1.0 + g[32][2] * (1.0 - turn))
+        bands[i] = pass[i] * pass[i] * body * (fall[i] * band(g, 36, i) * key + round) + pass[i] * deep[i] * (inside * (0.25 + body)) + (1.0 - pass[i]) * shine
+    }
+    emit(g, bands, g[29])
+}
+
+pub fn background(g: [[f32; 4]; 40], rd: [f32; 3]) -> [f32; 3] {
+    let bands: [f32; 8] = [g[33][2] * (0.7 + 0.3 * rd[1]); 8]
+    for k in 0..2u64 {
+        let x = dot4(rd, g[8 + k])
+        let way: [f32; 8] = [0.0; 8]
+        for i in 0..8u64 { way[i] = x + g[34][0] * band(g, 6, i) }
+        ring(way, g[34][1] - 0.2 * k.to_f32(), g[33][0], 0.0, g[33][1], mut bands)
+    }
+    let fall = caustic(g, [rd[0] * 1.2, rd[1] * 1.2, rd[2] * 1.2], [0.0, 0.0, 0.0], g[28][1], g[34][3])
+    for i in 0..8u64 { bands[i] *= 0.3 + (fall[i] - g[28][3]).max(0.0) * band(g, 38, i) }
+    emit(g, bands, [1.0, 1.0, 1.0, 1.0])
+}

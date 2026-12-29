@@ -1,0 +1,333 @@
+/// A small offscreen Vulkan renderer for the tests, all in Blood: libvulkan is opened with `dlopen` and its functions are
+/// called through the addresses it gives, so there is no C glue and nothing to link. It draws one full-screen triangle
+/// with a fragment shader into an image, as A's engine does, with the shared `Globals` buffer at binding 0 and the
+/// picture before at binding 1, and reads the picture back.
+namespace light_tests.vk
+
+extern service Sys {
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    fn dlsym(handle: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    fn calloc(count: u64, size: u64) -> u64 = "calloc"
+    fn free(at: u64) = "free"
+    fn copy_in(to: u64, @ptr from: [u8], size: u64) -> u64 = "memcpy"
+    fn copy_out(@ptr mut to: [u8], from: u64, size: u64) -> u64 = "memmove"
+    @indirect fn v2(fp: u64, a: u64, b: u64)
+    @indirect fn v3(fp: u64, a: u64, b: u64, c: u64)
+    @indirect fn v4(fp: u64, a: u64, b: u64, c: u64, d: u64)
+    @indirect fn v5(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64)
+    @indirect fn v6(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64)
+    @indirect fn v8(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64)
+    @indirect fn v10(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, i: u64, j: u64)
+    @indirect fn r1(fp: u64, a: u64) -> i32
+    @indirect fn r2(fp: u64, a: u64, b: u64) -> i32
+    @indirect fn r3(fp: u64, a: u64, b: u64, c: u64) -> i32
+    @indirect fn r4(fp: u64, a: u64, b: u64, c: u64, d: u64) -> i32
+    @indirect fn r5(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32
+    @indirect fn r6(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i32
+    @indirect fn r8q(fp: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) -> i32
+    @indirect fn a2(fp: u64, a: u64, b: u64) -> u64
+}
+
+/// What went wrong: the call, and what Vulkan answered.
+pub struct Failed { call: str, code: i32 }
+
+pub struct Vk {
+    get: u64
+    instance: u64
+    physical: u64
+    device: u64
+    queue: u64
+    commands: u64
+    memory: [u32; 32]
+    timestamp_ns: f32
+    pub name: str
+}
+
+/// One of Vulkan's structures, written word by word as C lays it out.
+priv struct Block { bytes: std.bytes.Bytes }
+
+priv fn block(kind: u32) -> Block { block_plain().n(kind).p(0) }
+priv fn block_plain() -> Block { Block { bytes: std.bytes.Bytes.new() } }
+/// A 32-bit number.
+priv fn Block.n(move b: Block, value: u32) -> Block {
+    b.bytes.push_u32_le(value)
+    b
+}
+/// A 64-bit number, handle or address, on its own boundary.
+priv fn Block.p(move b: Block, value: u64) -> Block {
+    while b.bytes.len() % 8 != 0 { b.bytes.push_byte(0) }
+    b.bytes.push_u64_le(value)
+    b
+}
+priv fn Block.f(move b: Block, value: f32) -> Block { b.n(value.to_bits()) }
+/// Puts it in memory that stays where it is.
+priv fn Block.put(move b: Block) -> u64 needs { Sys } {
+    let size = b.bytes.len()
+    let at = Sys.calloc(size + 16, 1)
+    let _ = Sys.copy_in(at, b.bytes.view_of(), size)
+    at
+}
+
+priv fn read64(at: u64) -> u64 needs { Sys } {
+    let bytes: [u8; 8] = [0; 8]
+    let _ = Sys.copy_out(mut bytes, at, 8)
+    std.bytes.load_u64_le(bytes, 0)
+}
+
+priv fn text(s: str) -> u64 needs { Sys } {
+    let b = block_plain()
+    b.bytes.push_str(s)
+    b.bytes.push_byte(0)
+    b.put()
+}
+
+priv fn call(v: Vk, name: str) -> u64 needs { Sys, std.Unsafe } {
+    let spelled = text(name)
+    let at = Sys.a2(v.get, v.instance, spelled)
+    Sys.free(spelled)
+    at
+}
+
+priv fn good(code: i32, call: str) fails { Failed } { if code != 0 { fail Failed { call: call.clone(), code } } }
+
+/// Opens the first graphics device the driver offers. `layers`: with Khronos's validation.
+pub fn open(library: str, layers: bool) -> Vk needs { Sys, std.Unsafe } fails { Failed } {
+    let lib = provide { std.mem.Arena } {
+        Sys.dlopen(std.ffi.CStr.from_str(library) catch { std.Malformed { .. } => fail Failed { call: "library name", code: -1 } }, 2)
+    }
+    if lib == 0 { fail Failed { call: "dlopen", code: -1 } }
+    let get = Sys.dlsym(lib, c"vkGetInstanceProcAddr")
+    let v = Vk { get, instance: 0, physical: 0, device: 0, queue: 0, commands: 0, memory: [0; 32], timestamp_ns: 1.0, name: "" }
+    let app = block(0).p(text("atelier light tests")).n(1).p(text("none")).n(1).n(4206592).put()
+    let layer = block_plain().p(text("VK_LAYER_KHRONOS_validation")).put()
+    let count: u32 = if layers { 1 } else { 0 }
+    let info = block(1).n(0).p(app).n(count).p(layer).n(0).p(0).put()
+    let out = Sys.calloc(1, 64)
+    good(Sys.r3(call(v, "vkCreateInstance"), info, 0, out), "vkCreateInstance")?
+    v.instance = read64(out)
+    let one = block_plain().n(1).put()
+    good(Sys.r3(call(v, "vkEnumeratePhysicalDevices"), v.instance, one, out), "vkEnumeratePhysicalDevices")?
+    v.physical = read64(out)
+    let about = Sys.calloc(1, 1024)
+    Sys.v2(call(v, "vkGetPhysicalDeviceProperties"), v.physical, about)
+    let bytes: [u8; 1024] = [0; 1024]
+    let _ = Sys.copy_out(mut bytes, about, 1024)
+    let end = 20
+    while bytes[end] != 0 { end += 1 }
+    v.name = std.text.from_utf8_lossy(bytes[20..end])
+    v.timestamp_ns = std.f32.from_bits(std.bytes.load_u32_le(bytes, 296 + 424))
+    Sys.v2(call(v, "vkGetPhysicalDeviceMemoryProperties"), v.physical, about)
+    let _ = Sys.copy_out(mut bytes, about, 1024)
+    for i in 0..32u64 { v.memory[i] = std.bytes.load_u32_le(bytes, 4 + i * 8) }
+    let priority = block_plain().f(1.0).put()
+    let queue = block(2).n(0).n(0).n(1).p(priority).put()
+    let device = block(3).n(0).n(1).p(queue).n(0).p(0).n(0).p(0).p(0).put()
+    good(Sys.r4(call(v, "vkCreateDevice"), v.physical, device, 0, out), "vkCreateDevice")?
+    v.device = read64(out)
+    Sys.v4(call(v, "vkGetDeviceQueue"), v.device, 0, 0, out)
+    v.queue = read64(out)
+    good(Sys.r4(call(v, "vkCreateCommandPool"), v.device, block(39).n(2).n(0).put(), 0, out), "vkCreateCommandPool")?
+    v.commands = read64(out)
+    v
+}
+
+/// The `VkFormat`s a picture is drawn in: 8 bits a channel as shown, or whole numbers for comparing.
+pub const RGBA8: u32 = 37
+pub const RGBA32F: u32 = 109
+
+@derive(Copy)
+priv struct Buffer { handle: u64, mapped: u64 }
+
+pub struct Stage {
+    pub width: u32
+    pub height: u32
+    pixel: u64
+    globals: Buffer
+    back: Buffer
+    command: u64
+    fence: u64
+    queries: u64
+    picture: u64
+    begin: u64
+    submit: u64
+    rows: u64
+    pass: [u64; 8]
+}
+
+priv fn memory_for(v: Vk, needs_at: u64, want_all: [u32]) -> (u64, u32) needs { Sys } {
+    let bytes: [u8; 24] = [0; 24]
+    let _ = Sys.copy_out(mut bytes, needs_at, 24)
+    let kinds = std.bytes.load_u32_le(bytes, 16)
+    let kind: u32 = 0
+    for i in 0..32u32 {
+        let flags = v.memory[i.to_u64()]
+        if (kinds >> i & 1) == 1 && (flags & want_all[0]) == want_all[0] {
+            kind = i
+            break
+        }
+    }
+    (std.bytes.load_u64_le(bytes, 0), kind)
+}
+
+priv fn buffer(v: Vk, size: u64, usage: u32) -> Buffer needs { Sys, std.Unsafe } fails { Failed } {
+    let out = Sys.calloc(1, 64)
+    good(Sys.r4(call(v, "vkCreateBuffer"), v.device, block(12).n(0).p(size).n(usage).n(0).n(0).p(0).put(), 0, out), "vkCreateBuffer")?
+    let handle = read64(out)
+    let wants = Sys.calloc(1, 32)
+    Sys.v3(call(v, "vkGetBufferMemoryRequirements"), v.device, handle, wants)
+    let (bytes, kind) = memory_for(v, wants, [6])
+    good(Sys.r4(call(v, "vkAllocateMemory"), v.device, block(5).p(bytes).n(kind).put(), 0, out), "vkAllocateMemory")?
+    let memory = read64(out)
+    good(Sys.r4(call(v, "vkBindBufferMemory"), v.device, handle, memory, 0), "vkBindBufferMemory")?
+    good(Sys.r6(call(v, "vkMapMemory"), v.device, memory, 0, bytes, 0, out), "vkMapMemory")?
+    Buffer { handle, mapped: read64(out) }
+}
+
+priv fn image(v: Vk, width: u32, height: u32, format: u32, usage: u32) -> (u64, u64) needs { Sys, std.Unsafe } fails { Failed } {
+    let out = Sys.calloc(1, 64)
+    let info = block(14).n(0).n(1).n(format).n(width).n(height).n(1).n(1).n(1).n(1).n(0).n(usage).n(0).n(0).p(0).n(0).put()
+    good(Sys.r4(call(v, "vkCreateImage"), v.device, info, 0, out), "vkCreateImage")?
+    let handle = read64(out)
+    let wants = Sys.calloc(1, 32)
+    Sys.v3(call(v, "vkGetImageMemoryRequirements"), v.device, handle, wants)
+    let (bytes, kind) = memory_for(v, wants, [1])
+    good(Sys.r4(call(v, "vkAllocateMemory"), v.device, block(5).p(bytes).n(kind).put(), 0, out), "vkAllocateMemory")?
+    good(Sys.r4(call(v, "vkBindImageMemory"), v.device, handle, read64(out), 0), "vkBindImageMemory")?
+    let look = block(15).n(0).p(handle).n(1).n(format).n(0).n(0).n(0).n(0).n(1).n(0).n(1).n(0).n(1).put()
+    good(Sys.r4(call(v, "vkCreateImageView"), v.device, look, 0, out), "vkCreateImageView")?
+    (handle, read64(out))
+}
+
+priv fn module(v: Vk, code: [u8]) -> u64 needs { Sys, std.Unsafe } fails { Failed } {
+    let words = Sys.calloc(code.len() + 16, 1)
+    let _ = Sys.copy_in(words, code, code.len())
+    let out = Sys.calloc(1, 64)
+    good(Sys.r4(call(v, "vkCreateShaderModule"), v.device, block(16).n(0).p(code.len()).p(words).put(), 0, out), "vkCreateShaderModule")?
+    read64(out)
+}
+
+pub const GLOBALS_BYTES: u64 = 1824
+
+/// Tells the driver that `image` goes from one use to another.
+priv fn barrier(image: u64, from: u32, to: u32, old: u32, new: u32) -> u64 needs { Sys } {
+    block(45).n(from).n(to).n(old).n(new).n(std.u32.MAX).n(std.u32.MAX).p(image).n(1).n(0).n(1).n(0).n(1).put()
+}
+
+/// Makes everything to draw pictures of this size with this pair of shaders (SPIR-V).
+pub fn stage(v: Vk, width: u32, height: u32, format: u32, vertex: [u8], fragment: [u8]) -> Stage needs { Sys, std.Unsafe } fails { Failed } {
+    let d = v.device
+    let out = Sys.calloc(1, 64)
+    let pixel: u64 = if format == RGBA8 { 4 } else { 16 }
+    let globals = buffer(v, GLOBALS_BYTES, 16)?
+    let back = buffer(v, width.to_u64() * height.to_u64() * pixel, 2)?
+    // drawn to and copied from; and the picture before, copied to and read
+    let (picture, picture_view) = image(v, width, height, format, 17)?
+    let (before, before_view) = image(v, width, height, format, 6)?
+    good(Sys.r4(call(v, "vkCreateSampler"), d, block(31).n(0).n(1).n(1).n(0).n(2).n(2).n(2).f(0.0).n(0).f(1.0).n(0).n(0).f(0.0).f(0.0).n(0).n(0).put(), 0, out), "vkCreateSampler")?
+    let sampler = read64(out)
+    let color = block_plain().n(0).n(format).n(1).n(2).n(0).n(2).n(1).n(0).n(6).put()
+    let use = block_plain().n(0).n(2).put()
+    let sub = block_plain().n(0).n(0).n(0).p(0).n(1).p(use).p(0).p(0).n(0).p(0).put()
+    let after = block_plain().n(0).n(std.u32.MAX).n(1024).n(4096).n(256).n(2048).n(0).put()
+    good(Sys.r4(call(v, "vkCreateRenderPass"), d, block(38).n(0).n(1).p(color).n(1).p(sub).n(1).p(after).put(), 0, out), "vkCreateRenderPass")?
+    let render = read64(out)
+    let views = block_plain().p(picture_view).put()
+    good(Sys.r4(call(v, "vkCreateFramebuffer"), d, block(37).n(0).p(render).n(1).p(views).n(width).n(height).n(1).put(), 0, out), "vkCreateFramebuffer")?
+    let frame = read64(out)
+    let slots = block_plain().n(0).n(6).n(1).n(16).p(0).n(1).n(1).n(1).n(16).p(0).put()
+    good(Sys.r4(call(v, "vkCreateDescriptorSetLayout"), d, block(32).n(0).n(2).p(slots).put(), 0, out), "vkCreateDescriptorSetLayout")?
+    let sets = block_plain().p(read64(out)).put()
+    good(Sys.r4(call(v, "vkCreatePipelineLayout"), d, block(30).n(0).n(1).p(sets).n(0).p(0).put(), 0, out), "vkCreatePipelineLayout")?
+    let layout = read64(out)
+    let sizes = block_plain().n(6).n(1).n(1).n(1).put()
+    good(Sys.r4(call(v, "vkCreateDescriptorPool"), d, block(33).n(0).n(1).n(2).p(sizes).put(), 0, out), "vkCreateDescriptorPool")?
+    good(Sys.r3(call(v, "vkAllocateDescriptorSets"), d, block(34).p(read64(out)).n(1).p(sets).put(), out), "vkAllocateDescriptorSets")?
+    let set = read64(out)
+    let part = block_plain().p(globals.handle).p(0).p(GLOBALS_BYTES).put()
+    let look = block_plain().p(sampler).p(before_view).n(5).put()
+    let first = block(35).p(set).n(0).n(0).n(1).n(6).p(0).p(part).p(0)
+    let writes = first.n(35).p(0).p(set).n(1).n(0).n(1).n(1).p(look).p(0).p(0).put()
+    Sys.v5(call(v, "vkUpdateDescriptorSets"), d, 2, writes, 0, 0)
+    let main = text("main")
+    let (vert, frag) = (module(v, vertex)?, module(v, fragment)?)
+    let stages = block(18).n(0).n(1).p(vert).p(main).p(0).n(18).p(0).n(0).n(16).p(frag).p(main).p(0).put()
+    let input = block(19).n(0).n(0).p(0).n(0).p(0).put()
+    let shape = block(20).n(0).n(3).n(0).put()
+    let port = block_plain().f(0.0).f(0.0).f(width.to_f32()).f(height.to_f32()).f(0.0).f(1.0).put()
+    let cut = block_plain().n(0).n(0).n(width).n(height).put()
+    let ports = block(22).n(0).n(1).p(port).n(1).p(cut).put()
+    let raster = block(23).n(0).n(0).n(0).n(0).n(0).n(0).n(0).f(0.0).f(0.0).f(0.0).f(1.0).put()
+    let samples = block(24).n(0).n(1).n(0).f(1.0).p(0).n(0).n(0).put()
+    let mix = block_plain().n(0).n(1).n(0).n(0).n(1).n(0).n(0).n(15).put()
+    let blend = block(26).n(0).n(0).n(3).n(1).p(mix).f(0.0).f(0.0).f(0.0).f(0.0).put()
+    let pipe = block(28).n(0).n(2).p(stages).p(input).p(shape).p(0).p(ports).p(raster).p(samples).p(0).p(blend).p(0)
+    good(Sys.r6(call(v, "vkCreateGraphicsPipelines"), d, 0, 1, pipe.p(layout).p(render).n(0).p(0).n(0).put(), 0, out), "vkCreateGraphicsPipelines")?
+    let pipeline = read64(out)
+    good(Sys.r3(call(v, "vkAllocateCommandBuffers"), d, block(40).p(v.commands).n(0).n(1).put(), out), "vkAllocateCommandBuffers")?
+    let command = read64(out)
+    good(Sys.r4(call(v, "vkCreateFence"), d, block(8).n(0).put(), 0, out), "vkCreateFence")?
+    let fence = read64(out)
+    good(Sys.r4(call(v, "vkCreateQueryPool"), d, block(11).n(0).n(2).n(2).n(0).put(), 0, out), "vkCreateQueryPool")?
+    let queries = read64(out)
+    let clear = block_plain().n(0).n(0).n(0).n(0).put()
+    let begin_pass = block(43).p(render).p(frame).n(0).n(0).n(width).n(height).n(1).p(clear).put()
+    let bound = block_plain().p(set).put()
+    let to_copy = barrier(before, 32, 4096, 5, 7)
+    let from_none = barrier(before, 0, 4096, 0, 7)
+    let to_read = barrier(before, 4096, 32, 7, 5)
+    let blit = block_plain().n(1).n(0).n(0).n(1).n(0).n(0).n(0).n(1).n(0).n(0).n(1).n(0).n(0).n(0).n(width).n(height).n(1).put()
+    let region_at = block_plain().p(0).n(0).n(0).n(1).n(0).n(0).n(1).n(0).n(0).n(0).n(width).n(height).n(1).put()
+    let s = Stage {
+        width, height, pixel, globals, back, command, fence, queries, picture
+        begin: block(42).n(1).p(0).put()
+        submit: block(4).n(0).p(0).p(0).n(1).p(block_plain().p(command).put()).n(0).p(0).put()
+        rows: region_at
+        pass: [begin_pass, pipeline, layout, bound, before, to_copy, to_read, blit]
+    }
+    // the picture before starts black, ready to be read
+    let c = command
+    good(Sys.r2(call(v, "vkBeginCommandBuffer"), c, s.begin), "vkBeginCommandBuffer")?
+    Sys.v10(call(v, "vkCmdPipelineBarrier"), c, 1, 4096, 0, 0, 0, 0, 0, 1, from_none)
+    let whole = block_plain().n(1).n(0).n(1).n(0).n(1).put()
+    Sys.v6(call(v, "vkCmdClearColorImage"), c, before, 7, clear, 1, whole)
+    Sys.v10(call(v, "vkCmdPipelineBarrier"), c, 4096, 128, 0, 0, 0, 0, 0, 1, to_read)
+    good(Sys.r1(call(v, "vkEndCommandBuffer"), c), "vkEndCommandBuffer")?
+    run(v, s)?
+    s
+}
+
+priv fn run(v: Vk, s: Stage) needs { Sys, std.Unsafe } fails { Failed } {
+    good(Sys.r4(call(v, "vkQueueSubmit"), v.queue, 1, s.submit, s.fence), "vkQueueSubmit")?
+    let fence = block_plain().p(s.fence).put()
+    good(Sys.r5(call(v, "vkWaitForFences"), v.device, 1, fence, 1, std.u64.MAX), "vkWaitForFences")?
+    good(Sys.r3(call(v, "vkResetFences"), v.device, 1, fence), "vkResetFences")?
+    Sys.free(fence)
+}
+
+/// Draws one picture with these globals (1824 bytes, as the contract lays them out), keeps it as the picture before for
+/// the next one, and reads it back into `out`. Answers how long the drawing took, in milliseconds.
+pub fn draw(v: Vk, s: Stage, globals: [u8], mut out: [u8]) -> f64 needs { Sys, std.Unsafe } fails { Failed } {
+    let _ = Sys.copy_in(s.globals.mapped, globals, GLOBALS_BYTES)
+    let c = s.command
+    good(Sys.r2(call(v, "vkBeginCommandBuffer"), c, s.begin), "vkBeginCommandBuffer")?
+    Sys.v4(call(v, "vkCmdResetQueryPool"), c, s.queries, 0, 2)
+    Sys.v4(call(v, "vkCmdWriteTimestamp"), c, 1, s.queries, 0)
+    Sys.v3(call(v, "vkCmdBeginRenderPass"), c, s.pass[0], 0)
+    Sys.v3(call(v, "vkCmdBindPipeline"), c, 0, s.pass[1])
+    Sys.v8(call(v, "vkCmdBindDescriptorSets"), c, 0, s.pass[2], 0, 1, s.pass[3], 0, 0)
+    Sys.v5(call(v, "vkCmdDraw"), c, 3, 1, 0, 0)
+    Sys.r1(call(v, "vkCmdEndRenderPass"), c)
+    Sys.v4(call(v, "vkCmdWriteTimestamp"), c, 8192, s.queries, 1)
+    Sys.v6(call(v, "vkCmdCopyImageToBuffer"), c, s.picture, 6, s.back.handle, 1, s.rows)
+    Sys.v10(call(v, "vkCmdPipelineBarrier"), c, 128, 4096, 0, 0, 0, 0, 0, 1, s.pass[5])
+    Sys.v8(call(v, "vkCmdCopyImage"), c, s.picture, 6, s.pass[4], 7, 1, s.pass[7], 0)
+    Sys.v10(call(v, "vkCmdPipelineBarrier"), c, 4096, 128, 0, 0, 0, 0, 0, 1, s.pass[6])
+    good(Sys.r1(call(v, "vkEndCommandBuffer"), c), "vkEndCommandBuffer")?
+    run(v, s)?
+    let _ = Sys.copy_out(mut out, s.back.mapped, s.width.to_u64() * s.height.to_u64() * s.pixel)
+    let times = Sys.calloc(1, 16)
+    let _ = Sys.r8q(call(v, "vkGetQueryPoolResults"), v.device, s.queries, 0, 2, 16, times, 8, 3)
+    let took = read64(times + 8) - read64(times)
+    Sys.free(times)
+    took.to_f64() * v.timestamp_ns.to_f64() * 0.000001
+}

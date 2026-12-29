@@ -1,0 +1,95 @@
+/// The shader itself, on whatever Vulkan driver there is (Mesa's lavapipe will do). run.sh makes the SPIR-V for these.
+namespace light_tests.gpu_tests
+
+priv fn library() -> str needs { std.sys.Env } { std.sys.Env.var("ATELIER_VULKAN") ?? "libvulkan.so.1" }
+priv fn shader(name: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let dir = std.sys.Env.var("ATELIER_SPV") ?? "build/light"
+    std.sys.Fs.read("$dir/$name.spv")?
+}
+
+/// The furthest that the shader and light.shade are apart, as a share of how bright they are: on surfaces, and in the mist.
+priv fn parity(name: str) -> (f32, f32) needs { std.sys.Fs, std.sys.Env, std.Unsafe, light_tests.vk.Sys } fails { std.sys.IoError, light_tests.vk.Failed } {
+    let vk = light_tests.vk.open(library(), false)?
+    let stage = light_tests.vk.stage(vk, 128, 48, light_tests.vk.RGBA32F, shader("full")?, shader(name)?)?
+    let state = light_tests.scene.lit(8, 77.0, light_tests.scene.quiet())
+    let flat: [f32; 160] = [0.0; 160]
+    light.light_fill(state, mut flat)
+    let g = light_tests.scene.rows(state)
+    let bytes = std.bytes.Bytes.new()
+    light_tests.scene.globals(128, 48, 0, 77.0, light_tests.scene.quiet(), [[0.0; 4]; 48], flat, mut bytes)
+    let out: Vec<u8> = Vec.filled(128 * 48 * 16, 0)
+    let _ = light_tests.vk.draw(vk, stage, bytes.view_of(), mut out)?
+    let (surfaces, mist) = (0.0f32, 0.0f32)
+    for n in 0..1024u64 {
+        let r: [[f32; 4]; 6] = [[0.0; 4]; 6]
+        for i in 0..6u64 { for k in 0..4u64 {
+            r[i][k] = std.f32.from_bits(std.bytes.load_u32_le(out, ((n / 128 * 6 + i) * 128 + n % 128) * 16 + k * 4))
+        } }
+        let rd: [f32; 3] = [r[3][0], r[3][1], r[3][2]]
+        let c = light.shade.surface(g, [r[0][0], r[0][1], r[0][2]], [r[1][0], r[1][1], r[1][2]], [r[2][0], r[2][1], r[2][2]], rd, r[0][3], r[1][3], r[2][3])
+        let b = light.shade.background(g, rd)
+        for k in 0..3u64 {
+            surfaces = surfaces.max((c[k] - r[4][k]).abs() / (0.05 + c[k]))
+            mist = mist.max((b[k] - r[5][k]).abs() / (0.05 + b[k]))
+        }
+    }
+    (surfaces, mist)
+}
+
+priv fn same(name: str, most: f32) needs { std.Unsafe, std.sys.Fs, std.sys.Env, light_tests.vk.Sys } {
+    let trouble = ""
+    let (surfaces, mist): (f32, f32) = parity(name) catch {
+        std.sys.IoError { path, .. } => { trouble = "no $path: tests/light/run.sh makes it"; (0.0, 0.0) }
+        light_tests.vk.Failed { call, code } => { trouble = "Vulkan: $call answered $code"; (0.0, 0.0) }
+    }
+    assert trouble == ""
+    assert surfaces < most
+    assert mist < most
+}
+
+test "the shader and its mirror in Blood give the same light" {
+    provide { std.Unsafe } { provide { std.sys.Host, light_tests.vk.Sys } { same("parity", 0.01) } }
+}
+
+test "with 16-bit numbers, as a phone works it out, it is still the same light" {
+    provide { std.Unsafe } { provide { std.sys.Host, light_tests.vk.Sys } { same("parity16", 0.05) } }
+}
+
+/// Four fractals of 40 seconds each (the stand-ins), with the balance told what was drawn as the engine should tell it.
+priv fn frames() -> (light_tests.measure.Colours, f64) needs { std.sys.Fs, std.sys.Env, std.Unsafe, light_tests.vk.Sys } fails { std.sys.IoError, light_tests.vk.Failed } {
+    let vk = light_tests.vk.open(library(), false)?
+    let stage = light_tests.vk.stage(vk, 48, 104, light_tests.vk.RGBA8, shader("full")?, shader("standin")?)?
+    let state = light.light_reset(21)
+    let sense = light_tests.scene.quiet()
+    let flat: [f32; 160] = [0.0; 160]
+    let bytes = std.bytes.Bytes.new()
+    let out: Vec<u8> = Vec.filled(48 * 104 * 4, 0)
+    let sum = light_tests.measure.Sum.new()
+    for i in 0..300u64 {
+        let time = i.to_f64()
+        light.light_update(mut state, light.LightInputs { time, sense, render_scale: 0.5 })
+        light.light_fill(state, mut flat)
+        light_tests.scene.globals(48, 104, i, time, sense, light_tests.scene.shapes([], time, light_tests.scene.EPOCH), flat, mut bytes)
+        let _ = light_tests.vk.draw(vk, stage, bytes.view_of(), mut out)?
+        let c = light_tests.measure.colours(out, 1)
+        light.light_observe(mut state, [c.shown[0].to_f32(), c.shown[1].to_f32(), c.shown[2].to_f32()], 1.0)
+        sum.add(c)
+    }
+    (sum.mean(), sum.least)
+}
+
+test "300 drawn frames: as much red, green and blue, each frame colourful, nothing blown out" {
+    provide { std.Unsafe } { provide { std.sys.Host, light_tests.vk.Sys } {
+        let trouble = ""
+        let nothing = light_tests.measure.Sum.new()
+        let (mean, palest): (light_tests.measure.Colours, f64) = frames() catch {
+            std.sys.IoError { path, .. } => { trouble = "no $path: tests/light/run.sh makes it"; (nothing.mean(), 0.0) }
+            light_tests.vk.Failed { call, code } => { trouble = "Vulkan: $call answered $code"; (nothing.mean(), 0.0) }
+        }
+        assert trouble == ""
+        assert light_tests.measure.bias(mean.shown) < 0.04
+        assert mean.chroma > 22.0
+        assert palest > 12.0
+        assert mean.blown < 0.01
+    } }
+}

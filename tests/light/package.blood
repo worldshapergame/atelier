@@ -1,0 +1,11 @@
+/// The tests of the light, and a renderer that draws frames with it on a software Vulkan driver.
+Package {
+    name: "light_tests"
+    entry: "light_tests.frames.main"
+    deps: [Dep { name: "light" }]
+    caps: [.Fs, .Stdio, .Env, .Clock]
+    test_caps: [.Fs, .Env]
+    ffi: Ffi {
+        symbols: ["dlopen", "dlsym", "calloc", "free", "memcpy", "memmove", "@indirect"]
+    }
+}

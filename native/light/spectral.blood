@@ -1,0 +1,35 @@
+/// Light by wavelength, from Specter's crates/specter-core/src/spectral.rs (MIT): eight fixed wavelengths, all light told as
+/// a share of daylight (CIE D65) at the same one, so white is eight ones.
+namespace light.spectral
+
+/// In nanometres.
+pub const WAVELENGTHS: [f32; 8] = [417.5, 437.0, 463.5, 500.5, 542.5, 586.5, 620.0, 660.0]
+
+/// How much of each makes red, green and blue (linear, as sRGB has them).
+pub const TO_RED: [f32; 8] = [0.01863, 0.04345, -0.00924, -0.29259, -0.14964, 0.60742, 0.62056, 0.16141]
+pub const TO_GREEN: [f32; 8] = [-0.01591, -0.04339, -0.01728, 0.26792, 0.66945, 0.19120, -0.03549, -0.01650]
+pub const TO_BLUE: [f32; 8] = [0.11377, 0.34914, 0.55272, 0.11049, -0.08432, -0.03156, -0.00955, -0.00069]
+
+/// How many times slower light is in window glass at each (soda-lime, Rubin 1985: Specter's WINDOW).
+pub const GLASS: [f32; 8] = [1.53518, 1.53314, 1.53076, 1.52802, 1.52553, 1.52343, 1.52209, 1.52072]
+
+/// How bright an eye finds light of this red, green and blue.
+pub fn brightness(c: [f32; 3]) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+
+pub fn color(bands: [f32; 8]) -> [f32; 3] {
+    let c: [f32; 3] = [0.0; 3]
+    for i in 0..8u64 {
+        c[0] += TO_RED[i] * bands[i]
+        c[1] += TO_GREEN[i] * bands[i]
+        c[2] += TO_BLUE[i] * bands[i]
+    }
+    c
+}
+
+/// How many times slower light is at each wavelength in a clear solid that slows it `eta` times at 542.5 nm: its colours
+/// part as window glass's do (Specter's solidIndex), `apart` times as far.
+pub fn dispersed(eta: f32, apart: f32) -> [f32; 8] {
+    let n: [f32; 8] = [0.0; 8]
+    for i in 0..8u64 { n[i] = 1.0 + (eta - 1.0) * (1.0 + apart * ((GLASS[i] - 1.0) / (GLASS[4] - 1.0) - 1.0)) }
+    n
+}
