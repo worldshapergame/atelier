@@ -35,10 +35,14 @@ vec3 picture(vec2 px, int job, uint i) {
     float t = 0.0;
     int steps = 0, levels0 = fracLevels;
     bool hit = false;
+    float more = gLight[1].z > 0.0 ? gLight[1].z : 1.0, before = 0.0, went = 0.0;      // part A goes 1.35 times as far, as long as the free balls touch each other. A quarter as far finds nearly every wall
     for (; steps < int(gMeta.y); steps++) {
         float foot = max(t, 1e-3) * footAngle(), d = mapFractal(rd * t, foot);
+        if (more > 1.0 && went > 0.0 && d + before < went) { t += before - went; went = 0.0; more = 1.0; continue; }
         if (d < 0.5 * foot) { hit = true; break; }
-        t += d;
+        before = d;
+        went = d * more;
+        t += went;
         if (t > 40.0) break;
     }
     bool gaveUp = !hit && t <= 40.0;
