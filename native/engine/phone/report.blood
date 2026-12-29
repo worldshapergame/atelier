@@ -1,0 +1,59 @@
+/// The text behind "Copy report": only what was really measured.
+namespace engine
+
+priv fn round(x: f32, digits: u32) -> str {
+    let ten = if digits == 0 { 1.0f64 } else if digits == 1 { 10.0 } else { 100.0 }
+    let n = (std.f64.max(x.to_f64(), 0.0) * ten + 0.5).to_u64()
+    if digits == 0 { return "$n" }
+    let whole = n / ten.to_u64()
+    let rest = n % ten.to_u64()
+    if digits == 2 && rest < 10 { "$whole.0$rest" } else { "$whole.$rest" }
+}
+
+priv fn times(name: str, s: core.Spread) -> str {
+    if s.count == 0 { return "$name: not measured\n" }
+    "$name: usual ${round(s.half, 2)} ms, slowest 5 % ${round(s.p95, 2)}, slowest 1 % ${round(s.p99, 2)}, worst ${round(s.worst, 1)}\n"
+}
+
+/// Megabytes that the app has in memory now, and the most it had.
+priv fn memory() -> (u64, u64) needs { std.sys.Fs } {
+    let now = 0u64
+    let most = 0u64
+    let bytes = std.sys.Fs.read("/proc/self/status") catch { _ => { return (0, 0) } }
+    let text = std.text.from_utf8_lossy(bytes)
+    for line in text.lines() {
+        let digits = 0u64
+        for b in std.bytes.of_str(line) { if b >= 48 && b <= 57 { digits = digits * 10 + (b - 48).to_u64() } }
+        if line.starts_with("VmRSS:") { now = digits / 1024 }
+        if line.starts_with("VmHWM:") { most = digits / 1024 }
+    }
+    (now, most)
+}
+
+pub fn Phone.report(p: Phone) -> str needs { std.sys.Fs } {
+    let s = p.studio
+    let gap = s.measured.gap.spread()
+    let fps = if gap.mean > 0.0 { 1000.0 / gap.mean } else { 0.0 }
+    let out = "ATELIER ${core.VERSION}\n${p.model}, ${p.system}\n${s.gpu.name}\n\n"
+    out.push("Mode: ${if s.numbers.dream { "Dream" } else { "Fractal" }}\n")
+    out.push("Pictures a second: ${round(fps, 1)} (screen: ${round((1.0 / s.clock.beat).to_f32(), 0)})\n")
+    out.push("Refreshes without a new picture: ${s.measured.missed} of ${p.pictures}\n")
+    out.push(times("Between two pictures", gap))
+    out.push(times("Graphics chip, rays", s.measured.march.spread()))
+    out.push(times("Graphics chip, movement", s.measured.help.spread()))
+    out.push(times("Graphics chip, last step", s.measured.last.spread()))
+    out.push(times("Processor", s.measured.cpu.spread()))
+    for c in s.canvases {
+        if !c.open { continue }
+        let size = inner_size(c, s.governor.scale)
+        out.push("Calculated ${size.0} x ${size.1}, shown ${c.out_width} x ${c.out_height} on ${c.width} x ${c.height}\n")
+    }
+    out.push("Scale ${round(s.governor.scale, 2)}, most steps ${round(s.governor.steps, 0)}\n")
+    let m = memory()
+    out.push("Memory: ${m.0} MB, most ${m.1} MB; pictures on the chip ${s.gpu.taken / 1048576} MB\n")
+    out.push(if p.warm > 0.0 { "Warmth: ${round(p.warm, 2)} (1 = the phone slows down)\n" } else { "Warmth: the phone does not say\n" })
+    out.push(if p.hurry.session != 0 { "Asking for speed: ${p.hurry.told} times, ${p.hurry.refused} refused\n" } else { "Asking for speed: not possible on this phone\n" })
+    out.push("Seed: ${s.seed}, time ${round(s.clock.seconds.to_f32(), 0)} s\n")
+    if p.failed != "" { out.push("Problem: ${p.failed}\n") }
+    out
+}

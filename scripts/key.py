@@ -58,3 +58,10 @@ def make():
     size = (n.bit_length() + 7) // 8
     signed = pow(int.from_bytes(b'\0\1' + b'\xff' * (size - len(digest) - 3) + b'\0' + digest, 'big'), d, n).to_bytes(size, 'big')
     return private, der(0x30, body, sha, der(3, b'\0', signed))
+
+
+if __name__ == '__main__':                       # key.py <private key> <certificate>
+    import sys
+    for file, data in zip(sys.argv[1:3], make()):
+        with open(file, 'wb') as f:
+            f.write(data)

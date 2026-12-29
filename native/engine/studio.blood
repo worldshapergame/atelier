@@ -3,13 +3,14 @@ namespace engine
 
 pub struct Studio {
     pub gpu: Gpu
-    pub canvases: [Canvas; 3]
+    pub canvases: [Canvas; 4]
     pub numbers: Numbers
     pub clock: core.Clock
     pub governor: core.Governor
     pub part: f32                       // size of the shown picture, 1 = the whole window
     pub seed: u32
     pub measured: Measured
+    pub took: Took                      // the newest measured picture
     priv shape: fractal.FractalState
     priv lit: light.LightState
     priv senses: u64
@@ -30,13 +31,14 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
     let gpu = Gpu.open(window, checked)?
     gpu.make_pipes(code)?
     Studio {
-        gpu, canvases: [no_canvas(); 3]
+        gpu, canvases: [no_canvas(); 4]
         numbers: Numbers {
             time: 0.0, step: 0.0, steps: limits.steps, scale: 0.0, dream: false, place: (0.0, 0.0), detail: 0.5, sharp: 1.0
             sense: [0.0f32; 96], fractal: [0.0f32; 192], light: [0.0f32; 160], dreams: [0.0f32; 32]
         }
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
         measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
+        took: Took { known: false, march: 0.0, help: 0.0, last: 0.0, pixels: 0.0, window: 0.0, canvas: 0 }
         shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, dream: Dream.new(seed)
     }
 }
@@ -70,16 +72,23 @@ pub fn Studio.draw(mut s: Studio, index: u64, wait: bool) needs { std.Unsafe, Vk
     s.numbers.scale = s.governor.scale
     s.numbers.steps = s.governor.steps
     let took = s.gpu.picture(mut s.canvases[index], index, s.numbers, wait)?
+    s.took = took
     if took.known {
         s.measured.march.add(took.march)
         s.measured.help.add(took.help)
         s.measured.last.add(took.last)
-        if !s.numbers.dream || took.march > 0.0 { s.governor.learn(took.march, took.help + took.last, took.pixels, took.window, (s.clock.beat * 1000.0).to_f32()) }
+        s.governor.learn(took.march, took.help + took.last, took.pixels, took.window, (s.clock.beat * 1000.0).to_f32())
     }
 }
 
+/// Starts the statistics and the size of the picture anew, for example after a change of the mode.
+pub fn Studio.forget(mut s: Studio) {
+    s.measured = Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
+    s.governor = core.Governor.new(s.governor.limits)
+}
+
 pub fn Studio.close(move s: Studio) needs { std.Unsafe, LibC, VkCall } {
-    for i in 0..3 { if s.canvases[i].open { s.gpu.close_canvas(mut s.canvases[i]) } }
+    for i in 0..SURFACES { if s.canvases[i].open { s.gpu.close_canvas(mut s.canvases[i]) } }
     let gpu = move s.gpu
     (move gpu).close()
 }

@@ -1,0 +1,121 @@
+package com.brainiac.atelier
+
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import android.util.Log
+import android.view.Choreographer
+import android.view.Surface
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The one thread that makes pictures. The wallpaper and the window of the app hand their surfaces to it, and the clock of the screen wakes it.
+ * It sleeps while nobody can see a picture. All thinking is done by the engine in Blood.
+ */
+object Painter : Choreographer.FrameCallback {
+    private class Place(val surface: Surface, val width: Int, val height: Int)
+
+    private val thread = HandlerThread("pictures", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val hand = Handler(thread.looper)
+    private val places = arrayOfNulls<Place>(4)
+    private val taken = BooleanArray(4)
+    private val seen = BooleanArray(4)
+    private lateinit var app: Context
+    private var handle = 0L
+    private var beating = false
+    private var feeling = false
+    private var broken = 0
+
+    fun begin(context: Context) { app = context.applicationContext }
+
+    /** A free place for a surface, -1 if there is none. */
+    @Synchronized fun take(): Int = taken.indexOfFirst { !it }.also { if (it >= 0) taken[it] = true }
+    @Synchronized private fun give(place: Int) { taken[place] = false }
+
+    fun leave(place: Int) { if (place >= 0) wait { drop(place); see(place, false); give(place) } }
+
+    fun surface(place: Int, surface: Surface, width: Int, height: Int) {
+        if (place >= 0) wait { places[place] = Place(surface, width, height); show(place); beat() }
+    }
+
+    /** Comes back when the engine really let go of the surface: Android takes it away right after this. */
+    fun gone(place: Int) { if (place >= 0) wait { drop(place) } }
+
+    fun visible(place: Int, yes: Boolean) { if (place >= 0) hand.post { see(place, yes) } }
+
+    fun mode() = hand.post { if (handle != 0L) Native.mode(handle, dream(app)) }
+
+    /** The report goes to [then] on the thread of the pictures. */
+    fun report(then: (String) -> Unit) { hand.post { then(if (handle != 0L) Native.report(handle) ?: "" else "") } }
+
+    private fun wait(work: () -> Unit) {
+        val done = CountDownLatch(1)
+        hand.post { try { work() } finally { done.countDown() } }
+        if (!done.await(4, TimeUnit.SECONDS)) Log.e("atelier", "the thread of the pictures hangs")
+    }
+
+    private fun drop(place: Int) {
+        places[place] = null
+        if (handle != 0L) Native.window(handle, place, null, 0, 0)
+    }
+
+    private fun show(place: Int) {
+        val p = places[place] ?: return
+        if (handle == 0L) open()
+        if (handle != 0L && p.surface.isValid) check(Native.window(handle, place, p.surface, p.width, p.height))
+    }
+
+    private fun see(place: Int, yes: Boolean) {
+        seen[place] = yes
+        if (handle != 0L) Native.look(handle, place, yes)
+        beat()
+    }
+
+    private fun open() {
+        handle = Native.open(app.assets, (System.currentTimeMillis() / 1000).toInt())
+        if (handle == 0L) return
+        Native.mode(handle, dream(app))
+        for (i in seen.indices) Native.look(handle, i, seen[i])
+    }
+
+    /** Starts or stops the clock and the senses, so that a hidden wallpaper costs nothing. */
+    private fun beat() {
+        val wanted = handle != 0L && places.indices.any { seen[it] && places[it] != null }
+        if (wanted && !feeling) {
+            feeling = true
+            Native.feel(handle, Senses.start(app))
+        } else if (!wanted && feeling) {
+            feeling = false
+            if (handle != 0L) Native.feel(handle, 0)
+            Senses.stop()
+        }
+        if (wanted && !beating) { beating = true; Choreographer.getInstance().postFrameCallback(this) }
+        if (!wanted && beating) { beating = false; Choreographer.getInstance().removeFrameCallback(this) }
+    }
+
+    override fun doFrame(nanos: Long) {
+        if (!beating) return
+        Choreographer.getInstance().postFrameCallback(this)
+        check(Native.frame(handle, nanos))
+    }
+
+    /** The engine says 0 when something broke, for example when Android took the chip away. Then everything starts anew after a moment, and later again. */
+    private fun check(good: Int) {
+        if (good != 0) return
+        val old = handle
+        broken++
+        Log.e("atelier", "the engine stopped, start number ${broken + 1}")
+        handle = 0
+        beat()
+        Native.close(old)
+        hand.postDelayed({
+            if (handle == 0L) { places.indices.forEach { show(it) }; beat() }
+        }, minOf(1000L * broken, 30_000L))
+    }
+}
+
+private const val KEPT = "atelier"
+fun dream(context: Context) = context.getSharedPreferences(KEPT, Context.MODE_PRIVATE).getBoolean("dream", false)
+fun dream(context: Context, yes: Boolean) { context.getSharedPreferences(KEPT, Context.MODE_PRIVATE).edit().putBoolean("dream", yes).apply(); Painter.mode() }

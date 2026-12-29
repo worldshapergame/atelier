@@ -1,0 +1,111 @@
+/// What the engine takes from Android: the window, the files in the app, the log, the speed of the chip and the warmth of the phone.
+/// Every function is found by its name when the app starts, because some of them only exist on newer phones. 0: this phone does not have it.
+namespace engine
+
+pub extern service Droid {
+    @indirect fn q_(fp: u64) -> u64
+    @indirect fn i_(fp: u64) -> i32
+    @indirect fn q_q(fp: u64, a: u64) -> u64
+    @indirect fn q_qq(fp: u64, a: u64, b: u64) -> u64
+    @indirect fn q_qsd(fp: u64, a: u64, name: std.ffi.CStr, mode: i32) -> u64
+    @indirect fn q_qqqq(fp: u64, a: u64, b: u64, c: u64, d: i64) -> u64
+    @indirect fn v_q(fp: u64, a: u64)
+    @indirect fn i_qfb(fp: u64, a: u64, b: f32, c: i8) -> i32
+    @indirect fn i_dsq(fp: u64, a: i32, b: std.ffi.CStr, c: u64) -> i32
+    @indirect fn i_sq(fp: u64, a: std.ffi.CStr, b: u64) -> i32
+    @indirect fn i_qq(fp: u64, a: u64, b: u64) -> i32
+    @indirect fn v_qi(fp: u64, a: u64, b: i64)
+    @indirect fn i_qi(fp: u64, a: u64, b: i64) -> i32
+    @indirect fn i_q(fp: u64, a: u64) -> i32
+    @indirect fn f_qd(fp: u64, a: u64, b: i32) -> f32
+}
+
+@derive(Copy)
+pub struct Android {
+    pub log: u64, pub property: u64, pub thread: u64
+    pub window: u64, pub drop_window: u64, pub rate: u64
+    pub assets: u64, pub open: u64, pub bytes: u64, pub length: u64, pub close: u64
+    // how fast the chip should run: Android 13, with the time of the graphics chip since 15
+    pub hint: u64, pub hint_open: u64, pub hint_told: u64, pub hint_told_work: u64
+    pub work: u64, pub work_start: u64, pub work_all: u64, pub work_cpu: u64, pub work_gpu: u64
+    pub thermal: u64, pub headroom: u64, pub warmth: u64
+}
+
+pub fn Android.find() -> Android needs { LibC } {
+    let a = LibC.dlopen(c"libandroid.so", 2)
+    let l = LibC.dlopen(c"liblog.so", 2)
+    let c = LibC.dlopen(c"libc.so", 2)
+    Android {
+        log: LibC.dlsym(l, c"__android_log_write"), property: LibC.dlsym(c, c"__system_property_get"), thread: LibC.dlsym(c, c"gettid")
+        window: LibC.dlsym(a, c"ANativeWindow_fromSurface"), drop_window: LibC.dlsym(a, c"ANativeWindow_release"), rate: LibC.dlsym(a, c"ANativeWindow_setFrameRate")
+        assets: LibC.dlsym(a, c"AAssetManager_fromJava"), open: LibC.dlsym(a, c"AAssetManager_open"), bytes: LibC.dlsym(a, c"AAsset_getBuffer"), length: LibC.dlsym(a, c"AAsset_getLength64"), close: LibC.dlsym(a, c"AAsset_close")
+        hint: LibC.dlsym(a, c"APerformanceHint_getManager"), hint_open: LibC.dlsym(a, c"APerformanceHint_createSession"), hint_told: LibC.dlsym(a, c"APerformanceHint_reportActualWorkDuration"), hint_told_work: LibC.dlsym(a, c"APerformanceHint_reportActualWorkDuration2")
+        work: LibC.dlsym(a, c"AWorkDuration_create"), work_start: LibC.dlsym(a, c"AWorkDuration_setWorkPeriodStartTimestampNanos"), work_all: LibC.dlsym(a, c"AWorkDuration_setActualTotalDurationNanos")
+        work_cpu: LibC.dlsym(a, c"AWorkDuration_setActualCpuDurationNanos"), work_gpu: LibC.dlsym(a, c"AWorkDuration_setActualGpuDurationNanos")
+        thermal: LibC.dlsym(a, c"AThermal_acquireManager"), headroom: LibC.dlsym(a, c"AThermal_getThermalHeadroom"), warmth: LibC.dlsym(a, c"AThermal_getCurrentThermalStatus")
+    }
+}
+
+/// Copies a text to where C can read it.
+pub fn Pad.text(mut p: Pad, text: str) -> u64 needs { std.Unsafe } {
+    let bytes = std.bytes.of_str(text)
+    let at = p.room(bytes.len() + 1)
+    for i in 0..bytes.len() { poke<u8>(at + i, bytes[i]) }
+    at
+}
+
+/// A line for logcat.
+pub fn Android.say(a: Android, mut p: Pad, text: str) needs { std.Unsafe, Droid } {
+    if a.log != 0 { let _ = Droid.i_dsq(a.log, 4, c"atelier", p.text(text)) }
+}
+
+/// What the phone says about itself, for example its model.
+pub fn Android.about(a: Android, mut p: Pad, name: std.ffi.CStr) -> str needs { std.Unsafe, Droid } {
+    if a.property == 0 { return "?" }
+    let at = p.room(96)
+    let _ = Droid.i_sq(a.property, name, at)
+    text_at(at, 92)
+}
+
+/// A file from the app. Empty if there is none.
+pub fn Android.asset(a: Android, manager: u64, name: std.ffi.CStr) -> Vec<u8> needs { std.Unsafe, Droid } {
+    let out: Vec<u8> = []
+    let file = Droid.q_qsd(a.open, manager, name, 3)
+    if file == 0 { return out }
+    let n = Droid.q_q(a.length, file)
+    let from = std.ffi.Ptr.from_raw<u8>(Droid.q_q(a.bytes, file))
+    out.reserve(n)
+    for i in 0..n { out.push(from.read_at(i)) }
+    Droid.v_q(a.close, file)
+    out
+}
+
+/// Asks Android for a graphics chip that is fast enough: after each picture it hears how long it should have taken and how long it took.
+/// Without this the chip gets slower as soon as pictures are ready early, and the picture would have to get smaller for no reason.
+@derive(Copy)
+pub struct Hurry { pub session: u64, priv work: u64, priv failed: bool, pub told: u64, pub refused: u64 }
+
+pub const SHOULD_TAKE: i64 = 6_000_000  // nanoseconds of the 8.3 million that a picture has
+
+pub fn Hurry.new() -> Hurry { Hurry { session: 0, work: 0, failed: false, told: 0, refused: 0 } }
+
+pub fn Hurry.tell(mut h: Hurry, a: Android, mut p: Pad, start: i64, cpu: i64, gpu: i64) needs { std.Unsafe, Droid } {
+    if h.failed || a.hint == 0 || a.hint_open == 0 || a.hint_told == 0 || a.thread == 0 || gpu <= 0 { return }
+    if h.session == 0 {
+        let manager = Droid.q_(a.hint)
+        let me = p.put<i32>(Droid.i_(a.thread))
+        if manager != 0 { h.session = Droid.q_qqqq(a.hint_open, manager, me, 1, SHOULD_TAKE) }
+        if h.session == 0 { h.failed = true; return }
+        if a.hint_told_work != 0 && a.work != 0 && a.work_start != 0 && a.work_all != 0 && a.work_cpu != 0 && a.work_gpu != 0 { h.work = Droid.q_(a.work) }
+    }
+    let c = std.num.max(cpu, 1)
+    let wrong = if h.work != 0 {
+        Droid.v_qi(a.work_start, h.work, start)
+        Droid.v_qi(a.work_all, h.work, c + gpu)
+        Droid.v_qi(a.work_cpu, h.work, c)
+        Droid.v_qi(a.work_gpu, h.work, gpu)
+        Droid.i_qq(a.hint_told_work, h.session, h.work)
+    } else { Droid.i_qi(a.hint_told, h.session, c + gpu) }
+    h.told += 1
+    if wrong != 0 { h.refused += 1 }
+}

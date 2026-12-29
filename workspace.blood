@@ -1,4 +1,4 @@
-// A part that does not exist yet has a stand-in of the engine in its place. `tools/build.blood` changes the line as soon as the real folder is there.
+// A part that does not exist yet has a stand-in of the engine in its place. When the real folder comes, its line changes here, for example to "native/fractal".
 Workspace {
     toolchain: "0.0.26"
     members: [
@@ -7,5 +7,6 @@ Workspace {
         "native/engine/standin/fractal"
         "native/engine/standin/light"
         "native/engine/standin/senses"
+        "tools/build"
     ]
 }

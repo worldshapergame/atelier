@@ -4,7 +4,7 @@ namespace engine
 pub const SLOTS: u64 = 2                // pictures that are on their way at the same time
 pub const STAMPS: u64 = 8               // clock readings in one picture
 pub const NUMBERS: u64 = 4096           // bytes for the numbers of one picture on one canvas
-pub const SURFACES: u64 = 3             // home screen, lock screen and the preview may live at the same time
+pub const SURFACES: u64 = 4             // home screen, lock screen, the preview of Android and our own window may live at the same time
 pub const PAIRS: u64 = 2                // two of each remembered picture: the one before, and the new one
 
 @derive(Copy) pub struct Slot { pub commands: u64, pub done: u64, pub busy: bool, pub stamped: u64, pub pixels: f32, pub window: f32, pub canvas: u64 }
