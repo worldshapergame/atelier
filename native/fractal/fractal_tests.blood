@@ -176,7 +176,7 @@ test "each way begins exactly where the one before ends, also in endless rooms" 
     let torn = ""
     let rooms: u32 = 0
     let before: Option<Way.Plan> = .None
-    for _ in 0..5 {
+    for _ in 0..16 {
         while p.waiting == 0 {
             if p.last.shuns() & ROOMS == 0 {
                 p.lead = ROOMS
@@ -193,6 +193,7 @@ test "each way begins exactly where the one before ends, also in endless rooms" 
             if far > 0.03 { torn.push(" ${v.from.name()} > ${v.to.name()} > ${w.to.name()}: $far, levels ${a[13]} ${b[13]} trust ${a[12]} ${b[12]} away ${a[21]} ${b[21]} radius ${a[20]} ${b[20]} stone ${a[16]} ${b[16]} round ${a[19]} ${b[19]} level ${a[14]} ${b[14]} kinds ${a[15]} ${b[15]};") }
         }
         before = .Some(w)
+        if w.from.endless() { break }       // it has been in rooms and out again
     }
     assert rooms >= 1
     assert torn == ""

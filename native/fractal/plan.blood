@@ -23,7 +23,7 @@ priv const DOUBT: f32 = 0.2
 /// How many ways it tries to get to a good fractal.
 priv const WAYS: u32 = 3
 priv const FITS: u32 = 6        // and into rooms or out of them, each time with another size
-priv const WAY_TRUST_RAYS: u32 = 14
+priv const WAY_TRUST_RAYS: u32 = 20
 
 @derive(Copy, Eq, Show)
 pub enum Stage { Dream, Size, Trust, View, Way, WayTrust, WayLook, Pace }
@@ -64,7 +64,7 @@ pub struct Planner {
     priv reach: f32
     priv i: u32
     priv place: u32
-    pub change: [f32; 33]   // how much the picture changes at each 32nd of the way
+    pub change: [f32; 65]   // how much the picture changes at each 64th of the way
     priv mud: u32           // rays there that never came to an end
     priv tight: u32         // and those that met the end of the free room around the eye at once
     priv met: u32           // and those that met something
@@ -87,7 +87,7 @@ pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 8], stage: .Dream, last: first, ready: [way; 2], waiting: 0
         lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1, felt: UNTOUCHED, hint: BLIND, spent: [0; 8], down: false, again: 0, dream: first, way, past: way, walked: false, returns: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
-        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 33], mud: 0, tight: 0, met: 0, looked: 40_000
+        trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000
     }
 }
 
@@ -245,9 +245,9 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             let other = p.g
             p.way.write(b, p.touch(b), mut other)
             p.write(a)
-            let (x, y) = ((p.place % 4).to_f32() / 3.0 - 0.5, (p.place / 4).to_f32() / 5.0 - 0.5)
+            let (x, y) = ((p.place % 4).to_f32() / 3.0 - 0.5, (p.place / 4).to_f32() / 4.0 - 0.5)
             let rd = v3(x * 0.5, y * 1.1, 1.0).unit()
-            let (now, then) = (march(p.g, rd, 0.003, 128), march(other, rd, 0.003, 128))
+            let (now, then) = (march(p.g, rd, 0.0009, 160), march(other, rd, 0.0009, 160))
             // how much nearer or farther it is, and how far the eye goes past it
             let far = std.f32.log2(now.t.max(0.01) / then.t.max(0.01)).abs().min(0.5)
             let go = v3(other[3] - p.g[3], other[7] - p.g[7], other[11] - p.g[11]).len() * ZOOM / now.t.max(0.1)
@@ -257,13 +257,13 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             if now.hit { p.met += 1 }
             p.place += 1
             if p.place < PACE_RAYS { return }
-            if p.mud > PACE_RAYS / 3 || p.tight > PACE_RAYS * 2 / 3 || p.met < PACE_RAYS / 8 { return p.other_way() }
+            if p.mud > PACE_RAYS / 5 || p.tight > PACE_RAYS * 2 / 3 || p.met < PACE_RAYS / 8 { return p.other_way() }
             p.place = 0
             p.mud = 0
             p.met = 0
             p.tight = 0
             p.i += 1
-            if p.i > 32 {
+            if p.i > 64 {
                 p.way.even(p.change)
                 p.keep()
             }
@@ -352,13 +352,13 @@ priv fn Planner.start_places(mut p: Planner) {
     p.next_place()
 }
 
-/// Two moments close together around a 32nd of the way.
+/// Two moments close together around a 64th of the way.
 priv fn Planner.pair_of(p: Planner, i: u32) -> (f32, f32) {
-    let u = i.to_f32() / 32.0
+    let u = i.to_f32() / 64.0
     ((u - 0.0006).max(0.0), (u + 0.0006).min(1.0))
 }
 /// How many rays look at each of them.
-priv const PACE_RAYS: u32 = 24
+priv const PACE_RAYS: u32 = 20
 
 /// Last it measures how much the picture changes at each part of the way, so that it can go there faster or slower. No part of it may be mud or empty.
 priv fn Planner.start_pace(mut p: Planner) {
@@ -368,7 +368,7 @@ priv fn Planner.start_pace(mut p: Planner) {
     p.mud = 0
     p.met = 0
     p.tight = 0
-    p.change = [0.0; 33]
+    p.change = [0.0; 65]
 }
 
 priv fn Planner.fresh(p: Planner) -> Glance { if p.dream.endless() != p.last.endless() { Glance.wide(7, 15) } else { Glance.new(7, 15) } }

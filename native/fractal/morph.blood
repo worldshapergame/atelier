@@ -11,13 +11,13 @@ pub struct Way.Plan {
     pub large_first: bool   // the wave starts at the largest shapes, or at the finest
     pub stand: [View; 17]   // where the eye is at each 16th of the way. The ends are the views of the two fractals
     pub trust: [f32; 9]     // how far distances may be believed at each eighth of the way, measured
-    pub pace: [f32; 33]     // how slow it goes at each 32nd of the way: where the picture changes much, it takes more time. The mean is 1
+    pub pace: [f32; 65]     // how slow it goes at each 64th of the way: where the picture changes much, it takes more time. The mean is 1
     pub long: f32           // how long all of it takes, in `SPAN`
 }
 
 /// A way that nobody has looked at yet: the eye goes around the middle, as near to it as at the two ends.
 pub fn Way.Plan.new(from: Genome, to: Genome, large_first: bool) -> Way.Plan {
-    let p = Way.Plan { from, to, large_first, stand: [from.view; 17], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 33], long: 1.0 }
+    let p = Way.Plan { from, to, large_first, stand: [from.view; 17], trust: [from.whole.trust.min(to.whole.trust); 9], pace: [1.0; 65], long: 1.0 }
     p.stand[16] = to.view
     p.stand[8] = halfway(from.view, to.view)
     p.fill(0, 8)
@@ -26,22 +26,22 @@ pub fn Way.Plan.new(from: Genome, to: Genome, large_first: bool) -> Way.Plan {
 }
 
 /// The usual change of a picture along a whole way.
-priv const USUAL: f32 = 50.0
+priv const USUAL: f32 = 45.0
 
-/// Sets the pace from how much the picture changes at each 32nd of the way. Then the change looks equally fast everywhere.
-pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 33]) {
+/// Sets the pace from how much the picture changes at each 64th of the way. Then the change looks equally fast everywhere.
+pub fn Way.Plan.even(mut p: Way.Plan, change: [f32; 65]) {
     let mean: f32 = 0.0
-    for c in change { mean += c / 33.0 }
-    p.long = (mean / USUAL).max(0.75).min(1.8)
-    let w: [f32; 33] = [1.0; 33]
-    for i in 0..33u64 { w[i] = (change[i] / mean.max(1.0e-6)).max(0.3).min(4.0) }
+    for c in change { mean += c / 65.0 }
+    p.long = (mean / USUAL).max(0.75).min(2.6)
+    let w: [f32; 65] = [1.0; 65]
+    for i in 0..65u64 { w[i] = (change[i] / mean.max(1.0e-6)).max(0.3).min(4.0) }
     let all: f32 = 0.0
-    for i in 0..33u64 {
-        let (a, b) = (w[if i > 0 { i - 1 } else { 0 }], w[std.num.min(i + 1, 32)])
+    for i in 0..65u64 {
+        let (a, b) = (w[if i > 0 { i - 1 } else { 0 }], w[std.num.min(i + 1, 64)])
         p.pace[i] = 0.25 * a + 0.5 * w[i] + 0.25 * b
-        all += p.pace[i] * (if i == 0 || i == 32 { 0.5 } else { 1.0 }) / 32.0
+        all += p.pace[i] * (if i == 0 || i == 64 { 0.5 } else { 1.0 }) / 64.0
     }
-    for i in 0..33u64 { p.pace[i] /= all }
+    for i in 0..65u64 { p.pace[i] /= all }
 }
 
 /// The same way back. It was good once, so it is good now.
@@ -52,19 +52,19 @@ pub fn Way.Plan.back(p: Way.Plan) -> Way.Plan {
     r.large_first = !p.large_first
     for i in 0..17u64 { r.stand[i] = p.stand[16 - i] }
     for i in 0..9u64 { r.trust[i] = p.trust[8 - i] }
-    for i in 0..33u64 { r.pace[i] = p.pace[32 - i] }
+    for i in 0..65u64 { r.pace[i] = p.pace[64 - i] }
     r
 }
 
-/// Where on the way it is after this part of its time. Between the 32nds the pace changes evenly, so nothing jerks.
+/// Where on the way it is after this part of its time. Between the 64ths the pace changes evenly, so nothing jerks.
 pub fn Way.Plan.at(p: Way.Plan, time: f32) -> f32 {
     if time <= 0.0 { return 0.0 }
     if time >= 1.0 { return 1.0 }
-    let left = time * 32.0
-    for i in 0..32u64 {
+    let left = time * 64.0
+    for i in 0..64u64 {
         let (a, b) = (p.pace[i], p.pace[i + 1])
         let part = 0.5 * (a + b)
-        if left <= part { return ((i.to_f32() + 2.0 * left / (a + (a * a + 2.0 * (b - a) * left).max(0.0).sqrt())) / 32.0).min(1.0) }
+        if left <= part { return ((i.to_f32() + 2.0 * left / (a + (a * a + 2.0 * (b - a) * left).max(0.0).sqrt())) / 64.0).min(1.0) }
         left -= part
     }
     1.0
@@ -92,7 +92,7 @@ priv fn stay(i: u32, reach: f32, rooms: bool) -> f32 {
     let seen = (reach + 1.0 - i.to_f32()).max(0.0).min(1.0)
     (if rooms && i > 2 { LATE } else { (1.0 / (1.0 + x * x)).max(0.09) }) * seen.max(0.004)
 }
-priv const LATE: f32 = 0.06
+priv const LATE: f32 = 0.12
 
 /// Which level changes at part u of the way, and how far it is.
 @derive(Copy)
