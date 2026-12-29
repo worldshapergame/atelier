@@ -180,10 +180,8 @@ vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
     broad = normalize(broad - rd * max(dot(broad, rd) + 0.25, 0.0));
     // a normal that turns inside the pixel spreads what it mirrors (Tokuyoshi and Kaplanyan 2019), so detail does not sparkle
     vec3 nx = dFdx(n), ny = dFdy(n);
-    float turn = 0.25 * (dot(nx, nx) + dot(ny, ny));
-#ifdef gFine
-    turn *= gFine; // a pixel of the screen sees less of it (its square, by the book, makes sand of rough ground)
-#endif
+    // (35 w comes from the engine: how much of that is noise, by area. Its root, for all of it makes sand of rough ground)
+    float turn = 0.25 * (dot(nx, nx) + dot(ny, ny)) * sqrt(gLight[35].w);
     turn = turn < 1.0 ? turn : 1.0; // (whatever a neighbour that never looked holds)
     float rough = min(turn, 0.3);
     // and where it turns so fast that a pixel holds many ways, stands on edge in a form that does not (the side of a groove,
