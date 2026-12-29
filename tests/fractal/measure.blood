@@ -182,7 +182,7 @@ pub fn journey(gpu: Gpu, seed: u64, seconds: u64, every: u64, from: u64) needs {
                 least_cover = least_cover.min(a.cover)
                 least_busy = least_busy.min(a.busy)
                 most_busy = most_busy.max(a.busy)
-                let v = fractal.sight(was, 7, 15, 0.8)
+                let v = fractal.sight_on_way(was, at.from, at.to)
                 if v.score > 0.0 { all_score += v.score }
                 if a.gave_up > 0.004 { told.push("\n  gave up at ${ticks / 120} s: part ${at.part} level ${at.level} ${at.from.name()} to ${at.to.name()}: ${a.gave_up}, trust ${was[12] / fractal.ZOOM}, steps ${a.steps}, 99 of 100 below ${a.most}") }
                 if v.score < 0.1 {

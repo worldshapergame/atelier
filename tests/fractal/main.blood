@@ -60,6 +60,8 @@ pub fn main() fails { std.sys.IoError, GpuError } {
         provide { std.Unsafe } {
             provide { Vk } {
                 let gpu = Gpu.open(spv, 64_000_000)?
+                if job == "frames" { frames(gpu, num(args, 2, 1), num(args, 3, 0), num(args, 4, 8), num(args, 5, 1), num(args, 6, 260), args[1])? }
+                if job == "moment" { moment(gpu, num(args, 1, 1), num(args, 2, 0), num(args, 3, 4))? }
                 if job == "planned" { planned(gpu, num(args, 2, 1), num(args, 3, 9), num(args, 4, 5), num(args, 5, 210), num(args, 6, 0).to_u32(), args[1])? }
                 if job == "plans" { plans(num(args, 1, 1), num(args, 2, 12), num(args, 3, 0).to_u32()) }
                 if job == "finds" { finds(gpu, num(args, 2, 1), num(args, 3, 8), num(args, 4, 4), num(args, 5, 180), num(args, 6, 0).to_u32(), args[1])? }
@@ -169,6 +171,7 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
     let most: u64 = 0
     let all: u64 = 0
     let by: [u64; 136] = [0; 136]
+    let (shared, most_shared): (f32, f32) = (0.0, 0.0)
     for _ in 0..n {
         let rays: u64 = 0
         while plan.waiting == 0 {
@@ -188,13 +191,16 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
         if plan.take() is .Some(way) { 
             told.push("\n>> ${way.to.name()} $rays")
             let mean: f32 = 0.0
-            for c in plan.change { mean += c / 33.0 }
+            for c in plan.change { mean += c / 65.0 }
+            let same = way.from.alike(way.to)
+            shared += same / n.to_f32()
+            most_shared = most_shared.max(same)
             told.push(" (${mean.round()})")
         }
         most = std.num.max(most, rays)
         all += rays
     }
-    told.push("\n${plan.returns} times back")
+    told.push("\n${plan.returns} times back; two in a row share ${shared} of their surface, at most ${most_shared}")
     told.push("\nseed $seed: rays each ${all / n}, most $most, dreams ${plan.number}, lost at each stage:")
     for x in plan.lost { told.push(" $x") }
     for lead in [1u64, 2, 4, 8, 16] {
@@ -204,6 +210,52 @@ priv fn plans(seed: u64, n: u64, lead: u32) needs { std.sys.Stdio } {
     told.push(", rays at each stage:")
     for x in plan.spent { told.push(" $x") }
     told.push(", ${(std.perf.now_ns() - started) / 1000 / all} us a ray\n")
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Looks closely at one second of a journey: lost rays with all that touches the shape, seen by the processor and by the graphics driver.
+priv fn moment(gpu: Gpu, seed: u64, second: u64, n: u64) needs { Vk, std.Unsafe, std.sys.Stdio } fails { GpuError } {
+    let s = fractal.fractal_reset(seed.to_u32())
+    let sense: [f32; 96] = [0.0; 96]
+    let g: [f32; 192] = [0.0; 192]
+    let told = ""
+    for tick in 0..(second + n) * 120 {
+        fractal.fractal_update(mut s, fractal.FractalInputs { time: tick.to_f64() / 120.0, sense, pixel_angle: 0.0009, seed: seed.to_u32() })
+        if tick < second * 120 || tick % 60 != 0 { continue }
+        fractal.fractal_fill(s, mut g)
+        let at = fractal.fractal_where(s)
+        let (lost, steps): (f32, f32) = (0.0, 0.0)
+        for i in 0..400u64 {
+            let rd = fractal.v3(((i % 16).to_f32() / 15.0 - 0.5) * 0.55, ((i / 16).to_f32() / 24.0 - 0.5) * 1.2, 1.0).unit()
+            let ray = fractal.march(g, rd, 0.00087, 160)
+            steps += ray.steps.to_f32() / 400.0
+            if ray.hit && ray.wrong { lost += 1.0 / 400.0 }
+        }
+        let a = see(gpu, g, 64, 140, 0.5, 160.0)?
+        told.push("\n${tick.to_f64() / 120.0} s part ${at.part} level ${at.level}: CPU lost $lost steps $steps, GPU lost ${a.gave_up} steps ${a.steps} cover ${a.cover}, trust ${g[12] / 4.0}, away ${g[21]}, score ${fractal.sight_on_way(g, at.from, at.to).score}")
+    }
+    std.sys.Stdio.eprintln(told)
+}
+
+/// Pictures directly one after the other, `skip` apart, from one second on: does anything flicker?
+priv fn frames(gpu: Gpu, seed: u64, second: u64, cols: u64, skip: u64, h: u64, path: str) needs { Vk, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { GpuError } {
+    let w = h * 55 / 120
+    let sheet = Sheet.new(cols * (w + 4), h + 4)
+    let s = fractal.fractal_reset(seed.to_u32())
+    let sense: [f32; 96] = [0.0; 96]
+    let (g, was): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
+    let told = ""
+    for tick in 0..second * 120 + cols * skip {
+        fractal.fractal_update(mut s, fractal.FractalInputs { time: tick.to_f64() / 120.0, sense, pixel_angle: 0.0009, seed: seed.to_u32() })
+        if tick < second * 120 || (tick - second * 120) % skip != 0 { continue }
+        let at = (tick - second * 120) / skip
+        fractal.fractal_fill(s, mut g)
+        draw(gpu, g, w, h, mut sheet, at * (w + 4), 0)?
+        told.push("\n$at part ${fractal.fractal_where(s).part}:")
+        if at > 0 { for i in 0..192u64 { if (g[i] - was[i]).abs() > 0.0004 * (g[i].abs() + 1.0) { told.push(" ${i}: ${was[i]} > ${g[i]}") } } }
+        was = g
+    }
+    sheet.save(path)?
     std.sys.Stdio.eprintln(told)
 }
 
@@ -234,7 +286,7 @@ priv fn planned(gpu: Gpu, seed: u64, cols: u64, rows: u64, h: u64, lead: u32, pa
                 let u = k.to_f32() / (cols - 1).to_f32()
                 way.write(u, fractal.life((age.to_f64() + u.to_f64()) * fractal.SPAN.to_f64()), mut g)
                 draw(gpu, g, w, h, mut s, k * (w + 4), at * (h + 4))?
-                told.push(" ${fractal.sight(g, 7, 15, 1.0).score}")
+                told.push(" ${fractal.sight_on_way(g, way.from, way.to).score}")
             }
             at += 1
         }
