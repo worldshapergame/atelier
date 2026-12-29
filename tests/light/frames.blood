@@ -4,7 +4,8 @@
 ///         (LAID=1: one frame as it is, without the smoothing over time)
 ///     run.sh frames long WIDTH HEIGHT FRAMES STEP      many frames, STEP seconds apart: the balance over time
 ///
-/// SHAPES=file (192 numbers of 32 bits for each fractal, as B fills gFractal) takes the fractals from there.
+/// SHAPES=file (192 numbers of 32 bits for each fractal, as B fills gFractal) takes the fractals from there, one every
+/// EVERY seconds (60). OBSERVE=1 tells the light what was drawn, as the engine should.
 namespace light_tests.frames
 
 priv struct Bad { why: str }
@@ -63,6 +64,7 @@ priv fn go(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.U
     let library = std.sys.Env.var("ATELIER_VULKAN") ?? "libvulkan.so.1"
     let (vert, frag) = (file("full.spv")?, file("frame.spv")?)
     let shapes: Vec<u8> = if std.sys.Env.var("SHAPES") is .Some(path) { std.sys.Fs.read(path)? } else { [] }
+    let every = if std.sys.Env.var("EVERY") is .Some(s) { std.num.parse_f64(s) catch { _ => fail Bad { why: "EVERY is a number" } } } else { light_tests.scene.EPOCH }
     let seed = if std.sys.Env.var("SEED") is .Some(s) { std.num.parse_u64(s) catch { _ => fail Bad { why: "SEED is a number" } } } else { 7 }
     let picture: Vec<u8> = Vec.filled(width.to_u64() * height.to_u64() * 4, 0)
     let bytes = std.bytes.Bytes.new()
@@ -79,22 +81,22 @@ priv fn go(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.U
         let watched = std.sys.Env.var("OBSERVE").is_some()
         for i in 0..count {
             let time = i.to_f64() * step
-            let now = (time / light_tests.scene.EPOCH).to_u64()
+            let now = (time / every.max(light_tests.scene.EPOCH)).to_u64()
             if now != epoch {
-                std.sys.Stdio.write_out("fractal $epoch: ${told(part.mean())}\n")?
+                std.sys.Stdio.write_out("part $epoch: ${told(part.mean())}\n")?
                 part = light_tests.measure.Sum.new()
                 epoch = now
             }
             light.light_update(mut state, light.LightInputs { time, sense, render_scale: 0.5 })
             light.light_fill(state, mut out)
-            light_tests.scene.globals(width, height, i, time, sense, light_tests.scene.shapes(shapes, time), out, mut bytes)
+            light_tests.scene.globals(width, height, i, time, sense, light_tests.scene.shapes(shapes, time, every), out, mut bytes)
             let _ = light_tests.vk.draw(vk, stage, bytes.view_of(), mut picture)?
             let c = light_tests.measure.colours(picture, 1)
             if watched { light.light_observe(mut state, [c.shown[0].to_f32(), c.shown[1].to_f32(), c.shown[2].to_f32()], step.to_f32()) }
             all.add(c)
             part.add(c)
         }
-        std.sys.Stdio.write_out("fractal $epoch: ${told(part.mean())}\nall $count frames: ${told(all.mean())}\nleast colourful frame: chroma ${percent(all.least / 100.0)}\n")?
+        std.sys.Stdio.write_out("part $epoch: ${told(part.mean())}\nall $count frames: ${told(all.mean())}\nleast colourful frame: chroma ${percent(all.least / 100.0)}\n")?
     } else {
         let many = args.len() - 4
         let w = width.to_u64() * 4
@@ -110,7 +112,7 @@ priv fn go(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.U
             light.light_update(mut state, light.LightInputs { time, sense, render_scale: 0.5 })
             light.light_fill(state, mut out)
             for k in 0..laid {
-                light_tests.scene.globals(width, height, k, time, sense, light_tests.scene.shapes(shapes, time), out, mut bytes)
+                light_tests.scene.globals(width, height, k, time, sense, light_tests.scene.shapes(shapes, time, every), out, mut bytes)
                 took += light_tests.vk.draw(vk, stage, bytes.view_of(), mut picture)?
                 for n in 0..sums.len() { sums[n] += picture[n].to_u32() }
             }

@@ -69,7 +69,7 @@ priv fn frames() -> (light_tests.measure.Colours, f64) needs { std.sys.Fs, std.s
         let time = i.to_f64()
         light.light_update(mut state, light.LightInputs { time, sense, render_scale: 0.5 })
         light.light_fill(state, mut flat)
-        light_tests.scene.globals(48, 104, i, time, sense, light_tests.scene.shapes([], time), flat, mut bytes)
+        light_tests.scene.globals(48, 104, i, time, sense, light_tests.scene.shapes([], time, light_tests.scene.EPOCH), flat, mut bytes)
         let _ = light_tests.vk.draw(vk, stage, bytes.view_of(), mut out)?
         let c = light_tests.measure.colours(out, 1)
         light.light_observe(mut state, [c.shown[0].to_f32(), c.shown[1].to_f32(), c.shown[2].to_f32()], 1.0)

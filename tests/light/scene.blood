@@ -13,13 +13,16 @@ priv fn soft(x: f32) -> f32 {
     c * c * (3.0 - 2.0 * c)
 }
 
-/// gFractal at a time: of the stand-ins, or, where `given` holds any, of the fractals in there one after the other.
-pub fn shapes(given: [u8], time: f64) -> [[f32; 4]; 48] {
+/// gFractal at a time: of the stand-ins, or, where `given` holds any, of the fractals in there one after the other,
+/// each for `every` seconds.
+pub fn shapes(given: [u8], time: f64, every: f64) -> [[f32; 4]; 48] {
     let g: [[f32; 4]; 48] = [[0.0; 4]; 48]
-    let epoch = (time / EPOCH).floor()
+    let epoch = (time / every).floor()
     if given.len() >= 768 {
         let at = epoch.to_u64() % (given.len() / 768) * 768
         for i in 0..48u64 { for k in 0..4u64 { g[i][k] = std.f32.from_bits(std.bytes.load_u32_le(given, at + 16 * i + 4 * k)) } }
+        // (many a second: they move by themselves)
+        if every < 10.0 { return g }
         // looked at from the same place, turning the head a little
         let (s, c) = (0.22 * (time.to_f32() * 0.07).sin()).sin_cos()
         for i in 0..3u64 {
@@ -31,7 +34,7 @@ pub fn shapes(given: [u8], time: f64) -> [[f32; 4]; 48] {
     }
     let a = epoch.to_u64() % EPOCHS
     let b = (a + 1) % EPOCHS
-    let into = (time / EPOCH - epoch).to_f32()
+    let into = (time / every - epoch).to_f32()
     let w = soft((into - 0.75) / 0.25)
     let t = time.to_f32()
     let (sa, ca) = (0.35 * (t * 0.031).sin() + 0.4 * (t * 0.011).sin()).sin_cos()
