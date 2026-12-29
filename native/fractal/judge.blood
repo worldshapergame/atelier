@@ -258,10 +258,17 @@ pub fn Glance.sight(s: Glance, calm: f32) -> Sight {
         busy: s.turning / s.pairs.max(1.0), quiet: s.quiet / s.pairs.max(1.0), ways: 1.0 - s.sum.len() / some
         fine: s.sharp / s.sharp_hits.max(1.0), lost: s.sharp_lost / SHARP_RAYS.to_f32(), cost: s.levels / all, steps: s.steps / all, open: s.open / some, wrong: s.wrong / all, reach: s.reach, score: 0.0
     }
-    r.score = within(r.cover, 0.74 - 0.2 * calm, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, 0.22, 1.2, 0.22)
+    // a wall full of ornaments is only a carpet. A hall has near and far
+    let hall = s.blur > 0.01
+    let deep: f32 = if hall { 0.5 } else { 0.22 }
+    // and it may be deeper than any object, and cost more, for there is something to see everywhere
+    let (deepest, dear, long): (f32, f32, f32) = if hall { (2.2, 260.0, 30.0) } else { (1.6, 180.0, 20.0) }
+    // Fine work on open walls is a facade. The same without room in front of it is gravel
+    let grain = if hall { grained(r.quiet).max(((r.open - 0.4) / 0.06).max(0.0).min(1.0)) } else { grained(r.quiet) }
+    r.score = within(r.cover, 0.74 - 0.2 * calm, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, deep, deepest, 0.22)
         * within(r.busy, 0.22, 0.7 + 0.2 * calm, 0.2) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
-        * grained(r.quiet) * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
-        * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.lost, 0.0, 0.05, 0.3) * within(r.cost, 0.0, 200.0, 300.0) * within(r.steps, 0.0, 26.0 + 12.0 * calm, 24.0)
+        * grain * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
+        * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.lost, 0.0, 0.05, 0.3) * within(r.cost, 0.0, 120.0 + 80.0 * calm, dear) * within(r.steps, 0.0, 20.0 + 10.0 * calm, long)
     r
 }
 
