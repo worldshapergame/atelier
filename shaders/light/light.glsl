@@ -51,16 +51,16 @@ void lightFilm(float c, float path, float film, float under, out vec4 lo, out ve
 // bends light by its slope, more at shorter wavelengths, so a bundle of rays is squeezed by the determinant of
 // (1 - depth * curvature): where that is nought, light folds over itself into a bright line, for each wavelength at a
 // place of its own. Exact for the sheet; `bend` lets the fractal's own surface move the bundle, and `more` parts the
-// wavelengths further. Folding moves light and makes none: gLight[36] to [39] hold what brings each wavelength's mean back
-// to one (shorter ones fold more often).
-void lightCaustic(vec3 q, vec3 bend, float more, out vec4 lo, out vec4 hi) {
+// wavelengths further; `deep` is how far behind the sheet the light is looked at. Folding moves light and makes none: gLight[36]
+// to [39] hold what brings each wavelength's mean back to one (shorter ones fold more often).
+void lightCaustic(vec3 q, vec3 bend, float deep, float more, out vec4 lo, out vec4 hi) {
     vec3 at = q * gLight[18].w + bend;
     float x = dot(at, gLight[18].xyz), y = dot(at, gLight[19].xyz);
     vec4 far = sin(x * gLight[21].wzyx - y * gLight[20].wzyx + gLight[31]);
     vec4 g = gLight[23] * cos(x * gLight[20] + y * gLight[21] + gLight[22] + gLight[19].w * far);
     float xx = dot(g, gLight[24]), xy = dot(g, gLight[25]), yy = dot(g, gLight[26]);
     float trace = xx + yy, both = xx * yy - xy * xy;
-    vec4 a = 1.0 + (gLight[6] - 1.0) * more, b = 1.0 + (gLight[7] - 1.0) * more;
+    vec4 a = deep + deep * more * (gLight[6] - 1.0), b = deep + deep * more * (gLight[7] - 1.0);
     a = 1.0 - a * (trace - a * both);
     b = 1.0 - b * (trace - b * both);
     float apart = (b.w - a.x) * 0.16, soft = gLight[28].x + apart * apart;
@@ -68,13 +68,13 @@ void lightCaustic(vec3 q, vec3 bend, float more, out vec4 lo, out vec4 hi) {
     hi = inversesqrt(b * b + soft);
 }
 
-// Eight wavelengths to red, green and blue: with the balance, the colours further from grey, and those a screen cannot show drawn in to the most
-// intense it can, at the same brightness.
+// Eight wavelengths to red, green and blue: with the balance, pale colours made fuller and full ones left alone, and those a
+// screen cannot show drawn in to the most intense it can, at the same brightness.
 vec3 lightEmit(vec4 lo, vec4 hi, vec3 balance) {
     vec3 c = vec3(dot(lo, LIGHT_RED_LO) + dot(hi, LIGHT_RED_HI), dot(lo, LIGHT_GREEN_LO) + dot(hi, LIGHT_GREEN_HI),
         dot(lo, LIGHT_BLUE_LO) + dot(hi, LIGHT_BLUE_HI)) * balance;
-    float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least;
-    c = y + (c - y) * gLight[32].w;
+    float y = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0), least = min(c.r, min(c.g, c.b)), most = max(c.r, max(c.g, c.b));
+    c = y + (c - y) * (1.0 + gLight[32].w * clamp(least / max(most, 1e-5), 0.0, 1.0));
     least = min(c.r, min(c.g, c.b));
     if (least < 0.0) c = y + (c - y) * (y / max(y - least, 1e-5));
     return c * gLight[29].w;
@@ -123,7 +123,7 @@ vec3 lightSurface(vec3 q, vec3 fine, vec3 broad, vec3 rd, float open, float lit,
 
     // what lights the matter from outside: the first lamp, gathered into caustics, and a little from all round
     vec4 fallLo, fallHi;
-    lightCaustic(q, n * gLight[27].w, 1.0, fallLo, fallHi);
+    lightCaustic(q, n * gLight[27].w, 1.0, 1.0, fallLo, fallHi);
     fallLo *= gLight[36];
     fallHi *= gLight[37];
     float key = max(dot(fine, gLight[27].xyz) * 0.75 + 0.25, 0.0) * lit * gLight[2].w;
@@ -153,8 +153,11 @@ vec3 shadeBackground(vec3 rd) {
             lo, hi);
     }
     vec4 a, b;
-    lightCaustic(rd * 1.2, vec3(0.0), gLight[34].w, a, b);
-    return lightEmit(lo * (0.3 + a * gLight[38]), hi * (0.3 + b * gLight[39]), vec3(1.0));
+    lightCaustic(rd * 1.2, vec3(0.0), gLight[28].y, gLight[34].w, a, b);
+    // only the bright lines: between them, where longer wavelengths are a little ahead, the mist would be brown
+    a = max(a - gLight[28].w, 0.0) * gLight[38];
+    b = max(b - gLight[28].w, 0.0) * gLight[39];
+    return lightEmit(lo * (0.3 + a), hi * (0.3 + b), vec3(1.0));
 }
 
 vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
@@ -177,7 +180,11 @@ vec3 shadeSurface(vec3 p, vec3 n, vec3 rd, float foot) {
     vec3 nx = dFdx(n), ny = dFdy(n);
     float turn = 0.25 * (dot(nx, nx) + dot(ny, ny)) * gLight[35].w;
     float rough = turn < 0.12 ? turn : 0.12;
-    vec3 c = lightSurface(lightPlace(p, t), n, broad, rd, open, lit, rough);
+    // and where it turns so fast that a pixel holds many ways, or stands on edge in a form that does not (the side of a
+    // groove, of which a pixel shows little), their mean is that of the broad form
+    float side = 1.0 - smoothstep(0.0, 0.35, -dot(n, rd));
+    vec3 fine = normalize(mix(n, broad, max(turn < 0.4 ? turn * 2.0 : 0.8, 0.8 * side)));
+    vec3 c = lightSurface(lightPlace(p, t), fine, broad, rd, open, lit, rough);
     // far away it goes over into the mist
     float haze = 1.0 - exp(-gLight[34].z * max(t - gLight[33].w, 0.0));
     return haze > 0.004 ? mix(c, shadeBackground(rd), haze) : c;

@@ -47,7 +47,7 @@ pub fn film(c: f32, path: f32, index: f32, under: f32) -> [f32; 8] {
     pass
 }
 
-pub fn caustic(g: [[f32; 4]; 40], q: [f32; 3], bend: [f32; 3], more: f32) -> [f32; 8] {
+pub fn caustic(g: [[f32; 4]; 40], q: [f32; 3], bend: [f32; 3], deep: f32, more: f32) -> [f32; 8] {
     let k = g[18][3]
     let at: [f32; 3] = [q[0] * k + bend[0], q[1] * k + bend[1], q[2] * k + bend[2]]
     let (x, y) = (dot4(at, g[18]), dot4(at, g[19]))
@@ -62,7 +62,7 @@ pub fn caustic(g: [[f32; 4]; 40], q: [f32; 3], bend: [f32; 3], more: f32) -> [f3
     let (trace, both) = (xx + yy, xx * yy - xy * xy)
     let bands: [f32; 8] = [0.0; 8]
     for i in 0..8u64 {
-        let depth = 1.0 + (band(g, 6, i) - 1.0) * more
+        let depth = deep + deep * more * (band(g, 6, i) - 1.0)
         bands[i] = 1.0 - depth * (trace - depth * both)
     }
     let apart = (bands[7] - bands[0]) * 0.16
@@ -75,8 +75,10 @@ pub fn emit(g: [[f32; 4]; 40], bands: [f32; 8], balance: [f32; 4]) -> [f32; 3] {
     let c = light.spectral.color(bands)
     for i in 0..3u64 { c[i] *= balance[i] }
     let y = light.spectral.brightness(c).max(0.0)
-    for i in 0..3u64 { c[i] = y + (c[i] - y) * g[32][3] }
     let least = c[0].min(c[1].min(c[2]))
+    let fuller = 1.0 + g[32][3] * (least / c[0].max(c[1].max(c[2])).max(1e-5)).clamp(0.0, 1.0)
+    for i in 0..3u64 { c[i] = y + (c[i] - y) * fuller }
+    least = c[0].min(c[1].min(c[2]))
     if least < 0.0 {
         let k = y / (y - least).max(1e-5)
         for i in 0..3u64 { c[i] = y + (c[i] - y) * k }
@@ -128,7 +130,7 @@ pub fn surface(g: [[f32; 4]; 40], q: [f32; 3], fine: [f32; 3], broad: [f32; 3], 
     shine = (shine + g[27][3] * 0.04 * (0.6 + 0.4 * back[1])) * open
 
     let bend = g[27][3]
-    let fall = caustic(g, q, [n[0] * bend, n[1] * bend, n[2] * bend], 1.0)
+    let fall = caustic(g, q, [n[0] * bend, n[1] * bend, n[2] * bend], 1.0, 1.0)
     let key = (dot4(fine, g[27]) * 0.75 + 0.25).max(0.0) * lit * g[2][3]
     let round = g[28][2] * open * (0.7 + 0.3 * fine[1])
     let layers = g[1][0] + g[1][1] * (swell[3] + swell[2] * swell[0]) + g[1][2] * c + g[1][3] * open
@@ -150,7 +152,7 @@ pub fn background(g: [[f32; 4]; 40], rd: [f32; 3]) -> [f32; 3] {
         for i in 0..8u64 { way[i] = x + g[34][0] * band(g, 6, i) }
         ring(way, g[34][1] - 0.2 * k.to_f32(), g[33][0], 0.0, g[33][1], mut bands)
     }
-    let fall = caustic(g, [rd[0] * 1.2, rd[1] * 1.2, rd[2] * 1.2], [0.0, 0.0, 0.0], g[34][3])
-    for i in 0..8u64 { bands[i] *= 0.3 + fall[i] * band(g, 38, i) }
+    let fall = caustic(g, [rd[0] * 1.2, rd[1] * 1.2, rd[2] * 1.2], [0.0, 0.0, 0.0], g[28][1], g[34][3])
+    for i in 0..8u64 { bands[i] *= 0.3 + (fall[i] - g[28][3]).max(0.0) * band(g, 38, i) }
     emit(g, bands, [1.0, 1.0, 1.0, 1.0])
 }

@@ -23,7 +23,7 @@ pub struct LightState {
     time: f64
     begun: bool
     /// The senses as the light feels them: smoothed, round ones as sine and cosine, and nought where the phone knows nothing.
-    felt: [f32; 64]
+    felt: [f32; 80]
     /// Keeps the colours neutral: what each colour is multiplied by, what the picture held of each of late as followed on
     /// the CPU, and what the engine saw in the real picture.
     gain: [f32; 3]
@@ -38,7 +38,7 @@ pub struct LightState {
 }
 
 /// What the light feels: one number for each thing that can change the colour.
-pub const FEELINGS: u64 = 64
+pub const FEELINGS: u64 = 80
 
 priv const TURN: f32 = 6.2831853
 
@@ -77,7 +77,7 @@ priv fn mixed(seed: u64) -> u64 {
 /// A new light from a seed: the same seed gives the same light.
 pub fn light_reset(seed: u32) -> LightState {
     let s = LightState {
-        globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 64]
+        globals: [[0.0; 4]; 40], start: [0.0; 8], time: 0.0, begun: false, felt: [0.0; 80]
         gain: [1.0, 1.0, 1.0], held: [0.18, 0.18, 0.18], seen: [0.0, 0.0, 0.0], seen_gain: [1.0, 1.0, 1.0], exposure: 0.8, falls: [1.5; 8], mists: [1.5; 8], probe: 0
     }
     let at = seed.to_u64()
@@ -134,8 +134,8 @@ pub fn light_observe(mut s: LightState, mean: [f32; 3], dt: f32) {
 
 /// Turns the 24 channels into what the light feels. Each channel D fills gives at least one number here, and each number is
 /// used in `compose`: docs/12-LIGHT.md has the table.
-priv fn feel(sense: [f32; 96]) -> [f32; 64] {
-    let f: [f32; 64] = [0.0; 64]
+priv fn feel(sense: [f32; 96]) -> [f32; 80] {
+    let f: [f32; 80] = [0.0; 80]
     let s: [[f32; 4]; 24] = [[0.0; 4]; 24]
     for i in 0..24u64 { for k in 0..4u64 { if sense[4 * i + k].is_finite() { s[i][k] = sense[4 * i + k] } } }
     // 0 to 4: the turning, the pulls and the magnet, as they are
@@ -180,9 +180,15 @@ priv fn feel(sense: [f32; 96]) -> [f32; 64] {
     f[53] = s[15][3].clamp(0.0, 1.0) * s[15][0].clamp(0.0, 1.0)
     f[54] = s[15][3].clamp(0.0, 1.0) * s[15][1].clamp(0.0, 1.0)
     for k in 0..3u64 { f[55 + k] = s[16][k].clamp(0.0, 1.0) }
-    // 17 to 23 are spare: whatever D may put there one day is felt too
-    for i in 17..24u64 { f[58] += (s[i][0] + s[i][1] + s[i][2]) * s[i][3].clamp(0.0, 1.0) }
-    f[58] = f[58].clamp(-3.0, 3.0)
+    // 17 is spare and 18 is told by 13 already: whatever D may put there one day is felt too
+    for i in 17..19u64 { f[58] += (s[i][0] + s[i][1] + s[i][2]).clamp(-3.0, 3.0) * s[i][3].clamp(0.0, 1.0) / 3.0 }
+    // what goes with height, air and sound: how far up or down of late, how fast, how the air changes, and music
+    f[59] = s[7][3].clamp(0.0, 1.0) * s[7][1].clamp(-1.0, 1.0)
+    f[60] = s[7][3].clamp(0.0, 1.0) * s[7][2].clamp(-1.0, 1.0)
+    f[61] = s[8][3].clamp(0.0, 1.0) * s[8][1].clamp(-1.0, 1.0)
+    f[62] = s[15][3].clamp(0.0, 1.0) * s[15][2].clamp(0.0, 1.0)
+    // 19 to 23: power, how long it has been on, the room, sensors without a name, the connection
+    for i in 19..24u64 { for k in 0..3u64 { f[64 + (i - 19) * 3 + k] = s[i][3].clamp(0.0, 1.0) * s[i][k].clamp(-1.0, 1.0) } }
     f
 }
 
@@ -196,21 +202,23 @@ priv fn compose(mut s: LightState, scale: f32) {
     let breath = 230.0 * clock(t, 97.0, b[0]).sin() + 130.0 * clock(t, 41.0, b[1]).sin()
     let film = 980.0 + breath + 90.0 * f[26] + 60.0 * f[27] + 85.0 * f[30] - 180.0 * f[31] + 120.0 * f[38] + 110.0 * f[47]
         + 70.0 * f[48] + 50.0 * f[58]
+        + 60.0 * f[61] + 70.0 * f[65] + 60.0 * f[78] + 50.0 * f[73]
     g[0] = [within(film, 520.0, 1300.0), 120.0 + 45.0 * f[36] + 40.0 * f[7] + 30.0 * f[57], 40.0 + 110.0 * f[11], 100.0]
     let layers = 760.0 + 230.0 * clock(t, 73.0, b[2]).sin() + 90.0 * clock(t, 29.0, b[3]).sin() + 150.0 * f[45] + 90.0 * f[46]
         + 130.0 * f[37] + 110.0 * f[56] + 60.0 * f[19] + 50.0 * f[34].sin()
+        + 70.0 * f[59] + 60.0 * f[64] + 60.0 * f[67] + 50.0 * f[71]
     g[1] = [within(layers, 480.0, 1080.0), 165.0 + 60.0 * f[4], 170.0, 60.0 + 50.0 * f[5]]
     // Which way is down for the film. (Where nothing says so, down is down on the screen)
     let down = light.shade.unit([f[8] + 0.2 * f[4], f[9] - 0.35, f[10] * 0.7 + 0.2 * f[6]])
     // How strongly the first lamp shines: with the sun's height, and with the light round the phone
-    let key = 1.5 + 0.35 * f[53] + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32]
+    let key = 1.5 + 0.35 * f[53] + 0.12 * f[45] - 0.1 * f[46] + 0.35 * f[32] - 0.2 * f[66]
     g[2] = [down[0], down[1], down[2], key]
     g[3] = [2.36, 1.22, 0.25, 0.55]
 
     // How far the colours part: more when the phone turns, high up, and warm
-    let apart = 7.0 + 1.6 * clock(t, 151.0, b[4]).sin() + 2.2 * f[3] + 0.9 * f[30] + 1.6 * f[56]
+    let apart = 7.0 + 1.6 * clock(t, 151.0, b[4]).sin() + 2.2 * f[3] + 0.9 * f[30] + 1.6 * f[56] + 0.8 * f[60] + 0.5 * f[76]
     let index = light.spectral.dispersed(1.56, apart)
-    let depth = 1.0 + 0.16 * clock(t, 53.0, b[5]).sin() + 0.3 * f[15] + 0.12 * f[35]
+    let depth = 1.0 + 0.16 * clock(t, 53.0, b[5]).sin() + 0.3 * f[15] + 0.12 * f[35] + 0.10 * f[60] + 0.10 * f[62]
     for i in 0..8u64 {
         g[4 + i / 4][i % 4] = 1.0 / index[i]
         // (caustics part twice as far as the matter alone would part them: the light has gone through it twice)
@@ -232,6 +240,8 @@ priv fn compose(mut s: LightState, scale: f32) {
             // the first lamp is the sun's: up at noon, low at night, and from where the north is
             way = [way[0] + 0.3 * f[28] + 0.22 * f[26], way[1] - 0.28 * f[46] + 0.15 * f[50] + 0.12 * f[27], way[2] + 0.2 * f[29]]
         }
+        if k == 1 { way = turned(way, [0.0, 1.0, 0.0], 0.3 * f[76] + 0.2 * f[72]) }
+        if k == 1 { way = turned(way, [1.0, 0.0, 0.0], 0.2 * f[77]) }
         if k == 2 { way = turned(way, [0.0, 0.0, 1.0], 0.22 * f[41]) }
         if k == 2 { way = turned(way, [1.0, 0.0, 0.0], 0.22 * f[42]) }
         if k == 3 { way = turned(way, [1.0, 0.0, 0.0], 0.3 * f[43]) }
@@ -244,7 +254,7 @@ priv fn compose(mut s: LightState, scale: f32) {
         ]
         way = light.shade.unit(held)
         let look = looks[k]
-        let on = if k == 4 { 0.35 + 1.6 * f[39] } else { 1.0 }
+        let on = if k == 4 { 0.35 + 1.6 * f[39] } else if k == 3 { 1.0 + 0.5 * f[62] } else { 1.0 }
         g[8 + k] = [way[0], way[1], way[2], look[0] - (if k == 4 { 0.25 * f[40] } else { 0.0 })]
         g[13 + k] = [look[1] * sharp.max(0.2), look[2] * on * (0.86 + 0.14 * f[52]), look[3] * on * (1.0 + 0.5 * f[33]), 0.0]
     }
@@ -253,10 +263,10 @@ priv fn compose(mut s: LightState, scale: f32) {
     let sun: [f32; 3] = [g[8][0], g[8][1], g[8][2]]
     let side = light.shade.unit([sun[2], 0.0, -sun[0]])
     let over: [f32; 3] = [sun[1] * side[2] - sun[2] * side[1], sun[2] * side[0] - sun[0] * side[2], sun[0] * side[1] - sun[1] * side[0]]
-    let spin = clock(t, 401.0, b[6]) + 0.5 * f[16] + 0.35 * f[17] + 0.35 * f[18]
+    let spin = clock(t, 401.0, b[6]) + 0.5 * f[16] + 0.35 * f[17] + 0.35 * f[18] + 0.3 * f[74]
     let (sin, cos) = spin.sin_cos()
     g[18] = [side[0] * cos + over[0] * sin, side[1] * cos + over[1] * sin, side[2] * cos + over[2] * sin, 19.0]
-    g[19] = [over[0] * cos - side[0] * sin, over[1] * cos - side[1] * sin, over[2] * cos - side[2] * sin, 0.85 + 0.3 * f[12]]
+    g[19] = [over[0] * cos - side[0] * sin, over[1] * cos - side[1] * sin, over[2] * cos - side[2] * sin, 0.85 + 0.3 * f[12] + 0.15 * f[68]]
     let waves: [[f32; 4]; 4] = [[1.05, 0.31, 0.42, 9.7], [-0.52, 1.13, 0.40, 12.1], [0.74, -0.93, 0.36, 7.9], [-1.42, -0.66, 0.24, 14.3]]
     let hurry = 0.25 * (f[34] * 7.0).sin() + 0.4 * f[35]
     for i in 0..4u64 {
@@ -271,16 +281,16 @@ priv fn compose(mut s: LightState, scale: f32) {
         g[31][i] = clock(t, 61.0 + 17.0 * i.to_f64(), b[7 - i]) + 0.4 * f[4 + i % 3]
     }
     g[27] = [sun[0], sun[1], sun[2], 1.9]
-    g[28] = [0.008 + 0.01 * f[55] - 0.005 * f[53], 0.0, 0.30 + 0.14 * f[50] + 0.12 * f[54], 0.0]
+    g[28] = [0.008 + 0.01 * f[55] - 0.005 * f[53], 3.0, 0.30 + 0.14 * f[50] + 0.12 * f[54] - 0.10 * f[70], 2.0]
 
     // The far side of the matter, that sends light back out
     let facet = light.shade.unit([
-        0.55 * clock(t, 139.0, b[2]).sin() + 0.2 * f[24], 0.5 * clock(t, 113.0, b[5]).cos() + 0.2 * f[21], 0.72,
+        0.55 * clock(t, 139.0, b[2]).sin() + 0.2 * f[24] + 0.2 * f[71], 0.5 * clock(t, 113.0, b[5]).cos() + 0.2 * f[21], 0.72,
     ])
     g[30] = [facet[0], facet[1], facet[2], 0.42]
-    g[32] = [0.035, 0.965, 2.8 + 2.0 * f[37] + 0.8 * f[54], 1.42]
-    g[33] = [0.004 + 0.004 * f[57], 0.10, 0.034 + 0.02 * f[51], 5.0]
-    g[34] = [0.35, 0.62 + 0.1 * f[31], 0.06 + 0.05 * f[31], 1.8 + 0.4 * f[30]]
+    g[32] = [0.035, 0.965, 2.8 + 2.0 * f[37] + 0.8 * f[54] + 0.8 * f[69], 0.95]
+    g[33] = [0.004 + 0.004 * f[57], 0.10, 0.045 + 0.02 * f[51], 5.0]
+    g[34] = [0.35, 0.62 + 0.1 * f[31], 0.06 + 0.05 * f[31], 2.0 + 0.4 * f[30]]
     // How much is looked at: the second look goes when the phone is short of time or the picture is small
     let whole = (1.0 - ((f[55] - 0.9) / 0.1).clamp(0.0, 1.0)) * (if scale > 0.0 { ((scale - 0.12) / 0.08).clamp(0.0, 1.0) } else { 1.0 })
     g[35] = [0.045, 0.16, whole, 1.0]
@@ -294,8 +304,21 @@ priv fn evenly(n: u32, k: u64) -> f32 {
     (x - x.floor()).to_f32()
 }
 
-/// A's tone curve, near enough to know what is seen of each colour: filmic, without a tint.
-pub fn light_shown(x: f32) -> f32 { ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0) }
+/// What is seen of a light: A's tone curve and coding (`engTone` and `engEncode` in shaders/engine/preamble.glsl).
+pub fn light_shown(light_in: [f32; 3]) -> [f32; 3] {
+    let c = light_in
+    let low = c[0].min(c[1].min(c[2])).max(0.0)
+    let off = if low < 0.08 { low - 6.25 * low * low } else { 0.04 }
+    for i in 0..3u64 { c[i] -= off }
+    let peak = c[0].max(c[1].max(c[2]))
+    if peak > 0.76 {
+        let to = 1.0 - 0.0576 / (peak - 0.52)
+        let white = 1.0 - 1.0 / (0.15 * (peak - to) + 1.0)
+        for i in 0..3u64 { c[i] = c[i] * to / peak * (1.0 - white) + to * white }
+    }
+    for i in 0..3u64 { c[i] = if c[i] <= 0.0031308 { 12.92 * c[i] } else { 1.055 * c[i].pow(1.0 / 2.4) - 0.055 } }
+    c
+}
 
 /// How many places are followed for the balance in each frame.
 priv const PROBES: u64 = 48
@@ -317,10 +340,10 @@ priv fn balance(mut s: LightState, dt: f32) {
         let rd = light.shade.unit([(evenly(n, 0) - 0.5) * 0.55, (evenly(n, 1) - 0.5) * 1.2, 1.0])
         // (anywhere on the sheet, not only where a picture sees it: the mean is the sheet's own)
         let at: [f32; 3] = [evenly(n, 2) * 9.0, evenly(n, 3) * 9.0, evenly(n, 4) * 9.0]
-        let (fall, mist) = (light.shade.caustic(g, at, [0.0, 0.0, 0.0], 1.0), light.shade.caustic(g, at, [0.0, 0.0, 0.0], g[34][3]))
+        let (fall, mist) = (light.shade.caustic(g, at, [0.0, 0.0, 0.0], 1.0, 1.0), light.shade.caustic(g, at, [0.0, 0.0, 0.0], g[28][1], g[34][3]))
         for i in 0..8u64 {
             falls[i] += fall[i] / PROBES.to_f32()
-            mists[i] += mist[i] / PROBES.to_f32()
+            mists[i] += (mist[i] - g[28][3]).max(0.0) / PROBES.to_f32()
         }
         let c: [f32; 3] = if n % 8 == 0 {
             light.shade.background(g, rd)
@@ -338,7 +361,8 @@ priv fn balance(mut s: LightState, dt: f32) {
             let open = 0.35 + 0.65 * evenly(n, 5)
             light.shade.surface(g, [rd[0] * far, rd[1] * far, rd[2] * far], way, way, rd, open, open, 0.03)
         }
-        for i in 0..3u64 { mean[i] += light_shown(c[i]) / PROBES.to_f32() }
+        let seen = light_shown(c)
+        for i in 0..3u64 { mean[i] += seen[i] / PROBES.to_f32() }
     }
     let near = 1.0 - (-dt / 2.5).exp()
     for i in 0..3u64 { s.held[i] += (mean[i] - s.held[i]) * near }
@@ -353,7 +377,7 @@ priv fn balance(mut s: LightState, dt: f32) {
     let y = light.spectral.brightness(s.gain)
     for i in 0..3u64 { s.gain[i] /= y }
     // as bright on the whole in every light, a little less in the dark
-    let wanted = 0.21 * (1.0 + 0.3 * s.felt[32]) * (1.0 - 0.3 * s.felt[33]) * (0.92 + 0.08 * s.felt[51])
+    let wanted = 0.36 * (1.0 + 0.3 * s.felt[32]) * (1.0 - 0.3 * s.felt[33]) * (0.92 + 0.08 * s.felt[51])
     s.exposure = (s.exposure * ((wanted - grey) / wanted * step).exp()).clamp(0.05, 8.0)
 }
 
