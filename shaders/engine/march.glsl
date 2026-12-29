@@ -66,7 +66,8 @@ void main() {
   int turn = (px.x & 3) + ((px.y & 3) << 2);
   float wall = 0.0;
   if (engTime.y < 0.5) {
-    vec2 at = gl_FragCoord.xy / gRes.xy * engBefore.xy;
+    // (never beyond the right and the lower edge: there lies the rest of an older, larger picture, or nothing)
+    vec2 at = min(gl_FragCoord.xy / gRes.xy * engBefore.xy, engBefore.xy - 1.51 * engIn.zw);
     vec4 a = textureGatherOffset(engDepthPrev, at, ivec2(-1, -1)), b = textureGatherOffset(engDepthPrev, at, ivec2(1, -1));
     vec4 c = textureGatherOffset(engDepthPrev, at, ivec2(-1, 1)), d = textureGatherOffset(engDepthPrev, at, ivec2(1, 1));
     a = min(min(a, b), min(c, d));

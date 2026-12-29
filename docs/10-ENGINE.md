@@ -120,6 +120,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Virtual phone, Android 16, the same APK | opens in 4 seconds; both modes; Android's own preview; wallpaper of home and lock screen; 23 of 24 channels arrive (the microphone is off); tilting, light and covering change the home screen; the app never ended badly |
 | Memory while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
 | Android takes a window away while a picture hangs for 12 seconds (a test build that hangs on purpose), changing from the window of the app to Android's preview | before: the engine started anew with another journey, and the preview was black for 20 seconds more. Now: the preview is there at once, 5 times of 5 |
+| The right and the lower edge of the picture | before: thin layers broke off in the last 2 calculated pixels, because the rays there looked for the wall of the picture before beyond its edge. Now they stay inside; everywhere else the picture is the same (0.02 % of the points differ) |
 | A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
 | Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
