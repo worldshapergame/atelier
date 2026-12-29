@@ -163,6 +163,8 @@ pub struct FractalWhere {
     pub level: u32          // the level that changes now
     pub passed: u64
     pub planned: u64        // how many are ready after this one
+    pub returns: u32        // how often the journey had to go back on the way it came
+    pub drops: u32          // how often it dropped a planned way before anybody saw it
     pub looked_at: u64      // how many the planner has dreamt
     pub near: f32           // how far the nearest thing is from the eye
     pub aside: f32          // how far the eye has stepped aside
@@ -176,7 +178,7 @@ pub fn fractal_where(s: FractalState) -> FractalWhere {
     let g: [f32; 192] = [0.0; 192]
     s.way.write(s.way.at(s.u), touch_now(s), mut g)
     FractalWhere {
-        part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting
+        part: s.way.at(s.u), level: s.way.front(s.way.at(s.u)).level, passed: s.passed, planned: s.plan.waiting, returns: s.plan.returns, drops: s.plan.drops
         looked_at: s.plan.number, near: free(g), aside: s.aside.len(), shy: s.shy, full: s.seen.popcount().to_f32() / 24.0, from: s.way.from, to: s.way.to
     }
 }

@@ -169,7 +169,28 @@ test "two fractals in a row never grow in the same way" {
         let kinds_seen: u32 = 0
         for n in ways { if n > 0 { kinds_seen += 1 } }
         assert kinds_seen >= 3
+        assert p.returns == 0       // and nothing was shown a second time
     }
+}
+
+test "a dead end nobody has seen is dropped, and the journey goes on from where it is" {
+    let (first, number) = first_of(44)
+    let p = Planner.new(44, first, number)
+    let shown = next_way(mut p)
+    while p.waiting == 0 { p.work(64) }
+    let end = p.ready[0].to.seed
+    p.looked = 600_000      // as if it had searched for long from there
+    p.work(1)
+    assert p.drops == 1
+    assert p.waiting == 0
+    let w = next_way(mut p)
+    assert w.from.seed == shown.to.seed
+    assert w.to.seed != end
+    assert p.returns == 0
+    let (a, b): ([f32; 192], [f32; 192]) = ([0.0; 192], [0.0; 192])
+    shown.write(1.0, UNTOUCHED, mut a)
+    w.write(0.0, UNTOUCHED, mut b)
+    assert jumped(depths(a), depths(b)) < 0.03
 }
 
 // this journey comes through endless rooms early
