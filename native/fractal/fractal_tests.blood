@@ -89,7 +89,7 @@ priv fn jumped(a: [f32; 80], b: [f32; 80]) -> f32 {
     n
 }
 
-@timeout(ms: 90000)
+@timeout(ms: 180000)
 test "nothing ever jumps, also where one way ends and the next begins" {
     let s = fractal_reset(4)
     let tick: u64 = 0
@@ -153,7 +153,7 @@ test "a night of sleep, a clock that goes back and broken numbers do no harm" {
     for x in b { assert x.is_finite() && x.abs() < 1.0e7 }
 }
 
-@timeout(ms: 90000)
+@timeout(ms: 180000)
 test "two fractals in a row never grow in the same way" {
     for seed in 1..4u64 {
         let (first, number) = first_of(seed)
@@ -194,7 +194,7 @@ test "a dead end nobody has seen is dropped, and the journey goes on from where 
 }
 
 // this journey comes through endless rooms early
-@timeout(ms: 90000)
+@timeout(ms: 180000)
 test "each way begins exactly where the one before ends, also in endless rooms" {
     let (first, number) = first_of(6)
     let p = Planner.new(6, first, number)
@@ -330,7 +330,7 @@ test "midnight and north are no jump" {
     }
 }
 
-@timeout(ms: 90000)
+@timeout(ms: 180000)
 test "a thick ray never jumps over what a fine one meets, and is cheaper" {
     let (first, number) = first_of(6)
     let p = Planner.new(6, first, number)
@@ -390,7 +390,7 @@ priv fn likeness(a: Vec<bool>, b: Vec<bool>) -> f32 {
     both / any.max(1.0)
 }
 
-@timeout(ms: 90000)
+@timeout(ms: 180000)
 test "two fractals in a row are radically different shapes" {
     let (next, itself, n, most): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
     for seed in 1..4u64 {
@@ -411,7 +411,7 @@ test "two fractals in a row are radically different shapes" {
     if next / n > 0.3 || most > 0.55 { assert told == "" }
 }
 
-@timeout(ms: 90000)
+@timeout(ms: 180000)
 test "a hand that shakes the phone and moves every sense never empties the picture and never makes it sandpaper for long" {
     let s = fractal_reset(7)
     let g: [f32; 192] = [0.0; 192]

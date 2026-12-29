@@ -273,11 +273,14 @@ pub fn Glance.sight(s: Glance, calm: f32) -> Sight {
     // Fine work on open walls is a facade. The same without room in front of it is gravel
     let grain = if hall { grained(r.quiet).max(((r.open - 0.4) / 0.06).max(0.0).min(1.0)) } else { grained(r.quiet) }
     r.score = within(r.cover, 0.74 - 0.2 * calm, 1.0, 0.45) * within(r.close, 0.0, 0.06, 0.4) * within(r.relief, deep, deepest, 0.22)
-        * within(r.busy, 0.22, 0.7 + 0.2 * calm, 0.2) * within(r.ways, 0.3, 1.0, 0.25) * (0.35 + 0.65 * r.fine.max(calm))
+        * within(r.busy, 0.22, 0.7 + 0.2 * calm, 0.2) * within(r.ways, 0.3, 1.0, 0.16) * (0.35 + 0.65 * r.fine.max(calm))
         * grain * within(r.grit, 0.0, if hall { 0.45 } else { 0.36 }, 0.2) * within(r.quiet, 0.0, 0.62 + 0.25 * calm, 0.2)
         * within(r.open, 0.3 - 0.12 * calm, 1.0, 0.25) * within(r.wrong, 0.0, 0.01, 0.08) * within(r.lost, 0.0, 0.05, 0.3) * within(r.cost, 0.0, 120.0 + 80.0 * calm, dear) * within(r.steps, 0.0, 20.0 + 10.0 * calm, long)
     r
 }
+
+/// Hardly anything but one wall, seen from the front.
+pub fn Sight.is_flat(s: Sight) -> bool { s.cover > 0.8 && s.ways < 0.17 }
 
 /// The whole small picture at once, for tests and for the start.
 pub fn sight(g: [f32; 192], w: u32, h: u32, calm: f32) -> Sight {
