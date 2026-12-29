@@ -1,6 +1,6 @@
 /// The planner: always knows what comes next. It dreams, measures, looks, walks the whole way from the last planned fractal to
 /// the new one, and keeps it only if every part of that way is worth seeing. It works in single rays, a few per picture.
-/// What it finds depends only on the seed, not on how fast the phone is.
+/// What it finds depends on the seed and on what the phone feels, not on how fast the phone is.
 namespace fractal
 
 /// How many fractals are ready in advance, besides the one that is coming now.
@@ -44,7 +44,8 @@ pub struct Planner {
     priv scale: f32         // how much larger the rooms have been made, to fit what was there before
     priv barred: u32        // the ways the next one must not have, if it is not just the ones that do not fit the last
     pub age: f64            // how far the inner life will be at `last`, in `SPAN`
-    pub felt: Touch         // what the phone feels now
+    pub felt: Touch         // what the phone feels all the time
+    priv known: Touch       // what it felt when the way to `last` was planned
     pub hint: Sight         // what the judge saw last on a way
     pub spent: [u64; 9]     // rays used in each stage
     priv down: bool         // the last wave went from the largest shapes to the finest
@@ -85,7 +86,7 @@ pub struct Planner {
 /// How good a fractal and its way must be. After many tries it gets less strict, but it never takes just anything.
 priv fn Planner.wanted(p: Planner) -> f32 {
     let good = (0.62 - 0.008 * p.tries.to_f32()).max(0.24)
-    good * mix(1.0, 0.4, glide((p.looked.to_f32() / PATIENCE - 0.15) / 0.6))
+    good * mix(1.0, if p.walked == 0 { 0.15 } else { 0.4 }, glide((p.looked.to_f32() / PATIENCE - 0.15) / 0.6))
 }
 
 /// After so many rays it is content with less, and looks for a way to a fractal from long ago. After half as many more it goes back on the
@@ -97,7 +98,7 @@ pub fn Planner.new(seed: u64, first: Genome, number: u64) -> Planner {
     let way = Way.Plan.new(first, first, false)
     Planner {
         seed, number, tries: 0, made: [0; 32], lost: [0; 9], stage: .Dream, last: first, ready: [way; 2], waiting: 0
-        lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
+        lead: 0, stubborn: 0, scale: 1.0, barred: NONE, age: 1.0, felt: UNTOUCHED, known: UNTOUCHED, hint: BLIND, spent: [0; 9], down: false, again: 0, dream: first, way, trail: [way; 6], steps: 0, walked: 0, returns: 0, olds: 0, r: Rand.new(seed), g: [0.0; 192], size: Size { rays: 0, hits: 0, size: 0.0 }
         trust: Trust { rays: 0, worst: 0.0, next: 0.0, third: 0.0 }, glance: Glance.new(7, 15), view: first.view, best: -1.0, reach: LEVELS, i: 0, place: 0, change: [0.0; 65], mud: 0, tight: 0, met: 0, looked: 40_000, twice: false, once: 0.0, proof: [-1.0; 33], mended: 0, mending: false, old: [first; 8], kept: 0, asked: 0, left: 0
     }
 }
@@ -164,7 +165,7 @@ pub fn Planner.work(mut p: Planner, rays: u32) {
 @overflow(wrap)
 priv fn Planner.ray(mut p: Planner, walk: bool) {
     if walk && p.walked > 0 && p.looked.to_f32() > 1.5 * PATIENCE { return p.go_back() }
-    if walk && p.looked.to_f32() > PATIENCE && p.stage is .Dream && p.asked < OLD { p.ask_old() }
+    if walk && p.looked.to_f32() > PATIENCE * (if p.last.endless() { 0.3 } else { 1.0 }) && p.stage is .Dream && p.asked < OLD { p.ask_old() }
     p.spent[p.stage.index()] += 1
     p.looked += 1
     match p.stage {
@@ -228,6 +229,8 @@ priv fn Planner.ray(mut p: Planner, walk: bool) {
             p.way = Way.Plan.new(p.last, p.dream, first)
             p.way.age = p.age
             p.way.until = p.age + 1.0
+            p.way.felt_from = p.known
+            p.way.felt = p.felt
             p.proof = [-1.0; 33]
             p.mended = 0
             p.mending = false
@@ -320,11 +323,13 @@ priv const TRAIL: u64 = 6
 /// It has searched for long. Perhaps a way leads to one of the fractals from long ago, those it met first. The way there is new, and so are the places.
 priv fn Planner.ask_old(mut p: Planner) {
     while p.asked < OLD {
-        let k = p.kept + p.asked        // the oldest first
+        // The oldest first. Few ways lead out of a hall, so there the newest first: also a new way to where it came from is a new way
+        let hall = p.last.endless()
+        let k = if hall { p.kept + OLD - 1 - p.asked } else { p.kept + p.asked }
         p.asked += 1
         if k < OLD { continue }
         let f = p.old[k % OLD]
-        if f.ways & p.last.shuns() != 0 || f.seed == p.last.seed || p.steps > 0 && f.seed == p.trail[(p.steps - 1) % TRAIL].from.seed || f.alike(p.last) > ALIKE { continue }
+        if f.ways & p.last.shuns() != 0 || f.seed == p.last.seed || !hall && p.steps > 0 && f.seed == p.trail[(p.steps - 1) % TRAIL].from.seed || f.alike(p.last) > ALIKE { continue }
         p.dream = f
         p.again = 0
         p.scale = 1.0
@@ -357,6 +362,7 @@ priv fn Planner.keep(mut p: Planner) {
     p.made[p.dream.ways.to_u64()] += 1
     p.waiting += 1
     p.age = p.way.until
+    p.known = p.way.felt
     p.asked = 0
     p.old[p.kept % OLD] = p.dream
     p.kept += 1
@@ -391,24 +397,24 @@ priv fn Planner.other_way(mut p: Planner) {
 }
 
 /// Everything that will touch the shape at part u of the way that is planned now: the picture is judged as it will be seen.
-priv fn Planner.touch(p: Planner, u: f32) -> Touch { life((p.age + u.to_f64()) * SPAN.to_f64()).plus(p.felt) }
+priv fn Planner.touch(p: Planner, u: f32) -> Touch { p.way.life(u).plus(p.way.known(u).scale(p.way.strength(u))) }
 
 /// The way at part u, with a touch on top that nobody could know, as from a hand that moves.
 priv fn Planner.write_stirred(mut p: Planner, u: f32) {
     let t = UNTOUCHED
-    t.turn = p.r.direction().scale(0.05)
-    t.turn2 = p.r.direction().scale(0.05)
-    t.shift = p.r.direction().scale(0.025)
-    t.shift2 = p.r.direction().scale(0.025)
-    t.eye = p.r.direction().scale(0.025)
-    p.way.write(u, p.touch(u).plus(t), mut p.g)
+    t.turn = p.r.direction().scale(0.07)
+    t.turn2 = p.r.direction().scale(0.07)
+    t.shift = p.r.direction().scale(0.035)
+    t.shift2 = p.r.direction().scale(0.035)
+    t.eye = p.r.direction().scale(0.035)
+    p.way.write(u, p.touch(u).plus(t.scale(p.way.strength(u))), mut p.g)
 }
 
 /// The way that is planned now, at part u.
 priv fn Planner.write(mut p: Planner, u: f32) { p.way.write(u, p.touch(u), mut p.g) }
 
 /// The fractal that is looked at now, as it will be at the end of the way.
-priv fn Planner.write_dream(mut p: Planner) { Way.Plan.new(p.dream, p.dream, false).write(1.0, p.touch(1.0), mut p.g) }
+priv fn Planner.write_dream(mut p: Planner) { Way.Plan.new(p.dream, p.dream, false).write(1.0, life((p.age + 1.0) * SPAN.to_f64()).plus(p.felt), mut p.g) }
 
 priv fn Planner.stop(p: Planner) -> f32 { STOPS[p.i.to_u64()].to_f32() / 16.0 }
 
@@ -464,7 +470,9 @@ priv fn Planner.next_proof(mut p: Planner) {
         }
     }
     let late = p.looked.to_f32() > PATIENCE
-    if weak <= (if late { 5 } else if p.dream.endless() || p.last.endless() { 4 } else { 3 }) && worst <= 2 && p.proof[32] >= WEAK { return p.start_pace() }
+    // at the very start nothing leads back, and the first fractal must not stand there for long
+    let stuck = p.walked == 0 && p.looked.to_f32() > 0.5 * PATIENCE
+    if weak <= (if stuck { 8 } else if late { 5 } else if p.dream.endless() || p.last.endless() { 4 } else { 3 }) && worst <= (if stuck { 4 } else { 2 }) && p.proof[32] >= WEAK { return p.start_pace() }
     // the end cannot be mended, and neither can a way that is weak everywhere
     if p.proof[32] < WEAK || weak > 14 || middle == 0 { return p.other_way() }
     p.mended |= 1 << middle.to_u32()
@@ -528,9 +536,12 @@ priv fn Planner.next_place(mut p: Planner) {
     p.g[12] = 0.5 * (p.way.trust[k / 2] + p.way.trust[(k + 1) / 2])
     // Where it starts to look may be inside of something. Such a try costs only one ray, so there are many of them.
     let tries: u32 = 0
-    while p.place < p.places() && tries < 12 {
+    // Around a hall that is only beginning there is much emptiness, so there it looks further and further, at last in all directions.
+    let hall = p.dream.endless() || p.last.endless()
+    while p.place < p.places() && tries < (if hall { 60 } else { 24 }) {
         tries += 1
-        let far = 0.07 * p.place.to_f32().min(12.0) + 0.04 * tries.to_f32()
+        let far = 0.07 * p.place.to_f32().min(12.0) + 0.02 * tries.to_f32()
+        let any = if hall { 0.75 + 0.05 * tries.to_f32() } else { 0.75 }
         let from = eye.add(p.r.direction().scale(far * p.r.unit()))
         // the freest of some places, for the eye may be deep inside of something
         let free = look(p.g, from, 0.002).d
@@ -542,19 +553,36 @@ priv fn Planner.next_place(mut p: Planner) {
                 from = other
             }
         }
-        let dir = ahead.add(p.r.direction().scale(0.75)).unit()
+        let dir = ahead.add(p.r.direction().scale(any)).unit()
         let ray = probe(p.g, from, dir, 0.002, 5.0, 120)
         if ray.hit && !ray.wrong && ray.t > 0.12 {
             // near enough to see it well, but the eye does not go far for it
             let back = p.r.between(0.24, 0.8).min(ray.t * 0.9).max(ray.t - 0.35)
             if back > 1.2 { continue }
-            p.place += 1
             let look = dir.add(p.r.direction().scale(0.25))
             p.way.stand[k] = View { eye: from.add(dir.scale(ray.t - back)), turn: Quat.looking(look, up.add(p.r.direction().scale(0.4))) }
+            if !p.filled() { continue }
+            p.place += 1
             return p.start_look()
         }
     }
     p.passed()
+}
+
+/// Five feelers, before it takes the time for a whole look: is there something to see at all from the place it has just chosen?
+priv fn Planner.filled(mut p: Planner) -> bool {
+    let g = p.g
+    let u = p.stop()
+    p.way.write(u, p.touch(u), mut g)
+    let met: u32 = 0
+    for k in 0..5u32 {
+        let (x, y) = if k == 4 { (0.0f32, 0.0f32) } else { (if k & 1 == 0 { -0.17f32 } else { 0.17 }, if k & 2 == 0 { -0.36f32 } else { 0.36 }) }
+        let ray = march(g, v3(x, y, 1.0).unit(), 0.004, 60)
+        if ray.hit && ray.t > 0.0505 * ZOOM { met += 1 }
+    }
+    p.looked += 5
+    p.spent[6] += 5
+    met >= 3
 }
 
 /// On what part of the path to this stop and away from it the eye is inside of something, or rushes past something near.
