@@ -81,7 +81,7 @@ phone gives has some type of feedback into how the fractal looks in shape and co
 layout(set = 0, binding = 0) uniform Globals {
   vec4 gRes;      // xy = internal render size in pixels, z = pixel angle (radians per pixel at distance 1), w = time in seconds (never wraps)
   vec4 gMeta;     // x = frame index, y = max march steps this frame, z = internal scale (0..1), w = mode (0 dream, 1 fractal)
-  vec4 gSense[24];// fixed sense channels, see below
+  vec4 gSense[24];// fixed sense channels 0..23, see below; 18..23 are filled too (part D, docs/13-SENSES.md)
   vec4 gFractal[48]; // 192 floats, B's own layout, B fills it on the CPU each frame
   vec4 gLight[40];   // 160 floats, C's own layout, C fills it on the CPU each frame
 };
@@ -132,8 +132,17 @@ by D so they never jump or spin the picture wildly. Fixed indices:
 | 14 | device: x = screen rotation 0..1 (0,90,180,270), y = device upright-ness 0..1, z = screen on 0/1, w = 1 when interactive |
 | 15 | audio/media volume 0..1 and ringer mode, w = 1 when known |
 | 16 | system: x = CPU load 0..1 (own process frame time / budget), y = device temperature from battery/thermal, z = memory pressure 0..1, w = 1 |
-| 17 | unused, zero |
-| 18..23 | spare |
+| 17 | microphone: always zero (it would need a permission) |
+| 18 | clock without wraps: x = sine of the second circle, y = sine of the minute circle, z = daylight (-1 midnight, 1 noon), w = 1 when known |
+| 19 | power: x = (volts - 3) / 1.5, y = current (+ in, - out), z = power saver, w = 1 when known |
+| 20 | uptime: x = time since boot (1 - exp(-s / week)), y = share of it awake, z = 0, w = 1 when known |
+| 21 | room: x = screen brightness, y = dark theme, z = headphones, w = 1 when known |
+| 22 | everything else: up to 16 sensors nobody named, blended into xyz, w = 1 when there are any |
+| 23 | connection: x = kind (0 none, .33 mobile, .67 Wi-Fi, 1 other), y = speed (log), z = free storage, w = 1 when known |
+
+Channels 18 to 23 were spare in the first design. Part D filled them; the exact scales, delays and limits of all 24 are in
+docs/13-SENSES.md. When a channel fades in or out, w runs from 0 to 1 within 1.2 s, so a shader may simply multiply by it.
+In 5, 12 and 13 all four numbers are values; in 0 to 4 and 14 w is a value as well.
 
 - A does not interpret channels beyond copying them. D produces them, documents every one
   and its source sensor, and must degrade gracefully when a sensor is missing.
@@ -261,11 +270,11 @@ Philipi: "everything in blood". All native code is written in the Blood programm
 
 # Added by A (engine): conventions, so that the four parts fit without asking
 
-Everything above is Philipi's design, unchanged. This part only says what A decides. The language is Blood, pinned to **v0.0.26** (`workspace.blood` on `atelier/engine`).
+Everything above is Philipi's design. Only the list of the sense channels was completed, with what part D built. This part only says what A decides. The language is Blood, pinned to **v0.0.26** (`workspace.blood` on `atelier/engine`).
 
 ## The functions of the contract in Blood
 
-Compiled and tested by A with stand-ins (`native/engine/standin/` and `native/engine/contract_tests.blood` on `atelier/engine`).
+Held by a test with the real parts: `native/engine/contract_tests.blood`. It also checks that each of the 24 channels changes both the shape and the light, and that a picture takes no memory.
 
 Blood has no global variables. So what a part remembers between two pictures is a value that the engine keeps and hands back: `FractalState`, `LightState`. The readings of the phone come from other threads, so part D gives a handle (`u64`) that is safe from any thread.
 
@@ -283,6 +292,7 @@ pub struct LightState { .. }
 pub fn light_reset(seed: u32) -> LightState
 pub fn light_update(mut s: LightState, inputs: LightInputs)
 pub fn light_fill(s: LightState, mut out: [f32])            // 160 numbers
+pub fn light_observe(mut s: LightState, mean: [f32; 3], dt: f32)    // about ten times a second: the mean colour of the picture as it was drawn
 
 // D: folder native/senses, Package { name: "senses" }, namespace senses
 pub fn senses_open() -> u64                                                               // Senses.kt calls it (over JNI) and gives the number to the engine
@@ -292,10 +302,19 @@ pub fn senses_fill(h: u64, mut out: [f32])                                      
 pub fn senses_close(h: u64)
 ```
 
+**The four entries between the phone and the library.** `Senses.kt` calls them, and they carry every reading of the phone into `gSense`. They stand in `native/senses/jni.blood` in the namespace `app.senses`; the engine's own stand in `app.engine`. The library is built with `blood build app`, which takes the exports of all packages in `app` and below. Built as `engine` they would be missing without a word, so the build tool compares every `external fun` in Kotlin with the finished library.
+
+| Kotlin | In the library | What it does |
+|---|---|---|
+| `senses_open_native(): Long` | `Java_com_brainiac_atelier_Senses_senses_1open_1native` | opens the senses, gives the handle for the engine |
+| `senses_inbox_native(senses): Long` | `..._senses_1inbox_1native` | the number of the side that takes readings, for the thread of the sensors |
+| `senses_push_native(inbox, key, count, a..e, timestamp): Boolean` | `..._senses_1push_1native` | one reading |
+| `senses_rate_native(inbox): Int` | `..._senses_1rate_1native` | how many readings a second are worth having now: 50, or 12 when the phone lies still |
+
 - No `needs` and no `fails` on these functions, and no memory taken from the heap in `update` and `fill` (test it with `std.perf.heap_allocs()`).
 - **Shader text:** `shaders/fractal/fractal.glsl` and `shaders/light/light.glsl` are the only source. A's build reads these two files, so `fractal_glsl()` and `light_glsl()` are not needed.
 - **`workspace.blood`** at the root belongs to A. For your own tests, give your branch a `workspace.blood` with only your folder in it. A puts them together at the end.
-- **D and Kotlin:** `object Senses { fun start(ctx: Context): Long; fun stop() }`. `start` returns the handle. The library is `System.loadLibrary("atelier")`; D's JNI functions are Blood `@export`s in `native/senses`, no C needed (`pkg/jni`, `Package { ffi: Ffi { symbols: ["Java_com_brainiac_atelier_Senses_*", "@indirect"] } }`).
+- **D and Kotlin:** `object Senses { fun start(ctx: Context): Long; fun stop() }`. `start` returns the handle. The library is `System.loadLibrary("atelier")`; D's JNI functions are Blood `@export`s in `native/senses`, no C and no other package needed.
 
 ## Conventions of A's main
 
@@ -303,4 +322,4 @@ pub fn senses_close(h: u64)
 - **March:** from t = 0, steps by exactly what `mapFractal` returns, a hit is `d < 0.5 * foot`, a miss is `t > 40`. All movement of the "camera" (flying, turning, zooming) is done by B inside `mapFractal`.
 - **`foot`** may be larger than one pixel: A first walks with thick rays (8 x 8 pixels) to skip empty space, with the same `mapFractal`. So `mapFractal` must work for any `foot`, and with a larger one it should be cheaper, never further away.
 - **`gPrev`:** `texture(gPrev, uv)` gives the numbers as they were displayed (sRGB encoded, 0..1), uv (0,0) is the top left. It can be larger than the internal picture. A smooths over time by itself: B and C need no filter of their own.
-- **Shader language:** `#version 460`, Vulkan 1.3, fragment. Names that A uses at the top level start with `eng`, so please use `frac...` and `light...` for your own helpers.
+- **Shader language:** `#version 460`, Vulkan 1.1, fragment. Names that A uses at the top level start with `eng`, so please use `frac...` and `light...` for your own helpers.

@@ -4,6 +4,8 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="true" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Asks the owner nothing: only the kind and the speed of the connection (docs/13-SENSES.md, channel 23). The app itself never goes online. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application
         android:label="Atelier"
         android:icon="@mipmap/icon"

@@ -74,10 +74,10 @@ pub fn Gpu.open_canvas(mut g: Gpu, window: u64, width: u32, height: u32, part: f
     c.most_height = scaled(height, most)
     let w = c.most_width
     let h = c.most_height
-    // 0x10: drawn to, 4: read by shaders, 2: can be cleared
+    // 0x10: drawn to, 4: read by shaders, 2: can be cleared, 1: can be copied out
     c.cone = g.image((w + 7) / 8, (h + 7) / 8, R32F, 0x16)?
     c.inner = g.image(w, h, RGB10A2, 0x16)?
-    c.mean = g.image(w, h, RGB10A2, 0x16)?
+    c.mean = g.image(w, h, RGB10A2, 0x17)?
     c.sigma = g.image(w, h, RGB10A2, 0x16)?
     for i in 0..PAIRS { c.depth[i] = g.image(w, h, R32F, 0x16)? }
     c.points = g.image((w + 1) / 2, (h + 1) / 2, RGBA16F, 0x16)?

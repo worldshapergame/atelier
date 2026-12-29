@@ -89,7 +89,7 @@ class AtelierActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun copy() = Painter.report { all ->
-        val text = all + ends()
+        val text = all + Senses.report() + ends()
         android.util.Log.i("atelier-report", text)
         runOnUiThread {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Atelier report", text))

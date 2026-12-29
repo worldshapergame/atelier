@@ -27,7 +27,11 @@ pub struct Numbers {
 
 /// What the chip needed for one picture, in milliseconds.
 @derive(Copy, Show)
-pub struct Took { pub known: bool, pub march: f32, pub help: f32, pub last: f32, pub pixels: f32, pub window: f32, pub canvas: u64 }
+pub struct Took { pub known: bool, pub march: f32, pub help: f32, pub last: f32, pub pixels: f32, pub window: f32, pub canvas: u64, pub saw: bool, pub mean: [f32; 3] }
+
+pub const NOTHING: Took = Took { known: false, march: 0.0, help: 0.0, last: 0.0, pixels: 0.0, window: 0.0, canvas: 0, saw: false, mean: [0.0; 3] }
+pub const LOOKS: u64 = 64               // points of a picture that are read back
+pub const LOOK_EVERY: u64 = 12          // pictures from one time to the next
 
 pub const NOT_READY: i32 = 1
 pub const TIMEOUT: i32 = 2
@@ -48,20 +52,36 @@ pub fn inner_size(c: Canvas, scale: f32) -> (u32, u32) {
 
 /// Waits until the chip is done with what it drew in this slot, and reads how long it took.
 priv fn Gpu.turn(mut g: Gpu) -> Took needs { std.Unsafe, VkCall } fails { GpuError } {
-    let nothing = Took { known: false, march: 0.0, help: 0.0, last: 0.0, pixels: 0.0, window: 0.0, canvas: 0 }
+    let took = NOTHING
     let s = g.slots[g.now]
-    if !s.busy { return nothing }
+    if !s.busy { return took }
     let fence = g.pad.put<u64>(s.done)
     let r = VkCall.i_qdqdq(g.d.wait, g.device, 1, fence, 1, 5_000_000_000)
     if r != 0 { fail GpuError { what: "the chip does not finish its picture", code: r } }
     g.slots[g.now].busy = false
-    if s.stamped < 4 || g.stamp_bits == 0 { return nothing }
+    if s.looks > 0 {
+        let sum: [f32; 3] = [0.0; 3]
+        for i in 0..s.looks {
+            let c = peek<u32>(g.seen.at + (g.now * LOOKS + i) * 4)
+            for k in 0..3 { sum[k] += ((c >> (10 * k.to_u32())) & 1023).to_f32() }
+        }
+        for k in 0..3 { took.mean[k] = sum[k] / (1023.0 * s.looks.to_f32()) }
+        took.saw = true
+    }
+    if s.stamped < 4 || g.stamp_bits == 0 { return took }
     let to = g.pad.room(STAMPS * 8)
     let q = VkCall.i_qqddqqqd(g.d.results, g.device, g.queries, (g.now * STAMPS).to_u32(), 4, 32, to, 8, 1)
-    if q != 0 { return nothing }
+    if q != 0 { return took }
     let mask = if g.stamp_bits >= 64 { 0xFFFF_FFFF_FFFF_FFFFu64 } else { (1u64 << g.stamp_bits) - 1 }
     let one = g.stamp_step / 1.0e6
-    Took { known: true, march: between(to, 0, mask) * one, help: between(to, 1, mask) * one, last: between(to, 2, mask) * one, pixels: s.pixels, window: s.window, canvas: s.canvas }
+    took.known = true
+    took.march = between(to, 0, mask) * one
+    took.help = between(to, 1, mask) * one
+    took.last = between(to, 2, mask) * one
+    took.pixels = s.pixels
+    took.window = s.window
+    took.canvas = s.canvas
+    took
 }
 
 /// Ticks from reading `i` to the next one.
@@ -84,6 +104,26 @@ priv fn Gpu.draw(mut g: Gpu, pass: u64, frame: u64, pipe: u64, full: (u32, u32),
     VkCall.v_qddq(g.d.cmd_scissor, commands, 0, 1, cut)
     VkCall.v_qdddd(g.d.cmd_draw, commands, 3, 1, 0, 0)
     VkCall.v_q(g.d.cmd_end, commands)
+}
+
+/// Copies some points of the calculated picture to where the processor can read them two pictures later. They are spread evenly, and each time they are others.
+priv fn Gpu.look(mut g: Gpu, c: Canvas, size: (u32, u32)) needs { std.Unsafe, VkCall } {
+    let commands = g.slots[g.now].commands
+    let a = g.pad.put(VkImageBarrier { access_from: 0x20, access_to: 0x800, before: LAYOUT_READ, after: LAYOUT_COPY, image: c.mean.image, range: VkRange {} })
+    VkCall.v_qddddqdqdq(g.d.cmd_barrier, commands, 0x80, 0x1000, 0, 0, 0, 0, 0, 1, a)
+    let points: [VkCopyOut; 64] = [VkCopyOut { width: 1, height: 1 }; 64]
+    for i in 0..LOOKS {
+        let at = core.jitter(g.looked + i)
+        points[i].offset = (g.now * LOOKS + i) * 4
+        points[i].x = std.num.min(((at.0 + 0.5) * size.0.to_f32()).to_u32(), size.0 - 1)
+        points[i].y = std.num.min(((at.1 + 0.5) * size.1.to_f32()).to_u32(), size.1 - 1)
+    }
+    let list = g.pad.list(points)
+    VkCall.v_qqdqdq(g.d.cmd_copy_out, commands, c.mean.image, LAYOUT_COPY, g.seen.buffer, LOOKS.to_u32(), list)
+    // 0x4000: the processor, 0x2000: it reads
+    let b = g.pad.put(VkMemoryBarrier { access_from: 0x1000, access_to: 0x2000 })
+    VkCall.v_qddddqdqdq(g.d.cmd_barrier, commands, 0x1000, 0x4000, 0, 1, b, 0, 0, 0, 0)
+    g.looked += LOOKS
 }
 
 /// Draws one picture on canvas `index`. Says what the chip needed for the picture that was in this slot before (two pictures ago).
@@ -124,6 +164,8 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
     let all = (c.out_width, c.out_height)
     g.draw(if c.window != 0 { g.passes.last_screen } else { g.passes.last_file }, c.f_last[c.side * SHOWN + shown], g.pipes.last, all, all)
     g.stamp(3)
+    let looks = !n.dream && c.pictures % LOOK_EVERY == 0
+    if looks { g.look(c, size) }
     if c.window == 0 && wait {
         let copy = g.pad.put(VkCopyOut { width: c.out_width, height: c.out_height })
         VkCall.v_qqdqdq(g.d.cmd_copy_out, slot.commands, c.file.image, LAYOUT_COPY, c.to_file.buffer, 1, copy)
@@ -144,6 +186,7 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
     g.slots[g.now].pixels = size.0.to_f32() * size.1.to_f32() / 1.0e6
     g.slots[g.now].window = c.width.to_f32() * c.height.to_f32() / 1.0e6
     g.slots[g.now].canvas = index
+    g.slots[g.now].looks = if looks { LOOKS } else { 0 }
     if c.window != 0 {
         let chain = g.pad.put<u64>(c.chain)
         let which = g.pad.put<u32>(shown.to_u32())
@@ -170,6 +213,10 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     for i in 0..96 { n.block[8 + i] = n.sense[i] }
     for i in 0..192 { n.block[104 + i] = n.fractal[i] }
     for i in 0..160 { n.block[296 + i] = n.light[i] }
+    // What differs between neighbours of the calculated picture is not all noise: each is measured many times at other places, and the large picture shows it.
+    // So the light softens fine ground (its number 35 w) by how it will be seen.
+    let fine = w / c.out_width.to_f32()
+    n.block[LIGHT_SPARKLE] *= std.f32.min(fine * fine, 1.0)
     if c.fresh || n.before_on != index { n.before = n.block }
     // only the shape is asked about the past, and for the same pixels
     for i in 0..3 { n.before[i] = n.block[i] }
@@ -190,6 +237,9 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     ])
     write_many(at + OWN_AT + 112, n.dreams)
 }
+
+/// Place in `Globals` of gLight[35].w: how much the light softens ground that is finer than a pixel (docs/12-LIGHT.md).
+priv const LIGHT_SPARKLE: u64 = 296 + 35 * 4 + 3
 
 /// The long side of the screen covers this much at distance 1.
 pub const VIEW: f32 = 1.2

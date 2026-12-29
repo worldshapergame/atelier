@@ -13,6 +13,7 @@ test "Vulkan's structs have the sizes of C" {
     assert std.mem.size_of<VkSampler>() == 80
     assert std.mem.size_of<VkModule>() == 40
     assert std.mem.size_of<VkStore>() == 40
+    assert std.mem.size_of<VkMemoryBarrier>() == 24
     assert std.mem.size_of<VkPlace>() == 24
     assert std.mem.size_of<VkSetLayout>() == 32
     assert std.mem.size_of<VkLayout>() == 48

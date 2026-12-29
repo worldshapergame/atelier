@@ -10,6 +10,10 @@ layout(set = 0, binding = 0) uniform Globals { EngAll engAll[2]; };
 int engWhen = 0;
 #define gRes (engAll[engWhen].res)          // xy = size of the calculated picture, z = angle of one of its pixels, w = time in seconds
 #define gMeta (engAll[engWhen].meta)        // x = number of the picture, y = most steps of a ray, z = scale (0..1), w = mode (0 dream, 1 fractal)
+// What the phone feels, 24 x vec4 from native/senses, calm and between -1 and 1. The list with all numbers: docs/DESIGN.md, the exact scales: docs/13-SENSES.md
+//   0 gyroscope   1 accelerometer   2 gravity   3 movement   4 magnetic field   5 turn (quaternion)   6 compass   7 height   8 air pressure   9 light
+//   10 near   11 steps   12 battery   13 time   14 device   15 sound   16 system   17 (microphone: nothing)   18 clock without wraps   19 power
+//   20 uptime   21 room   22 everything else   23 connection
 #define gSense engAll[engWhen].sense
 #define gFractal engAll[engWhen].fractal
 #define gLight engAll[engWhen].light

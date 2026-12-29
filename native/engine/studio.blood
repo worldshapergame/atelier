@@ -11,6 +11,8 @@ pub struct Studio {
     pub seed: u32
     pub measured: Measured
     pub took: Took                      // the newest measured picture
+    priv observed: f64                  // when the light last heard how colourful the picture really was
+    priv told: u64
     priv shape: fractal.FractalState
     priv lit: light.LightState
     priv senses: u64
@@ -39,7 +41,7 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
         }
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
         measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
-        took: Took { known: false, march: 0.0, help: 0.0, last: 0.0, pixels: 0.0, window: 0.0, canvas: 0 }
+        took: NOTHING, observed: 0.0, told: 0
         shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, dream: Dream.new(seed)
     }
 }
@@ -74,11 +76,18 @@ pub fn Studio.draw(mut s: Studio, index: u64, wait: bool) needs { std.Unsafe, Vk
     s.numbers.steps = s.governor.steps
     let took = s.gpu.picture(mut s.canvases[index], index, mut s.numbers, wait)?
     s.took = took
+    if took.saw {
+        light.light_observe(mut s.lit, took.mean, (s.clock.seconds - s.observed).to_f32())
+        s.observed = s.clock.seconds
+    }
     if took.known {
         s.measured.march.add(took.march)
         s.measured.help.add(took.help)
         s.measured.last.add(took.last)
         s.governor.learn(took.march, took.help + took.last, took.pixels, took.window, (s.clock.beat * 1000.0).to_f32())
+        // the picture feels how hard the phone works for it: channel 16
+        s.told += 1
+        if s.senses != 0 && s.told % 30 == 0 { let _ = senses.senses_push(s.senses, "frame", [took.march + took.help + took.last, (s.clock.beat * 1000.0).to_f32()], s.clock.seconds) }
     }
 }
 

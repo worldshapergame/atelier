@@ -7,7 +7,7 @@ pub const NUMBERS: u64 = 4096           // bytes for the numbers of one picture 
 pub const SURFACES: u64 = 4             // home screen, lock screen, the preview of Android and our own window may live at the same time
 pub const PAIRS: u64 = 2                // two of each remembered picture: the one before, and the new one
 
-@derive(Copy) pub struct Slot { pub commands: u64, pub done: u64, pub busy: bool, pub stamped: u64, pub pixels: f32, pub window: f32, pub canvas: u64 }
+@derive(Copy) pub struct Slot { pub commands: u64, pub done: u64, pub busy: bool, pub stamped: u64, pub pixels: f32, pub window: f32, pub canvas: u64, pub looks: u64 }
 @derive(Copy) pub struct Buffer { pub buffer: u64, pub memory: u64, pub at: u64, pub size: u64 }
 @derive(Copy) pub struct Image { pub image: u64, pub memory: u64, pub view: u64, pub width: u32, pub height: u32, pub format: u32, pub bytes: u64 }
 
@@ -43,6 +43,8 @@ pub struct Gpu {
     pub sampler: u64
     pub sharp: u64                      // a sampler without smoothing
     pub numbers: Buffer
+    pub seen: Buffer                    // single points of the picture, for the balance of the colours (part C)
+    pub looked: u64                     // how many so far
     pub passes: Passes
     pub pipes: Pipes
     pub store: u64                      // the shaders as this chip wants them (pipeline cache)
@@ -70,8 +72,8 @@ pub fn Gpu.open(window: bool, checked: bool) -> Gpu needs { std.Unsafe, LibC, Vk
     let zero_i = OfInstance { proc: get, create_device: 0, chips: 0, about: 0, memory: 0, families: 0, extensions: 0, device_proc: 0, destroy: 0, destroy_surface: 0, can_show: 0, surface_about: 0, surface_formats: 0, android_surface: 0 }
     let g = Gpu {
         lib, i: zero_i, d: no_device(), instance: 0, chip: 0, device: 0, queue: 0, family: 0, name: "", software: false, stamp_bits: 0, stamp_step: 0.0, kinds: [0u32; 32], kind_count: 0, align: 256, has_past: false
-        pad: Pad.open(65536), commands: 0, queries: 0, slots: [Slot { commands: 0, done: 0, busy: false, stamped: 0, pixels: 0.0, window: 0.0, canvas: 0 }; 2], now: 0, set_layout: 0, layout: 0, pool: 0, sampler: 0, sharp: 0
-        numbers: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }
+        pad: Pad.open(65536), commands: 0, queries: 0, slots: [Slot { commands: 0, done: 0, busy: false, stamped: 0, pixels: 0.0, window: 0.0, canvas: 0, looks: 0 }; 2], now: 0, set_layout: 0, layout: 0, pool: 0, sampler: 0, sharp: 0
+        numbers: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }, seen: Buffer { buffer: 0, memory: 0, at: 0, size: 0 }, looked: 0
         passes: Passes { cone: 0, inner: 0, stats: 0, points: 0, flow: 0, last_screen: 0, last_file: 0 }
         pipes: Pipes { cone: 0, fractal: 0, dream: 0, stats: 0, points: 0, flow: 0, last: 0 }
         store: 0, taken: 0
@@ -345,6 +347,7 @@ priv fn Gpu.make_shared(mut g: Gpu, window: bool) needs { std.Unsafe, VkCall } f
     let pool = g.pad.put(VkPool { flags: 1, sets, count: 2, sizes })
     g.pool = g.make(g.d.pool, pool, "descriptors")?
     g.numbers = g.shared_buffer(NUMBERS * SLOTS * SURFACES, 16)?
+    g.seen = g.shared_buffer(LOOKS * 4 * SLOTS, 2)?
 
     let commands = g.pad.put(VkCommandPool { family: g.family })
     g.commands = g.make(g.d.commands, commands, "commands")?
@@ -407,6 +410,7 @@ pub fn Gpu.close(move g: Gpu) needs { std.Unsafe, LibC, VkCall } {
     for p in [g.passes.cone, g.passes.inner, g.passes.stats, g.passes.points, g.passes.flow, g.passes.last_screen, g.passes.last_file] { VkCall.v_qqq(g.d.drop_pass, g.device, p, 0) }
     for i in 0..SLOTS { VkCall.v_qqq(g.d.drop_fence, g.device, g.slots[i].done, 0) }
     g.drop_buffer(g.numbers)
+    g.drop_buffer(g.seen)
     VkCall.v_qqq(g.d.drop_queries, g.device, g.queries, 0)
     VkCall.v_qqq(g.d.drop_commands, g.device, g.commands, 0)
     VkCall.v_qqq(g.d.drop_pool, g.device, g.pool, 0)

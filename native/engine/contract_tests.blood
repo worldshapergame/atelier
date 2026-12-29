@@ -22,3 +22,61 @@ test "the four parts have the functions of the contract, and a frame allocates n
     for x in a { assert x == x && x.abs() < 1.0e6 }
     for x in b { assert x == x && x.abs() < 1.0e6 }
 }
+
+/// The largest difference between two rows of numbers.
+priv fn apart(a: [f32], b: [f32]) -> f32 {
+    let most = 0.0f32
+    for i in 0..a.len() { most = std.f32.max(most, (a[i] - b[i]).abs()) }
+    most
+}
+
+/// The numbers of the shape and of the light after 4 seconds in which the phone feels this.
+priv fn felt(sense: [f32; 96]) -> ([f32; 192], [f32; 160]) {
+    let fr = fractal.fractal_reset(7)
+    let li = light.light_reset(7)
+    for i in 0..240 {
+        let time = i.to_f64() / 60.0
+        fractal.fractal_update(mut fr, fractal.FractalInputs { time, sense, pixel_angle: 0.001, seed: 7 })
+        light.light_update(mut li, light.LightInputs { time, sense, render_scale: 0.5 })
+    }
+    let a: [f32; 192] = [0.0; 192]
+    let b: [f32; 160] = [0.0; 160]
+    fractal.fractal_fill(fr, mut a)
+    light.light_fill(li, mut b)
+    (a, b)
+}
+
+test "each of the 24 channels changes the shape and the light" {
+    let still: [f32; 96] = [0.0; 96]
+    let (shape, colour) = felt(still)
+    for c in 0..24 {
+        if c == 17 { continue }             // the microphone: always nothing (docs/13-SENSES.md)
+        let sense: [f32; 96] = [0.0; 96]
+        sense[c * 4] = 0.7
+        sense[c * 4 + 1] = 0.4
+        sense[c * 4 + 2] = 0.5
+        sense[c * 4 + 3] = 1.0
+        let (a, b) = felt(sense)
+        assert apart(a, shape) > 0.001
+        assert apart(b, colour) > 0.001
+    }
+}
+
+test "what the phone says reaches the numbers of the picture, by its name" {
+    let still: [f32; 96] = [0.0; 96]
+    let (shape, colour) = felt(still)
+    let sense: [f32; 96] = [0.0; 96]
+    let h = senses.senses_open()
+    assert senses.senses_push(h, "light", [320.0f32], 1.0)
+    assert senses.senses_push(h, "gyro", [1.0f32, 0.5, -0.5], 1.0)
+    assert senses.senses_push(h, "frame", [5.0f32, 8.33], 1.0)
+    for i in 0..240 { senses.senses_update(h, 1.0 + i.to_f64() / 60.0) }
+    senses.senses_fill(h, mut sense)
+    senses.senses_close(h)
+    assert (sense[36] - 0.501).abs() < 0.01                 // log10(321) / 5
+    assert sense[0] > 0.2 && sense[39] > 0.99
+    assert (sense[64] - 0.60).abs() < 0.02 && sense[67] > 0.99
+    let (a, b) = felt(sense)
+    assert apart(a, shape) > 0.01
+    assert apart(b, colour) > 0.01
+}

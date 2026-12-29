@@ -71,6 +71,7 @@ namespace engine
 @repr(C) @derive(Copy) pub struct VkImageBarrier {
     pub kind: u32 = 45, pub next: u64 = 0, pub access_from: u32, pub access_to: u32, pub before: u32, pub after: u32, pub family_from: u32 = 0xFFFF_FFFF, pub family_to: u32 = 0xFFFF_FFFF, pub image: u64, pub range: VkRange
 }
+@repr(C) @derive(Copy) pub struct VkMemoryBarrier { pub kind: u32 = 46, pub next: u64 = 0, pub access_from: u32, pub access_to: u32 }
 @repr(C) @derive(Copy) pub struct VkCopyOut {
     pub offset: u64 = 0, pub row: u32 = 0, pub rows: u32 = 0, pub aspect: u32 = 1, pub mip: u32 = 0, pub layer: u32 = 0, pub layers: u32 = 1, pub x: u32 = 0, pub y: u32 = 0, pub z: u32 = 0, pub width: u32, pub height: u32, pub depth: u32 = 1
 }
