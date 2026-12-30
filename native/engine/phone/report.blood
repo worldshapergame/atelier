@@ -27,8 +27,8 @@ priv fn feelings(sense: [f32; 96]) -> str {
     for c in 0..24 {
         out.push(" $c ${CHANNELS[c]}:")
         if SILENT[0] == c || SILENT[1] == c || SILENT[2] == c || SILENT[3] == c {
-            // steps switched off: only how lively the phone is moved is left of channel 11
-            if c == 11 && sense[47] > 0.0 && sense[44] < 0.00001 { out.push(" no steps, only how lively the phone is moved\n"); continue }
+            // steps switched off (after the picture has glided back, some seconds): only how lively the phone is moved is left of channel 11
+            if c == 11 && sense[47] > 0.0 && sense[44] < 0.0005 { out.push(" no steps, only how lively the phone is moved\n"); continue }
             out.push(if sense[c * 4 + 3] > 0.0 { " felt (its numbers stay in the phone)\n" } else { " nothing\n" })
             continue
         }
