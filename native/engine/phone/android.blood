@@ -28,7 +28,7 @@ pub struct Android {
     pub window: u64, pub drop_window: u64, pub rate: u64
     pub assets: u64, pub open: u64, pub bytes: u64, pub length: u64, pub close: u64
     // how fast the chip should run: Android 13, with the time of the graphics chip since 15
-    pub hint: u64, pub hint_open: u64, pub hint_told: u64, pub hint_told_work: u64
+    pub hint: u64, pub hint_open: u64, pub hint_told: u64, pub hint_told_work: u64, pub hint_should: u64
     pub work: u64, pub work_start: u64, pub work_all: u64, pub work_cpu: u64, pub work_gpu: u64
     pub thermal: u64, pub headroom: u64, pub warmth: u64
 }
@@ -41,7 +41,7 @@ pub fn Android.find() -> Android needs { LibC } {
         log: LibC.dlsym(l, c"__android_log_write"), property: LibC.dlsym(c, c"__system_property_get"), thread: LibC.dlsym(c, c"gettid")
         window: LibC.dlsym(a, c"ANativeWindow_fromSurface"), drop_window: LibC.dlsym(a, c"ANativeWindow_release"), rate: LibC.dlsym(a, c"ANativeWindow_setFrameRate")
         assets: LibC.dlsym(a, c"AAssetManager_fromJava"), open: LibC.dlsym(a, c"AAssetManager_open"), bytes: LibC.dlsym(a, c"AAsset_getBuffer"), length: LibC.dlsym(a, c"AAsset_getLength64"), close: LibC.dlsym(a, c"AAsset_close")
-        hint: LibC.dlsym(a, c"APerformanceHint_getManager"), hint_open: LibC.dlsym(a, c"APerformanceHint_createSession"), hint_told: LibC.dlsym(a, c"APerformanceHint_reportActualWorkDuration"), hint_told_work: LibC.dlsym(a, c"APerformanceHint_reportActualWorkDuration2")
+        hint: LibC.dlsym(a, c"APerformanceHint_getManager"), hint_open: LibC.dlsym(a, c"APerformanceHint_createSession"), hint_told: LibC.dlsym(a, c"APerformanceHint_reportActualWorkDuration"), hint_told_work: LibC.dlsym(a, c"APerformanceHint_reportActualWorkDuration2"), hint_should: LibC.dlsym(a, c"APerformanceHint_updateTargetWorkDuration")
         work: LibC.dlsym(a, c"AWorkDuration_create"), work_start: LibC.dlsym(a, c"AWorkDuration_setWorkPeriodStartTimestampNanos"), work_all: LibC.dlsym(a, c"AWorkDuration_setActualTotalDurationNanos")
         work_cpu: LibC.dlsym(a, c"AWorkDuration_setActualCpuDurationNanos"), work_gpu: LibC.dlsym(a, c"AWorkDuration_setActualGpuDurationNanos")
         thermal: LibC.dlsym(a, c"AThermal_acquireManager"), headroom: LibC.dlsym(a, c"AThermal_getThermalHeadroom"), warmth: LibC.dlsym(a, c"AThermal_getCurrentThermalStatus")
@@ -85,20 +85,27 @@ pub fn Android.asset(a: Android, manager: u64, name: std.ffi.CStr) -> Vec<u8> ne
 /// Asks Android for a graphics chip that is fast enough: after each picture it hears how long it should have taken and how long it took.
 /// Without this the chip gets slower as soon as pictures are ready early, and the picture would have to get smaller for no reason.
 @derive(Copy)
-pub struct Hurry { pub session: u64, priv work: u64, priv failed: bool, pub told: u64, pub refused: u64 }
+pub struct Hurry { pub session: u64, priv work: u64, priv failed: bool, pub told: u64, pub refused: u64, pub should: i64 }
 
-pub const SHOULD_TAKE: i64 = 6_000_000  // nanoseconds of the 8.3 million that a picture has
+/// Part of a refresh that a picture should take. Less than the governor uses (native/core/governor.blood): as long as Android can still make the chip faster, it does.
+pub const SHOULD_TAKE: f64 = 0.72
 
-pub fn Hurry.new() -> Hurry { Hurry { session: 0, work: 0, failed: false, told: 0, refused: 0 } }
+pub fn Hurry.new() -> Hurry { Hurry { session: 0, work: 0, failed: false, told: 0, refused: 0, should: 0 } }
 
-pub fn Hurry.tell(mut h: Hurry, a: Android, mut p: Pad, start: i64, cpu: i64, gpu: i64) needs { std.Unsafe, Droid } {
+pub fn Hurry.tell(mut h: Hurry, a: Android, mut p: Pad, start: i64, cpu: i64, gpu: i64, should: i64) needs { std.Unsafe, Droid } {
     if h.failed || a.hint == 0 || a.hint_open == 0 || a.hint_told == 0 || a.thread == 0 || gpu <= 0 { return }
     if h.session == 0 {
         let manager = Droid.q_(a.hint)
         let me = p.put<i32>(Droid.i_(a.thread))
-        if manager != 0 { h.session = Droid.q_qqqq(a.hint_open, manager, me, 1, SHOULD_TAKE) }
+        if manager != 0 { h.session = Droid.q_qqqq(a.hint_open, manager, me, 1, should) }
+        h.should = should
         if h.session == 0 { h.failed = true; return }
         if a.hint_told_work != 0 && a.work != 0 && a.work_start != 0 && a.work_all != 0 && a.work_cpu != 0 && a.work_gpu != 0 { h.work = Droid.q_(a.work) }
+    }
+    // the screen refreshes more or less often than it did: the pictures have another time
+    if a.hint_should != 0 && (should - h.should).abs() > should / 20 {
+        let _ = Droid.i_qi(a.hint_should, h.session, should)
+        h.should = should
     }
     let c = std.num.max(cpu, 1)
     let wrong = if h.work != 0 {

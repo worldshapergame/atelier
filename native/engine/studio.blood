@@ -35,7 +35,8 @@ pub struct Measured {
     pub help: core.Stats
     pub last: core.Stats
     pub gap: core.Stats                 // ms between two pictures
-    pub cpu: core.Stats                 // ms of the processor for one picture
+    pub cpu: core.Stats                 // ms that the processor works for one picture
+    pub wait: core.Stats                // ms that it waits for the chip and the screen
     pub missed: u64
 }
 
@@ -50,7 +51,7 @@ pub fn Studio.open(window: bool, checked: bool, seed: u32, limits: core.Limits, 
             sense: [0.0f32; 96], fractal: [0.0f32; 192], light: [0.0f32; 160], dreams: [0.0f32; 32], touch: [0.0f32; 20], touched: 0, touch_before: [0.0f32; 20], tuned: settings.PLAIN, tune_before: [0.0f32; 8], wide: 1.0, block: [0.0f32; 456], before: [0.0f32; 456], before_on: 99
         }
         clock: core.Clock.new(), governor: core.Governor.new(limits), part, seed
-        measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
+        measured: Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), wait: core.Stats.new(), missed: 0 }
         took: NOTHING, observed: 0.0, deep: 0.0, told: 0
         shape: fractal.fractal_reset(seed), lit: light.light_reset(seed), senses: 0, settled: false, dream: Dream.new(seed), touch: core.Touch.new(), ear: core.Ear.new(), plain: [0.0f32; 96], board: 0, tuned: settings.PLAIN, pictures: 120.0, paces: Pace { due: 0, refresh: 0 }, bright: -1.0
     }
@@ -156,7 +157,7 @@ pub fn Studio.draw(mut s: Studio, index: u64, wait: bool) needs { std.Unsafe, Vk
 
 /// Starts the statistics and the size of the picture anew, for example after a change of the mode.
 pub fn Studio.forget(mut s: Studio) {
-    s.measured = Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), missed: 0 }
+    s.measured = Measured { march: core.Stats.new(), help: core.Stats.new(), last: core.Stats.new(), gap: core.Stats.new(), cpu: core.Stats.new(), wait: core.Stats.new(), missed: 0 }
     s.governor = core.Governor.new(s.governor.limits)
 }
 

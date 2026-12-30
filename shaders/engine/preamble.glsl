@@ -17,7 +17,7 @@ int engWhen = 0;
 #define gSense engAll[engWhen].sense
 #define gFractal engAll[engWhen].fractal
 #define gLight engAll[engWhen].light
-layout(set = 0, binding = 1) uniform sampler2D gPrev;   // the picture before, as it was shown
+layout(set = 0, binding = 1) uniform mediump sampler2D gPrev;   // the picture before, as it was shown
 
 // Only for part A
 layout(set = 0, binding = 2) uniform Eng {
@@ -34,14 +34,15 @@ layout(set = 0, binding = 2) uniform Eng {
   vec4 engTune[10];  // the sliders (part E): `Tuned.look` in native/settings/tuner.blood, and the first two as they were in the picture before
 };
 layout(set = 0, binding = 3) uniform sampler2D engConeMap;
-layout(set = 0, binding = 4) uniform sampler2D engInner;
-layout(set = 0, binding = 5) uniform sampler2D engMean;
-layout(set = 0, binding = 6) uniform sampler2D engSigma;
+layout(set = 0, binding = 4) uniform mediump sampler2D engInner;
+layout(set = 0, binding = 5) uniform mediump sampler2D engMean;
+layout(set = 0, binding = 6) uniform mediump sampler2D engSigma;
 layout(set = 0, binding = 7) uniform sampler2D engDepth;
 layout(set = 0, binding = 8) uniform sampler2D engPoints;
 layout(set = 0, binding = 9) uniform sampler2D engFlowNow;
 layout(set = 0, binding = 10) uniform sampler2D engFlowPrev;
 layout(set = 0, binding = 11) uniform sampler2D engDepthPrev;
+layout(set = 0, binding = 12) uniform mediump sampler2D engColours;
 
 const float ENG_FAR = 40.0;
 
@@ -117,3 +118,5 @@ vec3 engShown(vec3 c) { return engTone(engMood(max(c, vec3(0.0)))); }
 vec3 engEncode(vec3 c) { return mix(1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055, 12.92 * c, lessThan(c, vec3(0.0031308))); }
 float engGrey(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float engHash(uvec2 p) { uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u; h = (h ^ (h >> 15)) * 0x2C1B3C6Du; h = (h ^ (h >> 12)) * 0x297A2D39u; return float(h >> 8) / 16777216.0; }
+// Steps on a side of the table of colours (colours.frag). `Gpu.picture` in native/engine/vk/picture.blood asks the same question
+float engTableSide() { return engTune[5].x > 0.0 || engTune[4].w > 0.0 ? 64.0 : 32.0; }

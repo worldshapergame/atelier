@@ -140,11 +140,13 @@ priv fn Gpu.look(mut g: Gpu, c: Canvas, size: (u32, u32)) needs { std.Unsafe, Vk
 /// With `wait` it stays until the picture is finished (for files).
 pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: bool) -> Took needs { std.Unsafe, VkCall } fails { GpuError } {
     g.pad.clear()
+    let from = std.perf.now_ns()
     let took = g.turn()?
     let shown = 0u64
     let out = g.pad.room(8)
     if c.window != 0 {
         let r = VkCall.i_qqqqqq(g.d.acquire, g.device, c.chain, 100_000_000, c.ready[g.now], 0, out)
+        g.waited += (std.perf.now_ns() - from).to_i64()
         if r == NOT_READY || r == TIMEOUT { return took }
         if r == OUT_OF_DATE { c.stale = true; return took }
         if r == WINDOW_LOST { c.lost = true; return took }
@@ -165,13 +167,21 @@ pub fn Gpu.picture(mut g: Gpu, mut c: Canvas, index: u64, mut n: Numbers, wait: 
     g.stamp(0)
     let whole = (c.most_width, c.most_height)
     if !n.dream { g.draw(g.passes.cone, c.f_cone, g.pipes.cone, (c.cone.width, c.cone.height), ((size.0 + 7) / 8, (size.1 + 7) / 8)) }
-    g.draw(g.passes.inner, c.f_inner[c.side], if n.dream { g.pipes.dream } else { g.pipes.fractal }, whole, size)
+    if n.dream { g.draw(g.passes.inner, c.f_inner[c.side], g.pipes.dream, whole, size) } else {
+        g.draw(g.passes.cone, c.f_rays[c.side], g.pipes.fractal, whole, size)
+        g.draw(g.passes.colours, c.f_light, g.pipes.light, whole, size)
+    }
     g.stamp(1)
     g.draw(g.passes.stats, c.f_stats, g.pipes.stats, whole, size)
     if !n.dream { g.draw(g.passes.points, c.f_points, g.pipes.points, (c.points.width, c.points.height), ((size.0 + 1) / 2, (size.1 + 1) / 2)) }
     let field = (c.flow[0].width, c.flow[0].height)
     g.draw(g.passes.flow, c.f_flow[c.side], g.pipes.flow, field, field)
     g.stamp(2)
+    let sliders = g.numbers.at + at + OWN_AT + 400
+    if peek<f32>(sliders + 23 * 4) != 0.0 {                              // a slider of the group "Colour" is not at home
+        let side = if peek<f32>(sliders + 20 * 4) > 0.0 || peek<f32>(sliders + 19 * 4) > 0.0 { TABLE } else { TABLE / 2 }     // (`engTableSide` in shaders/engine/preamble.glsl)
+        g.draw(g.passes.colours, c.f_colours, g.pipes.colours, (TABLE * TABLE, TABLE), (side * side, side))
+    }
     let all = (c.out_width, c.out_height)
     g.draw(if c.window != 0 { g.passes.last_screen } else { g.passes.last_file }, c.f_last[c.side * SHOWN + shown], g.pipes.last, all, all)
     g.stamp(3)
@@ -230,7 +240,8 @@ priv fn Gpu.write_numbers(g: Gpu, c: Canvas, mut n: Numbers, index: u64, size: (
     // So the light hears how much of it is noise (its number 35 w). Where pictures come slowly there are not many of them, and all of it is.
     let fine = std.f32.min(w / ow, 1.0)
     n.block[LIGHT_SPARKLE] *= fine * fine + (1.0 - fine * fine) * n.late
-    let detail = n.detail * std.f32.max(w, h) / std.f32.max(ow, oh)
+    // Detail much finer than the calculated points lie apart is never seen, only paid for: where there are few of them, a sixth of their distance is enough
+    let detail = std.f32.max(n.detail * std.f32.max(w, h) / std.f32.max(ow, oh), 0.16)
     let none: [f32; 20] = [0.0; 20]
     let fingers = if n.touched == index { n.touch } else { none }
     let tune = tune_numbers(mut n, w, h, angle, c.fresh || n.before_on != index)

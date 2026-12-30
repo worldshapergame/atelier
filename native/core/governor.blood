@@ -1,14 +1,18 @@
 /// Decides how many pixels are calculated, so that the phone keeps its 120 pictures a second and stays cool. The movement never stops.
 ///
 /// The chip tells after each picture how long the calculated part took (it grows with the pixels) and how long the rest took (it does not).
-/// So the number of pixels that fit is known after one picture, without trying.
+/// So the number of pixels that fit is known without trying.
+///
+/// But a phone chip also works for others: the home screen, a message that slides in. Then a picture seems to take three times as long, although nothing about it
+/// has changed. On the first real phone one picture in twenty was like that, and the size followed those: it stayed at the smallest there is (docs/10-ENGINE.md,
+/// "The first real phone"). So now the usual one of the last twelve pictures counts, and refreshes that really went by without a picture.
 namespace core
 
 /// What may be changed for tests and pictures; the phone uses `Limits {}`.
 @derive(Copy)
 pub struct Limits {
     pub cool: f32 = 0.60                // part of a refresh that the chip may work: 5 ms of 8.33
-    pub full: f32 = 0.86                // it may work so long before the picture gets smaller than `good`: 7.2 ms
+    pub full: f32 = 0.82                // it may work so long before the picture gets smaller than `good`: 6.8 ms of 8.33, 13.7 of 16.67
     pub least: f32 = 0.10               // scale of the sides, 1 = every pixel of the window
     pub good: f32 = 0.30
     pub most: f32 = 0.50
@@ -21,35 +25,39 @@ pub struct Governor {
     pub steps: f32
     pub limits: Limits
     pub warm: f32                       // 0 cool .. 1 the phone starts to slow itself down
-    priv cost: f32                      // ms for one million calculated pixels
-    priv rest: f32                      // ms for everything else
+    pub share: f32                      // 1: all of the time in `limits`. Less after refreshes that got no picture
+    pub cost: f32                       // ms for one million calculated pixels, usually
+    pub rest: f32                       // ms for everything else, usually
+    pub heard: u32                      // pictures it knows the time of
+    priv costs: [f32; 12]               // of the last twelve pictures
+    priv rests: [f32; 12]
     priv known: bool
+    priv since: u32                     // pictures since a refresh went by without one
     priv calm: u32                      // pictures since the last time it went down
     priv grows: bool                    // on the way up to the wish
 }
 
 pub fn Governor.new(limits: Limits) -> Governor {
     let start = if limits.fixed > 0.0 { limits.fixed } else { limits.least + (limits.good - limits.least) * 0.4 }
-    Governor { scale: start, steps: limits.steps, limits, warm: 0.0, cost: 0.0, rest: 0.0, known: false, calm: 0, grows: false }
+    Governor { scale: start, steps: limits.steps, limits, warm: 0.0, share: 1.0, cost: 0.0, rest: 0.0, heard: 0, costs: [0.0; 12], rests: [0.0; 12], known: false, since: 1000, calm: 0, grows: false }
 }
 
 /// One finished picture: milliseconds for the calculated part and for the rest, millions of pixels it calculated, and of the whole window.
 pub fn Governor.learn(mut g: Governor, work_ms: f32, rest_ms: f32, pixels: f32, window: f32, beat_ms: f32) {
     if pixels <= 0.0 || window <= 0.0 || !(work_ms > 0.0) { return }
-    let cost = work_ms / pixels
-    if g.known {
-        // more expensive: believe it at once; cheaper: wait and see
-        g.cost += (cost - g.cost) * (if cost > g.cost { 0.5 } else { 0.06 })
-        g.rest += (rest_ms - g.rest) * (if rest_ms > g.rest { 0.3 } else { 0.06 })
-    } else {
-        g.cost = cost
-        g.rest = rest_ms
-        g.known = true
-    }
+    let at = (g.heard % HEARD).to_u64()
+    g.costs[at] = work_ms / pixels
+    g.rests[at] = rest_ms
+    g.heard += 1
+    g.known = true
+    g.cost = usual(g.costs, g.heard)
+    g.rest = usual(g.rests, g.heard)
+    g.since = std.num.min(g.since + 1, 100_000)
+    g.share = std.f32.min(g.share + 0.0004, 1.0)
     if g.limits.fixed > 0.0 { g.scale = g.limits.fixed; return }
     let cooler = 1.0 - 0.45 * std.f32.clamp(g.warm, 0.0, 1.0)
     let cool = g.fits(beat_ms * g.limits.cool * cooler, window)
-    let full = g.fits(beat_ms * g.limits.full * cooler, window)
+    let full = g.fits(beat_ms * g.limits.full * g.share * cooler, window)
     let good = g.limits.good
     let wish = if cool >= good { cool } else if full >= good { good } else { full }
     g.go(std.f32.clamp(wish, g.limits.least, g.limits.most))
@@ -58,6 +66,24 @@ pub fn Governor.learn(mut g: Governor, work_ms: f32, rest_ms: f32, pixels: f32, 
     let steps = g.limits.steps * lack
     g.steps += std.f32.clamp(steps - g.steps, -4.0, 0.5)
 }
+
+pub const HEARD: u32 = 12
+
+/// The usual one of the last twelve: eight took no longer than this. A heavier shape is believed after five pictures, a hiccup never.
+priv fn usual(last: [f32; 12], heard: u32) -> f32 {
+    let n = std.num.min(heard, HEARD).to_u64()
+    let line = last
+    for i in 1..n {
+        let x = line[i]
+        let k = i
+        while k > 0 && line[k - 1] > x { line[k] = line[k - 1]; k -= 1 }
+        line[k] = x
+    }
+    line[(n * 2 + 2) / 3 - 1]
+}
+
+/// The same picture is worked out in another way from now on: what is known about its time counts no more.
+pub fn Governor.forget_times(mut g: Governor) { g.heard = 0; g.known = false }
 
 /// The scale that takes `ms` in total.
 priv fn Governor.fits(g: Governor, ms: f32, window: f32) -> f32 {
@@ -69,7 +95,7 @@ priv fn Governor.fits(g: Governor, ms: f32, window: f32) -> f32 {
 priv fn Governor.go(mut g: Governor, wish: f32) {
     g.calm = std.num.min(g.calm + 1, 100_000)
     if wish < g.scale * 0.985 {
-        g.scale = std.f32.max(wish, g.scale * 0.85)
+        g.scale = std.f32.max(wish, g.scale * 0.8)
         g.calm = 0
         g.grows = false
     } else if wish > g.scale * (if g.grows { 1.0 } else { 1.04 }) && g.calm > 30 {
@@ -78,8 +104,11 @@ priv fn Governor.go(mut g: Governor, wish: f32) {
     } else { g.grows = false }
 }
 
-/// A refresh went by without a new picture although the chip was fast enough, or the chip has no clock: a little smaller.
+/// A refresh went by without a new picture. One alone means nothing: somebody else needed the phone for a moment. If it happens again within two hundred pictures,
+/// the time is cut a little shorter, and comes back slowly. A chip without a clock only has this to go by.
 pub fn Governor.missed(mut g: Governor) {
     if g.limits.fixed > 0.0 { return }
-    if !g.known { g.go(std.f32.max(g.scale * 0.93, g.limits.least)) }
+    if !g.known { g.go(std.f32.max(g.scale * 0.93, g.limits.least)); return }
+    if g.since < 200 { g.share = std.f32.max(g.share * 0.97, 0.75) }
+    g.since = 0
 }

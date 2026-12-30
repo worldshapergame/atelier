@@ -36,8 +36,44 @@ test "a slow chip gets a smaller picture and still makes every refresh" {
 test "a sudden heavy shape is caught within a few pictures" {
     let g = Governor.new(Limits {})
     let _ = run(mut g, 12.0, 1.5, 4000)
-    let ms = run(mut g, 36.0, 1.5, 8)
+    let ms = run(mut g, 36.0, 1.5, 12)
     assert ms < 7.6
+}
+
+/// The phone of the first real report: 60 refreshes a second, a last step of 8 ms, and in one picture of twenty somebody else works on the chip for 5 to 12 ms.
+/// `cost`: ms for a million pixels, `rest`: ms for the last step and the movement. Gives how large the picture is after a minute.
+priv fn real_phone(cost: f32, rest: f32) -> Governor {
+    let g = Governor.new(Limits {})
+    for i in 0..3600 {
+        let pixels = 3.548 * g.scale * g.scale
+        let place = jitter(i)
+        let other = if place.0 > 0.45 { 5.0 + 14.0 * (place.1 + 0.5) } else { 0.0 }
+        g.learn(cost * pixels * (1.0 + 0.2 * place.1) + other, rest + 0.5 * other, pixels, 3.548, 16.667)
+    }
+    g
+}
+
+test "somebody else on the chip for a moment does not make the picture small" {
+    let calm = Governor.new(Limits {})
+    for _ in 0..3600 { let pixels = 3.548 * calm.scale * calm.scale; calm.learn(110.0 * pixels, 4.5, pixels, 3.548, 16.667) }
+    let busy = real_phone(110.0, 4.5)
+    assert busy.scale > 0.93 * calm.scale
+    assert busy.scale > 0.14
+    assert busy.steps > 95.0
+}
+
+test "refreshes without a picture make it smaller, one alone does not, and it grows again" {
+    let g = Governor.new(Limits {})
+    let _ = run(mut g, 40.0, 1.5, 4000)
+    let before = g.scale
+    g.missed()
+    let _ = run(mut g, 40.0, 1.5, 10)
+    assert g.scale > before * 0.99
+    for _ in 0..12 { g.missed(); let _ = run(mut g, 40.0, 1.5, 5) }
+    let _ = run(mut g, 40.0, 1.5, 40)
+    assert g.scale < before * 0.95
+    let _ = run(mut g, 40.0, 1.5, 3000)
+    assert (g.scale / before - 1.0).abs() < 0.03
 }
 
 test "a warm phone gets less work" {

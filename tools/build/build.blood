@@ -13,7 +13,7 @@ priv const SDK: str = "36"
 priv const LEAST: str = "31"                 // Android 12
 priv const MAIN: str = "android/app/src/main"
 priv const PERMISSIONS: [str; 5] = ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACTIVITY_RECOGNITION", "RECORD_AUDIO", "ACCESS_NETWORK_STATE"]
-priv const SHADERS: [str; 8] = ["full", "cone", "fractal", "dream", "stats", "points", "flow", "last"]
+priv const SHADERS: [str; 10] = ["full", "cone", "fractal", "dream", "stats", "points", "flow", "last", "colours", "light"]
 
 /// Runs a program and gives what it says. Its whole answer is in the error if it fails.
 priv fn call(words: Vec<str>) -> str needs { std.sys.Process } fails { Broken } {
@@ -57,11 +57,13 @@ priv fn shaders(ndk: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } f
     let whole = "$first\n#line 1 1\n${text("shaders/engine/march.glsl")?}\n#line 1 2\n#define mapFractal mapWhole\n${text("shaders/fractal/fractal.glsl")?}\n#undef mapFractal\n#line 1 4\n${text("shaders/settings/view.glsl")?}\n#line 1 3\n#define shadeSurface litSurface\n#define shadeBackground litBackground\n${text("shaders/light/light.glsl")?}\n#undef shadeSurface\n#undef shadeBackground\n#line 1 4\n${text("shaders/settings/mirror.glsl")?}"
     for name in SHADERS {
         let from = "build/spv/$name.${if name == "full" { "vert" } else { "frag" }}"
-        let body = if name == "full" { text("shaders/engine/full.vert")? } else if name == "cone" || name == "fractal" || name == "points" { whole.clone() } else { "$first\n${if name == "last" { "#line 1 4\n${text("shaders/settings/colour.glsl")?}\n" } else { "" }}#line 1 1\n${text("shaders/engine/$name.frag")?}" }
+        let body = if name == "full" { text("shaders/engine/full.vert")? } else if name == "cone" || name == "fractal" || name == "points" || name == "light" { whole.clone() } else { "$first\n#line 1 1\n${text("shaders/engine/$name.frag")?}" }
+        if name == "colours" { body = body.replace("//COLOURS", "#line 1 4\n${text("shaders/settings/colour.glsl")?}\n#line 20 1") }
         write(from, std.bytes.of_str(body))?
         let words: Vec<str> = ["$ndk/shader-tools/linux-x86_64/glslc", "-O", "--target-env=vulkan1.1"]
         if name == "cone" { words.push("-DENG_CONE") }
         if name == "points" { words.push("-DENG_POINTS") }
+        if name == "light" { words.push("-DENG_LIGHT") }
         words.push(from)
         words.push("-o")
         words.push("build/spv/$name.spv")

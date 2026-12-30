@@ -61,7 +61,7 @@ pub fn begin(env: u64, assets: u64, folder: u64, seed: u32) -> u64 needs { std.U
     let fast = std.num.parse_f64(droid.about(mut pad, c"debug.atelier.fast")) catch { _ => 0.0 }
     let limits = core.Limits { fixed: if fast > 0.0 { 0.30 } else { 0.0 } }
     let started = std.perf.now_ns()
-    let studio = Studio.open(true, false, seed, limits, 0.75, code, kept) catch {
+    let studio = Studio.open(true, false, seed, limits, PART, code, kept) catch {
         GpuError { what, code } => { droid.say(mut pad, "no picture: $what (Vulkan says $code)"); return 0 }
     }
     if fast > 0.0 {
@@ -112,6 +112,10 @@ pub fn Phone.fail_with(mut p: Phone, what: str, code: i32) needs { std.Unsafe, D
     p.pad.clear()
 }
 
+/// Size of the shown picture, 1 = the whole window: on a usual phone, and where the graphics chip is slow.
+pub const PART: f32 = 0.75
+pub const PART_SLOW: f32 = 0.625
+
 pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Droid } fails { GpuError } {
     if now < p.rest || !p.studio.paces.is_time(now, p.studio.pictures.to_f64(), mut p.studio.clock.beat) { return }
     // the first readings need a moment to arrive, and the first way is planned with the first picture
@@ -121,7 +125,8 @@ pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Dro
     }
     let begun = std.perf.now_ns()
     let gap = now - p.studio.clock.last_beat()
-    if p.studio.clock.tick(now) { p.studio.measured.missed += 1 }
+    if p.studio.clock.tick(now) { p.studio.measured.missed += 1; p.studio.governor.missed() }
+    p.studio.gpu.waited = 0
     if gap > 0 && gap < 1_000_000_000 { p.studio.measured.gap.add((gap.to_f64() / 1.0e6).to_f32()) }
     p.studio.advance()
     for i in 0..SURFACES {
@@ -143,11 +148,23 @@ pub fn Phone.frame(mut p: Phone, now: i64) needs { std.Unsafe, LibC, VkCall, Dro
     }
     p.pictures += 1
     if p.studio.gpu.software { p.rest = now + std.num.min(((p.studio.took.march + p.studio.took.help + p.studio.took.last) * 2.0e6).to_i64(), 500_000_000) }
-    let cpu = (std.perf.now_ns() - begun).to_i64()
+    // The processor mostly waits: for the chip, and for a free picture of the window. Android must only hear of the work, or it makes a processor fast that has nothing to do
+    let cpu = std.num.max((std.perf.now_ns() - begun).to_i64() - p.studio.gpu.waited, 1)
     p.studio.measured.cpu.add((cpu.to_f64() / 1.0e6).to_f32())
+    p.studio.measured.wait.add((p.studio.gpu.waited.to_f64() / 1.0e6).to_f32())
     let gpu = p.studio.took.march + p.studio.took.help + p.studio.took.last
     p.pad.clear()
-    if p.studio.took.known { p.hurry.tell(p.droid, mut p.pad, now, cpu, (gpu * 1.0e6).to_i64()) }
+    if p.studio.took.known { p.hurry.tell(p.droid, mut p.pad, now, cpu, (gpu * 1.0e6).to_i64(), (p.studio.clock.beat * SHOULD_TAKE * 1.0e9).to_i64()) }
+    // The last step costs the same however few points are calculated. Where it alone takes a quarter of the time, a little smaller shown picture (the screen itself makes it
+    // as large as the window) is the better bargain: the points that are calculated lie closer together in it. Decided once, after the first seconds
+    let g = p.studio.governor
+    if p.studio.part > PART_SLOW && g.limits.fixed == 0.0 && g.heard > 180 && g.rest > 0.25 * (p.studio.clock.beat * 1000.0).to_f32() {
+        p.studio.part = PART_SLOW
+        p.studio.governor.forget_times()
+        for i in 0..SURFACES { if p.studio.canvases[i].open { p.studio.canvases[i].stale = true } }
+        p.droid.say(mut p.pad, "the last step takes ${g.rest} ms: from now on the shown picture is ${PART_SLOW} of the window")
+        p.pad.clear()
+    }
     if p.thermal != 0 && now - p.warm_at > 5_000_000_000 {
         // Asked too often, Android answers with nothing. 1 means: now the phone would slow itself down
         p.warm_at = now

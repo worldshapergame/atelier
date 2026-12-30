@@ -2,6 +2,7 @@
 namespace engine
 
 priv fn round(x: f32, digits: u32) -> str {
+    if digits == 3 { let n = (std.f64.max(x.to_f64(), 0.0) * 1000.0 + 0.5).to_u64(); return "${n / 1000}.${n / 100 % 10}${n / 10 % 10}${n % 10}" }
     let ten = if digits == 0 { 1.0f64 } else if digits == 1 { 10.0 } else { 100.0 }
     let n = (std.f64.max(x.to_f64(), 0.0) * ten + 0.5).to_u64()
     if digits == 0 { return "$n" }
@@ -68,13 +69,16 @@ pub fn Phone.report(p: Phone) -> str needs { std.sys.Fs } {
     out.push(times("Graphics chip, rays", s.measured.march.spread()))
     out.push(times("Graphics chip, movement", s.measured.help.spread()))
     out.push(times("Graphics chip, last step", s.measured.last.spread()))
-    out.push(times("Processor", s.measured.cpu.spread()))
+    out.push(times("Processor, work", s.measured.cpu.spread()))
+    out.push(times("Processor, waiting for the chip and the screen", s.measured.wait.spread()))
     for c in s.canvases {
         if !c.open { continue }
         let size = inner_size(c, s.governor.scale)
         out.push("Calculated ${size.0} x ${size.1}, shown ${c.out_width} x ${c.out_height} on ${c.width} x ${c.height}\n")
     }
-    out.push("Scale ${round(s.governor.scale, 2)}, most steps ${round(s.governor.steps, 0)}\n")
+    let g = s.governor
+    out.push("Scale ${round(g.scale, 3)}, most steps ${round(g.steps, 0)}\n")
+    out.push("What the size follows: ${round(g.cost, 0)} ms for a million points, ${round(g.rest, 1)} ms for the rest, ${round(100.0 * g.limits.full * g.share, 0)} % of a refresh\n")
     let m = memory()
     out.push("Memory: ${m.0} MB, most ${m.1} MB; pictures on the chip ${s.gpu.taken / 1048576} MB\n")
     out.push(if p.warm > 0.0 { "Warmth: ${round(p.warm, 2)} (1 = the phone slows down)\n" } else { "Warmth: the phone does not say\n" })
@@ -82,6 +86,8 @@ pub fn Phone.report(p: Phone) -> str needs { std.sys.Fs } {
     out.push("Shaders ready after ${p.ready} ms${if p.knew { " (kept from the last time)" } else { " (made anew)" }}\n")
     out.push("Seed: ${s.seed}, time ${round(s.clock.seconds.to_f32(), 0)} s\n")
     out.push(s.sliders())
+    let v = s.tuned.v
+    out.push("Sliders for speed: pictures a second ${round(v[settings.PICTURES], 0)}, effort ${round(100.0 * v[settings.EFFORT], 0)} %, sharpest ${round(100.0 * v[settings.MOST], 0)} %, finest detail ${round(v[settings.DETAIL], 2)}, save below ${round(100.0 * v[settings.SAVE_BELOW], 0)} %\n")
     out.push("Touches felt: ${s.touch.count}\n")
     out.push(feelings(s.plain))
     if p.failed != "" { out.push("Problem: ${p.failed}\n") }

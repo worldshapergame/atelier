@@ -46,15 +46,30 @@ void main() {
   float r = (was - now) / pixel;
   engPoint = abs(r) < 8.0 && dot(g, g) < 16.0 ? vec4(g, r) : vec4(0.0);
 }
-#else
+#elif defined(ENG_LIGHT)
+// The light on what the rays have found. A step of its own: the light keeps many numbers at hand at the same time, and as long as it was one shader with the
+// rays, a phone chip had room for only a third as many rays at once.
 layout(location = 0) out vec4 engColour;
-layout(location = 1) out float engFar;
 vec3 engNormal(vec3 p, float h, float foot) {
   const vec2 e = vec2(1.0, -1.0);
   vec3 n = e.xyy * mapFractal(p + e.xyy * h, foot) + e.yyx * mapFractal(p + e.yyx * h, foot) + e.yxy * mapFractal(p + e.yxy * h, foot) + e.xxx * mapFractal(p + e.xxx * h, foot);
   float l = dot(n, n);
   return l > 1e-20 ? n * inversesqrt(l) : vec3(0.0, 0.0, -1.0);
 }
+void main() {
+  vec3 rd = engRay(gl_FragCoord.xy + engJit.xy), c;
+  float t = texelFetch(engDepth, ivec2(gl_FragCoord.xy), 0).r;
+  if (t < ENG_FAR) {
+    vec3 p = rd * t;
+    float foot = max(t * gRes.z * engTime.z, 1e-5);
+    vec3 n = engNormal(p, foot, foot);
+    c = shadeSurface(p, dot(n, rd) > 0.0 ? normalize(n - 1.02 * dot(n, rd) * rd) : n, rd, foot);
+  } else c = shadeBackground(rd);
+  c = mix(vec3(0.0), min(c, vec3(1e4)), equal(c, c));               // a number that is none becomes black, not a hole that spreads
+  engColour = vec4(engEncode(engShown(engTouched(c, (gl_FragCoord.xy + engJit.xy - 0.5 * gRes.xy) * gRes.z))), 1.0);
+}
+#else
+layout(location = 0) out float engFar;
 void main() {
   vec3 rd = engRay(gl_FragCoord.xy + engJit.xy);
   float sure = texelFetch(engConeMap, ivec2(gl_FragCoord.xy / engCone.w), 0).r, t = sure;
@@ -87,7 +102,9 @@ void main() {
     foot = max(t * pixel, 1e-5);
     d = mapFractal(rd * t, foot);
     if (went > 0.0 && d + before < went) { t += before - went; went = 0.0; more = 1.0; continue; }        // a gap between the free balls: back into the last one
-    if (d < 0.5 * foot) {
+    // Near enough? A ray that goes along an edge comes nearer in ever smaller steps, and a chip works in groups of rays that all wait for the slowest one.
+    // So after a few steps it need not come quite so near. Measured: a third less work for the rays, and no difference one could see.
+    if (d < (0.5 + 0.15 * max(float(i) - 5.0, 0.0)) * foot) {
       if (i == 0 && t > sure) { t = sure; continue; }                                                   // it came nearer than thought: the whole way
       break;
     }
@@ -96,14 +113,6 @@ void main() {
     if (t < wall && t + went > wall) went = max(wall - t, 0.25 * foot);                                 // never past the place of the wall without a look
     t += went;
   }
-  vec3 c;
-  if (t < ENG_FAR) {
-    vec3 p = rd * t;
-    vec3 n = engNormal(p, foot, foot);
-    c = shadeSurface(p, dot(n, rd) > 0.0 ? normalize(n - 1.02 * dot(n, rd) * rd) : n, rd, foot);
-  } else c = shadeBackground(rd);
-  c = mix(vec3(0.0), min(c, vec3(1e4)), equal(c, c));               // a number that is none becomes black, not a hole that spreads
-  engColour = vec4(engEncode(engShown(engTouched(c, (gl_FragCoord.xy + engJit.xy - 0.5 * gRes.xy) * gRes.z))), 1.0);
   engFar = t;
 }
 #endif
