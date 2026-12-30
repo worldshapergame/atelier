@@ -1,55 +1,23 @@
 # 13 · Senses
 
-What the phone feels, as 24 calm channels of four numbers for the picture (`gSense[24]`).
+What the phone feels, as 24 calm channels of four numbers for the picture (`gSense[24]`). As of Atelier 1.0.0.
+
+Most senses need no permission. **Location, steps and microphone are off until the owner turns them on**, see "Permissions".
 
 | Where | What |
 |---|---|
 | `native/senses/` | the senses, in Blood. Works without Android: push readings by name, read the table |
-| `android/app/src/main/java/com/brainiac/atelier/Senses.kt` | the only Kotlin: listens to the phone and passes raw numbers on |
+| `android/app/src/main/java/com/brainiac/atelier/Senses.kt` | listens to the phone and passes raw numbers on |
+| `Asked.kt` beside it, `native/core/ear.blood` (part A) | the three senses that need a permission |
 | `tests/senses/` | the tests, and a test wallpaper for a virtual phone |
 
 Pinned to **Blood 0.0.26**. No C, no C++, no Rust, no other packages. Nothing here needed C glue.
 
-## Into the library (for the engine)
+## Into the library
 
-`blood build engine` keeps only the exports of the package `engine`. **The four functions `Senses.kt` calls then
-go missing without any message from the build**; the app runs, logs `senses: no native library`, and feels nothing.
-There are two ways to have them, and one is enough:
-
-1. **Four entries in the engine.** Tried with `atelier/engine` at 5f0d827: all 12 entries are in the library and the
-   engine's tests pass. Put this into `native/engine/phone/senses.blood`, and `"Java_com_brainiac_atelier_Senses_*"`
-   into the `symbols` of `native/engine/package.blood`:
-
-   ```
-   namespace engine
-
-   @export("Java_com_brainiac_atelier_Senses_senses_1open_1native")
-   pub fn feel_open(env: u64, me: u64) -> u64 { let _ = (env, me); senses.senses_open() }
-
-   @export("Java_com_brainiac_atelier_Senses_senses_1inbox_1native")
-   pub fn feel_inbox(env: u64, me: u64, h: u64) -> u64 { let _ = (env, me); senses.senses_inbox(h) }
-
-   @export("Java_com_brainiac_atelier_Senses_senses_1push_1native")
-   pub fn feel_push(env: u64, me: u64, inbox: u64, key: u64, count: i32, a: f32, b: f32, c: f32, d: f32, e: f32, timestamp: f64) -> bool {
-       let _ = (env, me)
-       senses.inbox_take(inbox, key, count, a, b, c, d, e, timestamp)
-   }
-
-   @export("Java_com_brainiac_atelier_Senses_senses_1rate_1native")
-   pub fn feel_rate(env: u64, me: u64, inbox: u64) -> i32 { let _ = (env, me); senses.inbox_rate(inbox) }
-   ```
-
-2. **`blood build app`** instead of `blood build engine`. It takes the exports of every package that stand in the
-   namespace `app` or below. Mine do (`app.senses`, in `native/senses/jni.blood`); the engine's would have to move
-   from `namespace engine` to one like `app.engine`.
-
-To check a library: `llvm-nm -D --defined-only libatelier.so | grep Senses` must list four lines.
-
-In `workspace.blood` the line `"native/engine/standin/senses"` becomes `"native/senses"`. Blood leaves packages below a
-folder named `tests` out of libraries.
-
-**Manifest.** Nothing is required. One line is worth adding, it asks the owner nothing:
-`<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />` (channel 23, kind and speed of the connection).
+The app is built with `blood build app`, which takes the exports of every package in the namespace `app` or below. The four
+functions `Senses.kt` calls are there (`app.senses`, in `native/senses/jni.blood`), and `tools/build` stops if one is missing.
+`blood build engine` would leave them out without a message, and the app would feel nothing.
 
 ## Use
 
@@ -70,8 +38,8 @@ senses.senses_close(h)
 
 ## Reading the table (for the fractal and the light)
 
-- **w = 0 means the phone does not have it**, and x, y, z are 0 too. A channel that appears or goes away fades over
-  1.2 s, so a shader may simply multiply by w. **Exceptions: in 5, 12 and 13 all four numbers are values**, and in 0 to 4
+- **w = 0 means the phone does not have it, or its switch is off**, and x, y, z are 0 too. A channel that appears or goes
+  away fades over about a second, so a shader may simply multiply by w. **Exceptions: in 5, 12 and 13 all four numbers are values**, and in 0 to 4
   and 14 w is a value as well (the length, or whether the phone is in use).
 - **Phases** run 0..1 and go from 1 straight to 0: all of 13, `6.y` and `14.x`. Never use them bare; use
   `sin(6.2831853 * p)` and `cos(6.2831853 * p)`. For the time of day without any wrap take channel 18.
@@ -91,17 +59,17 @@ can change in a second, whatever the sensor does. "Lag" is about how long it tra
 | 4 magnetic field | µT ÷ 100, w length | `magnet` | 0.50 s | 1 |
 | 5 turn | quaternion x, y, z, w | `rotvec`, else `gamerot`, else gravity and field | 0.15 s | 4 rad |
 | 6 compass | x = −sin(heading), y = heading as phase (0 north, 0.25 east), z = cos(heading), w = 1 when north is reliable | `rotvec`, else gravity and field | 0.35 s | 0.35 turns |
-| 7 height | x = (m + 100) ÷ 9100, y = soft(change against the last 10 min ÷ 15 m), z = soft(climb ÷ 1.5 m/s), w known | `pressure`, and `height` | 0.8 s | x 0.3, y z 0.8 |
+| 7 height | x = (m + 100) ÷ 9100, y = soft(change against the last 10 min ÷ 15 m), z = soft(climb ÷ 1.5 m/s), w known | `pressure`, and `height` if switched on | 0.8 s | x 0.3, y z 0.8 |
 | 8 air pressure | x = (hPa − 300) ÷ 800, y = soft(change against the last 10 min ÷ 1.5 hPa), w known | `pressure` | 0.8 s | x 0.3, y 0.8 |
 | 9 light | x = log₁₀(1 + lux) ÷ 5, w known | `light` | 0.5 s | 0.9 |
 | 10 near | x = 1 covered, w known | `near` | 0.2 s | 3 |
-| 11 steps | x = 1 − exp(−steps ÷ 10000), y = steps per s ÷ 3, z = liveliness, w known | own count, or `steps`, `step` | 1.0, 0.6, 0.5 s | 0.3, 0.8, 1.5 |
+| 11 steps | x = 1 − exp(−steps ÷ 10000), y = steps per s ÷ 3, z = liveliness, w known | own count, or `steps`, `step` if switched on | 1.0, 0.6, 0.5 s | 0.3, 0.8, 1.5 |
 | 12 battery | level, (°C − 20) ÷ 30, charging 0 · 0.5 plugged but not charging · 1, plug 0 · 0.33 USB · 0.67 mains · 1 wireless | `battery` | 1.2 s | 0.4 |
 | 13 time | phases: second in the minute, minute in the hour, hour in the day, day in the year | `clock`, then runs by itself | 0.3 s | 0.3 turns |
 | 14 device | x = screen rotation ÷ 360 as phase, y = uprightness (0 flat, 1 upright), z = screen on, w = in use | `screen`, gravity | 0.3 s | 0.8, 1.5, 2.5, 2.5 |
 | 15 sound | media volume, ringer 0 silent · 0.5 vibrate · 1 on, music playing, w known | `audio` | 0.3 s | 1.5 |
 | 16 system | load, heat, memory in use, w known | `system`, `frame` | 1.0 s | 0.5 |
-| 17 microphone | always zero, see below | – | – | – |
+| 17 loudness | how loud (0 a quiet room, 1 loud music), louder or quieter than usual, the usual, w microphone on | part A, if switched on | about 0.2 s | a soft spring |
 | 18 clock without wraps | sin of the second circle, sin of the minute circle, daylight (−1 midnight, 1 noon), w known | from 13 | as 13 | as 13 |
 | 19 power | (V − 3) ÷ 1.5, soft(A ÷ 2) (+ in, − out), power saver, w known | `power` | 1.5 s | 0.4 |
 | 20 uptime | 1 − exp(−seconds since boot ÷ a week), share of that time awake, 0, w known | `uptime` | 2.0 s | 0.2 |
@@ -119,10 +87,11 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
   110 µT: a magnet, a car). In between the last answer stands, so it never flickers. Lying flat, "ahead" is the top edge;
   held upright it is where the back looks. Looking straight up or down there is no heading and the last one stays.
 - **7**: the height follows the weather, so y and z are the useful ones: they show a staircase. Without a barometer
-  the height is the last known place, and then z stays 0.
+  the height comes from the location, when the picture appears and then every ten minutes; z stays 0.
 - **10**: two borders (40 % and 70 % of the range, at most 5 cm) keep a hand at the edge from flickering.
-- **11**: liveliness is 0 on a table, small in a quiet hand and near 1 when shaken.
-- **16**: load is frame time ÷ budget if the engine pushes `frame`, else the app's share of one core. Heat is the largest
+- **11**: without the phone's own counter, Atelier counts steps from the movement sensors while it is visible.
+  Liveliness is 0 on a table, small in a quiet hand and near 1 when shaken.
+- **16**: load is frame time ÷ budget as the engine pushes it (`frame`), else the app's share of one core. Heat is the largest
   of Android's thermal status ÷ 3, its thermal headroom (1 = about to slow down) and the battery's warmth.
 
 ## Names to push
@@ -135,9 +104,9 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 | `northacc` | 0..3 | accuracy of the magnetometer |
 | `pressure` `light` | hPa · lux | the sensor |
 | `near` | distance, largest range | proximity |
-| `steps` `step` | steps since boot · none | step counter and detector, need a permission |
+| `steps` `step` | steps since boot · none | step counter and detector, only if switched on |
 | `nudge` | none | significant motion |
-| `height` | metres | last known place, needs a permission |
+| `height` | metres | the location (`Asked.kt`), only if switched on |
 | `battery` | level 0..1, °C, charging, plug (as in channel 12) | battery broadcast |
 | `power` | V, A (+ in), power saver | battery |
 | `clock` | minute of the day, second, day of the year, days in the year | every 10 s, and when the owner changes it |
@@ -148,7 +117,7 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 | `room` | brightness, dark theme, headphones | every 5 s |
 | `link` | kind (as in 23), Mbit/s, free storage 0..1 | once a minute |
 | `other` | place 0..15, then up to three numbers | every sensor without a name |
-| `frame` | frame time, budget (same unit) | nobody yet: the engine may push it |
+| `frame` | frame time, budget (same unit) | the engine, every 30 pictures |
 
 ## Why nothing jumps
 
@@ -165,28 +134,37 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 - One picture costs about 3 millionths of a second on a desktop processor, with all its readings (2 million pictures in 5.7 s).
 - Motion sensors at 50 readings a second, 12 once the phone has lain still for 15 s, and 50 again when it moves or wakes.
   The magnetometer 10, all others at most 5. Unnamed ones are collected and come once a second.
-- **Not visible or screen off: nothing listens.** Sensors, broadcasts and the one-second beat all end.
+- **Not visible or screen off: nothing listens.** Sensors, broadcasts, the one-second beat, location and microphone all end.
 - Passed over: sensors that would wake the phone by themselves (except proximity, which many phones have only that way), and
   unnamed ones drawing more than 3 mA. Uncalibrated twins of a named sensor are skipped.
 
 ## Permissions
 
-None is needed. Three things would need one that asks the owner:
+Three senses need the owner's yes. Each has a switch in the app under "More senses". Part A made them;
+`14-TOUCH-AND-PERMISSIONS.md` has the details.
 
-| Would give | Permission | Without it |
-|---|---|---|
-| the phone's own step count (goes on with the screen off) | `ACTIVITY_RECOGNITION` | Atelier counts steps itself while it is visible |
-| height on a phone without a barometer | location | channels 7 and 8 stay empty |
-| sound of the room (channel 17) | `RECORD_AUDIO` | zero |
+| Switch | Android's permission | What is read | While it is off |
+|---|---|---|---|
+| Height | exact location | the metres above the sea, never where the phone is | channel 7 needs a barometer, else it is empty |
+| Steps | physical activity | the phone's count of steps | Atelier's own count, which needs no permission |
+| Loudness | microphone | one number, ten times a second; the sound itself is wiped at once | channel 17 is zero |
 
-The first two work by themselves as soon as the app has the permission. **The microphone is a possible later addition**: it
-needs the permission, shows Android's green dot all the time, and draws power.
+- **Off until turned on.** Android asks in that moment, never before. **Refused is fine:** the switch goes back to off and
+  the rest of the app carries on. The approximate location counts as refused, because it has no height.
+- **Only while the picture is visible.** There is no permission for the background and no service. Android shows its green
+  dot while the microphone is on.
+- **Nothing is sent, and nothing the phone feels is stored.** The app has no `INTERNET` permission, so Android refuses it any
+  connection, and `tools/build` stops if that ever changes. The app keeps only its settings and finished shaders.
+  `ACCESS_NETWORK_STATE` (channel 23) asks nobody, and tells only the kind and speed of the connection.
+- **Turned off again,** the listening ends and the permission goes back to Android when the app next ends (Android 13 and
+  newer). Until then the step counter can still be heard for up to half a second each time the picture appears, and channel 11
+  keeps the phone's last count; Atelier's own count takes over when the app starts anew.
 
 ## Philipi's phone
 
 2510ERA8BG is a Redmi Note 15 Pro+ 5G. From public listings, not yet read from the phone itself: accelerometer and
-gyroscope, magnetometer, light and proximity, gravity and the other calculated ones. **No barometer**, so 7 and 8 stay
-empty without the location permission. `Senses.report()` will show the true list.
+gyroscope, magnetometer, light and proximity, gravity and the other calculated ones. **No barometer**, so 8 stays
+empty and 7 needs the Height switch. "Copy report" in the app shows the true list.
 
 ## Tests
 
@@ -206,5 +184,7 @@ faster than its limit.
 - ten quick screen changes leave one listener and one thread
 - after a minute of rest, when Android calls an app idle, the visible wallpaper still feels everything
 
+The three switches were checked by part A on the same virtual phone: refused, allowed, screen off, turned off (`10-ENGINE.md`).
+
 **Not tried yet:** a real phone. So the true sensor list, the power drawn, the step count on a real walk and the compass in a real
-room are still open. The virtual phone has no step sensor and no significant motion.
+room are still open. The virtual phone has no step sensor, no significant motion and no real sound.
