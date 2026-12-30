@@ -481,7 +481,7 @@ def ask(folder):
         """What Android says about who listens to the microphone: '' nobody."""
         said = phone.shell('dumpsys audio', check=False)
         part = said[said.find('RecordActivityMonitor'):][:6000]
-        now = [l.strip() for l in part.split('\n') if APP in l and 'session' in l and 'rec stop' not in l and 'rec start' not in l and 'rec update' not in l]
+        now = [l.strip() for l in part.split('\n') if APP in l and l.strip().startswith('session:')]           # the other lines tell what was, not what is
         return ' | '.join(now)
 
     def report():
@@ -551,8 +551,6 @@ def ask(folder):
     phone.shell('input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 3')
     said = report()
     print(said)
-    press(phone, 'Back')
-    phone.shell(f'am start -W -n {APP}/.AtelierActivity >/dev/null')
     walk(15)
     said = report()
     print('walked with the steps on:', said)

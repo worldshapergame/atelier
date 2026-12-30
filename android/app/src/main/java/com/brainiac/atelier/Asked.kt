@@ -85,7 +85,7 @@ object Asked {
         if (running || !app.getSystemService(PowerManager::class.java).isInteractive) return         // never while the screen is off
         running = true
         Senses.steps(on(app, STEPS))
-        if (on(app, EAR)) ear = Ear().apply { start() }
+        if (on(app, EAR)) ear = Ear(app.getSystemService(PowerManager::class.java)).apply { start() }
         if (on(app, HEIGHT)) look(app, hand)
     }
 
@@ -124,7 +124,7 @@ object Asked {
     }
 
     /** Listens how loud it is. The sound lives in [sound] for a tenth of a second, becomes one number and is overwritten with zeros. */
-    private class Ear : Thread("loudness") {
+    private class Ear(private val power: PowerManager) : Thread("loudness") {
         @Volatile private var go = true
         @Volatile var state = "starts"
         private var open: AudioRecord? = null
@@ -154,12 +154,18 @@ object Asked {
                 recorder = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(room, sound.size * 4))
                 if (!begin(recorder)) return
                 while (go) {
+                    if (!power.isInteractive) {             // Android begins to darken the screen, and says so to all only when it is dark: the microphone does not wait for that
+                        recorder.stop()
+                        state = "the screen is off"
+                        while (go && !power.isInteractive) sleep(100)
+                        if (!begin(recorder)) return
+                    }
                     val n = recorder.read(sound, 0, sound.size)
                     if (n <= 0 || !go) break
                     var sum = 0.0
                     for (i in 0 until n) { val s = sound[i] / 32768.0; sum += s * s; sound[i] = 0 }
                     state = if (recorder.activeRecordingConfiguration?.isClientSilenced == true) "on, but Android keeps it silent" else "on"
-                    if (go) Painter.tell(EAR, sqrt(sum / n).toFloat())
+                    if (go && power.isInteractive) Painter.tell(EAR, sqrt(sum / n).toFloat())
                 }
             } catch (_: SecurityException) {                // not allowed: it stays quiet
             } catch (_: IllegalStateException) {            // no microphone, or somebody else has it

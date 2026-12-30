@@ -2,6 +2,7 @@
 
 | Number | Where | What it checks |
 |---|---|---|
+| 25 | Virtual phone, normal speed | Version 1.1.0: the app's window with its five buttons, Android's own preview, the live wallpaper on the home screen, and the page "More senses" with all three switches on. (Soft, because the virtual phone calculates only 72 x 156 points) |
 | 24 | Virtual phone, as sharp as on a fast phone | The auto-drag: switched on, and then about every 35 seconds. Seen: each time the sliders stand elsewhere and the picture is another, in shape, colour and brightness; both sides of a mirror meet without a line; no empty picture. (The stairs at the edge in the fifth come from this test, in which each picture counts for a tenth of a second, twelve times as much as on a fast phone) |
 | 23 | Virtual phone, as sharp as on a fast phone | One slider after the other, while the journey is held nearly still. The first two pictures: nothing was moved, and they look the same (8 % clearly another). Then each time one more slider dragged with a finger: Growth, Zoom, Mirror from the side, Turn the colours, Swirl (63 to 97 % clearly another). Seen: the ground opens into a ragged ridge, moves away, stands in a mirror, turns green and violet, winds up |
 | 22 | Virtual phone, as sharp as on a fast phone | The sheet with the sliders, all ten groups: name, value, what it does, default. The living picture stays above it |
