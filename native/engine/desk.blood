@@ -74,6 +74,7 @@ priv fn push(h: u64, feels: Vec<str>, time: f64) needs { std.sys.Stdio } {
         let values: Vec<f32> = []
         let rest = if at < f.len() { f[at + 1..].clone() } else { "" }
         if rest != "" { for n in rest.split(",") { values.push(number(n).to_f32()) } }
+        if f[..at] == "steps" || f[..at] == "step" { senses.senses_steps(h, true) }         // as if the owner had switched them on
         if !senses.senses_push(h, f[..at], values, time) { std.sys.Stdio.eprintln("the senses do not know: $f") }
     }
 }

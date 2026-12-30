@@ -1,5 +1,6 @@
 /// Steps and liveliness from the motion sensors. Android gives its own step counter only to apps
-/// that ask for a permission, so Atelier counts steps itself from the way the phone bobs.
+/// that ask for a permission, so Atelier can count steps itself from the way the phone bobs. It does so
+/// only while the owner has switched the steps on ([[senses_steps]]). Liveliness is no step and always there.
 namespace senses
 
 /// How hard the body must push up, and then drop, for one step (m/s2).
@@ -14,6 +15,8 @@ priv const STEP_LATEST: f64 = 1.5
 priv const STEPS_TO_TRUST: u64 = 4
 
 priv struct Walk {
+    /// The owner's switch. Off: no step is looked for, and none is known.
+    counts: bool = false
     up: [f32; 3] = [0.0, 0.0, 9.81]
     bob: f32 = 0.0
     rising: bool = false
@@ -70,6 +73,7 @@ priv fn walk_move(mut w: Walk, v: [f32; 3], t: f64) {
     let size = length3(v[0], v[1], v[2])
     w.energy = swell(w.energy, size * size, dt)
     walk_mind(mut w, t)
+    if !w.counts { return }
     let g = std.f32.max(length3(w.up[0], w.up[1], w.up[2]), 1.0)
     let lift = (v[0] * w.up[0] + v[1] * w.up[1] + v[2] * w.up[2]) / g
     w.bob += (lift - w.bob) * (1.0 - std.f32.exp(-dt / 0.06))
@@ -79,6 +83,20 @@ priv fn walk_move(mut w: Walk, v: [f32; 3], t: f64) {
         w.rising = false
         if !w.phone_steps { walk_step(mut w, t, STEPS_TO_TRUST) }
     }
+}
+
+/// The owner's switch goes on or off. Either way everything counted so far is forgotten.
+priv fn walk_switch(mut w: Walk, on: bool) {
+    let fresh = Walk {}
+    w.counts = on
+    w.bob = fresh.bob
+    w.rising = fresh.rising
+    w.last_beat = fresh.last_beat
+    w.last_step = fresh.last_step
+    w.gap = fresh.gap
+    w.run = fresh.run
+    w.count = fresh.count
+    w.phone_steps = fresh.phone_steps
 }
 
 /// One step at `t`. Steps count once `trust` of them came evenly; then the first ones count too.

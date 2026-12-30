@@ -46,6 +46,8 @@ test "wild readings, pauses and sources that come and go never make it jump" (se
     // Before the first frame everything is zero.
     let last = table(p)
     for _ in 0..1500 {
+        // Its owner plays with the switch for the steps.
+        if t.pick(60) == 0 { senses.senses_steps(p.h, t.pick(3) != 0) }
         for _ in 0..t.pick(4) {
             let s = t.pick(26)
             let v: [f32; 5] = [0.0; 5]

@@ -33,12 +33,12 @@ The same documents are in every APK, in `assets/docs/`. The source is `github.co
 | Sense | What is read | Why it is safe |
 |---|---|---|
 | Height (location) | one number: metres above the sea | where the phone is, is never looked at |
-| Steps (physical activity) | how many steps the phone has counted | one number |
+| Steps (physical activity) | how many steps the phone has counted | one number. Switched off, nobody counts, not even Atelier itself from the movement |
 | Loudness (microphone) | one number, ten times a second: how loud it is | the sound itself is overwritten after a tenth of a second and never recorded |
 
 - **Nothing is sent.** The app has no permission for the internet, so Android refuses it any connection. No analytics, no crash reports, no accounts. The build stops if anybody adds it.
 - **Nothing is kept.** None of these numbers is written to the phone, and "Copy report" leaves them out. (What the app does write, in its own folder: the mode, the three switches, the sliders, and the finished shaders.)
-- **Off until its owner turns it on** in the app, one by one; only then Android asks. Refused or turned off: that sense stays quiet, all else goes on.
+- **Off until its owner turns it on** in the app, one by one; only then Android asks. Refused: that sense stays quiet, all else goes on. Turned off: the listening ends at once, and what was heard last is dropped.
 - **Only while the picture can be seen,** never in the background. While the loudness is on, Android shows its green dot.
 
 All of it: `14-TOUCH-AND-PERMISSIONS.md`.
@@ -118,8 +118,8 @@ Rules of Philipi for everyone who works here: documents always up to date and in
 
 | | |
 |---|---|
-| Parts | all are in, nothing is a stand-in any more. New in 1.0.0: touch, and the three senses that need a permission. New in 1.1.0: 100 sliders and the auto-drag |
-| Branches | 1.0.0 is on `main`, and the same on `atelier/engine`. 1.1.0 is on `atelier/settings`, right on top of it. How to merge it: the end of `14-SETTINGS.md` |
+| Parts | all are in, nothing is a stand-in any more. New in 1.0.0: touch, and the three senses that need a permission. New in 1.1.0: 100 sliders and the auto-drag; switched off, a sense ends at once and steps are not counted at all |
+| Branches | 1.1.0 is on `main`, and the same on `atelier/engine`: all parts, the sliders of part E (`atelier/settings`) and part D's new document among them |
 | Checked | the tests of all parts, the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
 | **Not known** | how fast, how warm and how sharp it is on the real phone. No computer here has such a chip. "Copy report" in the app answers it |
 

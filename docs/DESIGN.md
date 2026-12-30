@@ -127,7 +127,7 @@ by D so they never jump or spin the picture wildly. Fixed indices:
 | 8 | pressure hPa scaled 0..1, w = 1 when known |
 | 9 | light sensor lux (log scaled) x, w = 1 when known |
 | 10 | proximity x (1 = covered), w = 1 when known |
-| 11 | steps: x = steps since boot scaled, y = step rate, z = motion activity 0..1, w = 1 when known |
+| 11 | steps: x = steps since boot scaled, y = step rate (both 0 while the switch for the steps is off), z = motion activity 0..1, w = 1 when known |
 | 12 | battery: x = level 0..1, y = temperature 0..1 (20..50 C), z = charging (0, .5, 1), w = plug type 0..1 |
 | 13 | time: x = second of minute, y = minute of hour, z = hour of day, w = day of year / 365 |
 | 14 | device: x = screen rotation 0..1 (0,90,180,270), y = device upright-ness 0..1, z = screen on 0/1, w = 1 when interactive |
@@ -293,12 +293,12 @@ The contract grew by two doors and one block of numbers, all three neutral while
 | Sense | What is read | Why it is safe |
 |---|---|---|
 | Height (location) | one number: metres above the sea | where the phone is, is never looked at |
-| Steps (physical activity) | how many steps the phone has counted | one number |
+| Steps (physical activity) | how many steps the phone has counted | one number. Switched off, nobody counts, not even Atelier itself from the movement |
 | Loudness (microphone) | one number, ten times a second: how loud it is | the sound itself is overwritten after a tenth of a second and never recorded |
 
 - **Nothing is sent.** The app has no permission for the internet, so Android refuses it any connection. No analytics, no crash reports, no accounts. The build stops if anybody adds it.
 - **Nothing is kept.** None of these numbers is written to the phone, and "Copy report" leaves them out.
-- **Off until its owner turns it on** in the app, one by one; only then Android asks. Refused or turned off: that sense stays quiet, all else goes on.
+- **Off until its owner turns it on** in the app, one by one; only then Android asks. Refused: that sense stays quiet, all else goes on. Turned off: the listening ends at once, and what was heard last is dropped.
 - **Only while the picture can be seen,** never in the background. While the loudness is on, Android shows its green dot.
 
 ---

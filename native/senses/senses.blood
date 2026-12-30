@@ -4,6 +4,7 @@
 ///
 ///     let h = senses.senses_open()                       // once
 ///     senses.senses_push(h, "light", [120.0], t)         // any thread, whenever the phone says something
+///     senses.senses_steps(h, true)                       // only when the owner switched the steps on
 ///     senses.senses_update(h, time)                      // once a frame, on the picture's thread
 ///     senses.senses_fill(h, mut sense)                   // [f32; 96], channel i at 4 * i
 ///
@@ -99,6 +100,16 @@ pub fn inbox_take(inbox: u64, key: u64, count: i32, a: f32, b: f32, c: f32, d: f
     inbox_push(inbox, key, v[0..std.num.clamp(count, 0, 5).to_u64()], timestamp)
 }
 
+/// The owner's switch for the steps, for the side that takes readings. It is off until this is called.
+/// Off means: Atelier counts no steps, takes no reading of the phone's own counter ([[inbox_push]]
+/// answers false), and has forgotten the last count of both. The picture glides back to no steps.
+pub fn inbox_steps(inbox: u64, on: bool) {
+    let _ = with_pusher<()>(inbox) { mut p => pusher_steps(mut p, on) }
+}
+
+/// [[inbox_steps]] with the number of the senses.
+pub fn senses_steps(h: u64, on: bool) { inbox_steps(senses_inbox(h), on) }
+
 /// How many motion readings a second are worth having now: 50 while the phone moves and just after
 /// it woke, 12 once it has lain still for a quarter of a minute.
 pub fn inbox_rate(inbox: u64) -> i32 {
@@ -161,9 +172,23 @@ priv fn pusher_free(move p: Pusher) {
     Shared.release(move inbox)
 }
 
+priv fn pusher_steps(mut p: Pusher, on: bool) {
+    if p.walk.counts == on { return }
+    walk_switch(mut p.walk, on)
+    p.last[STEPS] = -1000000.0
+    p.last[STEP] = -1000000.0
+    let walk = walk_reading(p.walk)
+    p.inbox.with { box =>
+        inbox_write(box, STEPS, Reading {})
+        inbox_write(box, STEP, Reading {})
+        inbox_write(box, WALK, walk)
+    }
+}
+
 /// Takes one checked reading: works out steps and liveliness on the way, then leaves it for the
 /// picture.
 priv fn pusher_take(mut p: Pusher, source: u64, r: Reading, t: f64) -> bool {
+    if (source == STEPS || source == STEP) && !p.walk.counts { return false }
     // A batch may arrive twice or late. A clock that went back by more than that started again.
     let late = p.last[source] - t
     if late > 0.0 && late < 5.0 { return false }

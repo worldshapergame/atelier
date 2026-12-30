@@ -33,7 +33,7 @@ def key(name):
 
 def main():
     n = natives(ctypes.CDLL(sys.argv[1]))
-    assert set(n) == {'senses_open_native', 'senses_inbox_native', 'senses_push_native', 'senses_rate_native'}, sorted(n)
+    assert set(n) == {'senses_open_native', 'senses_inbox_native', 'senses_push_native', 'senses_rate_native', 'senses_steps_native'}, sorted(n)
     push = n['senses_push_native']
     senses = n['senses_open_native']()
     inbox = n['senses_inbox_native'](senses)
@@ -46,6 +46,12 @@ def main():
     assert not push(senses, key('light'), 1, 1.0, 0, 0, 0, 0, 2.0), 'the wrong number'
     assert push(inbox, key('northacc'), 99, 3.0, 0, 0, 0, 0, 2.0)
     assert n['senses_rate_native'](inbox) == 50
+    assert not push(inbox, key('steps'), 1, 5000.0, 0, 0, 0, 0, 2.0), 'steps are off until the owner switches them on'
+    n['senses_steps_native'](inbox, True)
+    assert push(inbox, key('steps'), 1, 5000.0, 0, 0, 0, 0, 2.1)
+    n['senses_steps_native'](inbox, False)
+    assert not push(inbox, key('steps'), 1, 5001.0, 0, 0, 0, 0, 2.2)
+    assert not push(inbox, key('step'), 0, 0, 0, 0, 0, 0, 2.2)
     begun = time.perf_counter()
     for i in range(20000):
         push(inbox, key('gyro'), 3, 0.1, 0.2, 0.3, 0, 0, 3.0 + i * 0.02)

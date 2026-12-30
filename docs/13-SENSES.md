@@ -1,6 +1,6 @@
 # 13 · Senses
 
-What the phone feels, as 24 calm channels of four numbers for the picture (`gSense[24]`). As of Atelier 1.0.0.
+What the phone feels, as 24 calm channels of four numbers for the picture (`gSense[24]`). As of Atelier 1.1.0.
 
 Most senses need no permission. **Location, steps and microphone are off until the owner turns them on**, see "Permissions".
 
@@ -63,7 +63,7 @@ can change in a second, whatever the sensor does. "Lag" is about how long it tra
 | 8 air pressure | x = (hPa − 300) ÷ 800, y = soft(change against the last 10 min ÷ 1.5 hPa), w known | `pressure` | 0.8 s | x 0.3, y 0.8 |
 | 9 light | x = log₁₀(1 + lux) ÷ 5, w known | `light` | 0.5 s | 0.9 |
 | 10 near | x = 1 covered, w known | `near` | 0.2 s | 3 |
-| 11 steps | x = 1 − exp(−steps ÷ 10000), y = steps per s ÷ 3, z = liveliness, w known | own count, or `steps`, `step` if switched on | 1.0, 0.6, 0.5 s | 0.3, 0.8, 1.5 |
+| 11 steps | x = 1 − exp(−steps ÷ 10000), y = steps per s ÷ 3, z = liveliness, w known | `steps`, `step`, or our own count, all three only if switched on; z always | 1.0, 0.6, 0.5 s | 0.3, 0.8, 1.5 |
 | 12 battery | level, (°C − 20) ÷ 30, charging 0 · 0.5 plugged but not charging · 1, plug 0 · 0.33 USB · 0.67 mains · 1 wireless | `battery` | 1.2 s | 0.4 |
 | 13 time | phases: second in the minute, minute in the hour, hour in the day, day in the year | `clock`, then runs by itself | 0.3 s | 0.3 turns |
 | 14 device | x = screen rotation ÷ 360 as phase, y = uprightness (0 flat, 1 upright), z = screen on, w = in use | `screen`, gravity | 0.3 s | 0.8, 1.5, 2.5, 2.5 |
@@ -89,8 +89,8 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 - **7**: the height follows the weather, so y and z are the useful ones: they show a staircase. Without a barometer
   the height comes from the location, when the picture appears and then every ten minutes; z stays 0.
 - **10**: two borders (40 % and 70 % of the range, at most 5 cm) keep a hand at the edge from flickering.
-- **11**: without the phone's own counter, Atelier counts steps from the movement sensors while it is visible.
-  Liveliness is 0 on a table, small in a quiet hand and near 1 when shaken.
+- **11**: switched off, x and y are 0 and nobody counts. Switched on, but on a phone without a counter, Atelier counts steps from
+  the movement sensors while it is visible. Liveliness (z) is no step and needs no switch: it is 0 on a table, small in a quiet hand and near 1 when shaken.
 - **16**: load is frame time ÷ budget as the engine pushes it (`frame`), else the app's share of one core. Heat is the largest
   of Android's thermal status ÷ 3, its thermal headroom (1 = about to slow down) and the battery's warmth.
 
@@ -146,7 +146,7 @@ Three senses need the owner's yes. Each has a switch in the app under "More sens
 | Switch | Android's permission | What is read | While it is off |
 |---|---|---|---|
 | Height | exact location | the metres above the sea, never where the phone is | channel 7 needs a barometer, else it is empty |
-| Steps | physical activity | the phone's count of steps | Atelier's own count, which needs no permission |
+| Steps | physical activity | the phone's count of steps | no steps at all: x and y of channel 11 are zero, and Atelier does not count either |
 | Loudness | microphone | one number, ten times a second; the sound itself is wiped at once | channel 17 is zero |
 
 - **Off until turned on.** Android asks in that moment, never before. **Refused is fine:** the switch goes back to off and
@@ -156,9 +156,12 @@ Three senses need the owner's yes. Each has a switch in the app under "More sens
 - **Nothing is sent, and nothing the phone feels is stored.** The app has no `INTERNET` permission, so Android refuses it any
   connection, and `tools/build` stops if that ever changes. The app keeps only its settings and finished shaders.
   `ACCESS_NETWORK_STATE` (channel 23) asks nobody, and tells only the kind and speed of the connection.
-- **Turned off again,** the listening ends and the permission goes back to Android when the app next ends (Android 13 and
-  newer). Until then the step counter can still be heard for up to half a second each time the picture appears, and channel 11
-  keeps the phone's last count; Atelier's own count takes over when the app starts anew.
+- **Turned off again,** the listening ends at once, and what was heard last is dropped; the picture glides back within a few
+  seconds. The permission goes back to Android when the app next ends (Android 13 and newer), but nothing uses it until then.
+- **How the switch for the steps works** (1.1.0, by part A): `Senses.steps(on)` takes the two step sensors on or off, and
+  `senses_steps` in Blood opens or shuts the counting. It is shut from the start. While it is shut, `senses_push` refuses `steps`
+  and `step`, `walk.blood` looks for no step, and both old counts are gone. A maker's own step counter under another name is never
+  taken for channel 22.
 
 ## Philipi's phone
 
@@ -168,7 +171,7 @@ empty and 7 needs the Height switch. "Copy report" in the app shows the true lis
 
 ## Tests
 
-`sh tests/senses/run.sh` (Linux, needs `blood` and Python): 40 tests, then the finished library called the way Kotlin calls it.
+`sh tests/senses/run.sh` (Linux, needs `blood` and Python): 42 tests, then the finished library called the way Kotlin calls it.
 They cover the scale of every channel, missing sensors and what takes their place, the compass beside a magnet, walking against
 trembling, threads writing at once, no heap memory, and random wild readings with pauses that never make a channel move
 faster than its limit.
@@ -178,7 +181,7 @@ faster than its limit.
 
 **Tried on Android 16** (Google's virtual phone, x86-64, which translates the arm64 library), 29 December 2026, all good:
 
-- the library loads, Kotlin finds its four functions, 10 of 10 sensors are heard, and the values are right for tilt,
+- the library loads, Kotlin finds its functions (four then, five since 1.1.0), 10 of 10 sensors are heard, and the values are right for tilt,
   compass, a magnet nearby, light, cover, air pressure, battery, charger, power saver, volume, ringer, dark theme, heat and rotation
 - screen off or another app on top: no listener is left. On again: the first picture is where the last one was, then it glides
 - ten quick screen changes leave one listener and one thread

@@ -9,8 +9,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager.PERMISSION_DENIED
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.hardware.Sensor
-import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
 import android.media.AudioFormat
@@ -19,6 +17,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
+import android.os.PowerManager
 import android.os.SystemClock
 import kotlin.math.sqrt
 
@@ -53,9 +52,17 @@ object Asked {
     /** Turned on in the app, and allowed by Android. */
     fun on(context: Context, sense: Int) = wish(context).getBoolean(NAMES[sense], false) && allowed(context, sense)
 
-    /** Turns a sense on or off. Off also gives the permission back to Android (from Android 13 on, as soon as the app ends the next time). */
+    /**
+     * Turns a sense on or off. Off ends the listening here and now, not only with the next picture, and what was heard last is forgotten.
+     * It also gives the permission back to Android (from Android 13 on, as soon as the app ends the next time).
+     */
     fun turn(context: Context, sense: Int, yes: Boolean) {
         wish(context).edit().putBoolean(NAMES[sense], yes).apply()
+        if (!yes) when (sense) {
+            EAR -> ear?.halt()
+            STEPS -> Senses.steps(false)
+            else -> looking?.cancel()
+        }
         if (!yes && Build.VERSION.SDK_INT >= 33 && allowed(context, sense)) context.revokeSelfPermissionsOnKill(permissions(sense).toList())
         Painter.senses()
     }
@@ -70,22 +77,23 @@ object Asked {
 
     // ── While a picture can be seen. All of it is called on the thread of the pictures ──
 
-    private var ear: Ear? = null
-    private var looking: CancellationSignal? = null
+    @Volatile private var ear: Ear? = null
+    @Volatile private var looking: CancellationSignal? = null
     private var running = false
 
     fun start(app: Context, hand: Handler) {
-        if (running) return
+        if (running || !app.getSystemService(PowerManager::class.java).isInteractive) return         // never while the screen is off
         running = true
+        Senses.steps(on(app, STEPS))
         if (on(app, EAR)) ear = Ear().apply { start() }
         if (on(app, HEIGHT)) look(app, hand)
-        if (allowed(app, STEPS) && !on(app, STEPS)) quiet(app, hand)
     }
 
+    /** Nobody sees a picture any more, or the screen went off. When this comes back, the microphone is closed. (The steps end with [Senses].) */
     fun stop() {
         if (!running) return
         running = false
-        ear?.let { it.go = false; it.interrupt() }
+        ear?.let { it.halt(); it.join(500) }
         ear = null
         looking?.cancel()
         looking = null
@@ -104,17 +112,9 @@ object Asked {
         try {
             val there = places.getProviders(true)
             take(there.mapNotNull { places.getLastKnownLocation(it) }.filter { it.hasAltitude() }.maxByOrNull { it.elapsedRealtimeNanos })
-            if (LocationManager.GPS_PROVIDER in there) places.getCurrentLocation(LocationManager.GPS_PROVIDER, stop, { hand.post(it) }) { if (running) take(it) }
+            if (LocationManager.GPS_PROVIDER in there) places.getCurrentLocation(LocationManager.GPS_PROVIDER, stop, { hand.post(it) }) { if (looking === stop && on(app, HEIGHT)) take(it) }
         } catch (_: SecurityException) { return }           // taken back in this moment: it stays quiet
         hand.postDelayed({ if (looking === stop) look(app, hand) }, AGAIN)
-    }
-
-    /** Android still allows the steps (until the app ends the next time), but its owner turned them off: [Senses] may not hear them. */
-    private fun quiet(app: Context, hand: Handler) {
-        if (!running || on(app, STEPS)) return
-        val sensors = app.getSystemService(SensorManager::class.java)
-        for (type in intArrayOf(Sensor.TYPE_STEP_COUNTER, Sensor.TYPE_STEP_DETECTOR)) sensors.getDefaultSensor(type)?.let { sensors.unregisterListener(Senses, it) }
-        hand.postDelayed({ quiet(app, hand) }, 500)
     }
 
     /** What [Senses] gets instead of the app itself: it never sees a permission for the location. The height comes from here alone. */
@@ -125,8 +125,25 @@ object Asked {
 
     /** Listens how loud it is. The sound lives in [sound] for a tenth of a second, becomes one number and is overwritten with zeros. */
     private class Ear : Thread("loudness") {
-        @Volatile var go = true
+        @Volatile private var go = true
         @Volatile var state = "starts"
+        private var open: AudioRecord? = null
+
+        /** From here on nothing is heard: the microphone stops at once, even in the middle of a tenth of a second. Any thread may call it. */
+        @Synchronized fun halt() {
+            go = false
+            try { open?.stop() } catch (_: IllegalStateException) {}
+        }
+
+        /** Opens the microphone, unless [halt] was quicker. */
+        @Synchronized private fun begin(recorder: AudioRecord): Boolean {
+            if (!go) return false
+            recorder.startRecording()
+            open = recorder
+            return true
+        }
+
+        @Synchronized private fun end(recorder: AudioRecord?) { open = null; recorder?.release() }
 
         @SuppressLint("MissingPermission")
         override fun run() {
@@ -135,10 +152,10 @@ object Asked {
             try {
                 val room = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 recorder = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(room, sound.size * 4))
-                recorder.startRecording()
+                if (!begin(recorder)) return
                 while (go) {
                     val n = recorder.read(sound, 0, sound.size)
-                    if (n <= 0) break
+                    if (n <= 0 || !go) break
                     var sum = 0.0
                     for (i in 0 until n) { val s = sound[i] / 32768.0; sum += s * s; sound[i] = 0 }
                     state = if (recorder.activeRecordingConfiguration?.isClientSilenced == true) "on, but Android keeps it silent" else "on"
@@ -148,7 +165,7 @@ object Asked {
             } catch (_: IllegalStateException) {            // no microphone, or somebody else has it
             } catch (_: IllegalArgumentException) {
             } finally {
-                recorder?.release()
+                end(recorder)
                 sound.fill(0)
                 state = "quiet"
             }

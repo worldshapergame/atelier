@@ -68,7 +68,7 @@ object Senses : SensorEventListener {
         Named(Sensor.TYPE_PRESSURE, "pressure", 200_000),
         Named(Sensor.TYPE_LIGHT, "light", 200_000),
         Named(Sensor.TYPE_PROXIMITY, "near", 200_000),
-        // These two need the permission for physical activity. Without it Atelier counts steps itself.
+        // These two need the permission for physical activity, and the owner's switch: see [steps].
         Named(Sensor.TYPE_STEP_COUNTER, "steps", 200_000),
         Named(Sensor.TYPE_STEP_DETECTOR, "step", 200_000),
     )
@@ -96,10 +96,16 @@ object Senses : SensorEventListener {
     private val LINK = key("link")
     private val HEIGHT = key("height")
 
+    /** A maker's own step counter goes by many names. None of them is listened to as a sensor without a name. */
+    private val WALKERS = Regex("step|pedo|walk", RegexOption.IGNORE_CASE)
+
     private class Named(val type: Int, name: String, val every: Int) { val key = key(name) }
 
     /** One sensor this phone has and Atelier listens to. `slot` is -1 for a named one. */
-    private class Heard(val sensor: Sensor, val key: Long, val every: Int, val slot: Int) { var on = false }
+    private class Heard(val sensor: Sensor, val key: Long, val every: Int, val slot: Int) {
+        var on = false
+        val steps = sensor.type == Sensor.TYPE_STEP_COUNTER || sensor.type == Sensor.TYPE_STEP_DETECTOR
+    }
 
     private var users = 0
     private var senses = 0L
@@ -117,6 +123,7 @@ object Senses : SensorEventListener {
     private var heard = emptyArray<Heard>()
     private var nudgeSensor: Sensor? = null
     private var wanted = false
+    private var steps = false
     private var listening = false
     private var awake = false
     private var motionEvery = MOVING_US
@@ -158,6 +165,13 @@ object Senses : SensorEventListener {
         if (users == 0) handler?.post { wanted = false; follow() }
     }
 
+    /**
+     * The owner's switch for the steps ([Asked]). Off, as it is until this says otherwise: the phone's step sensors are not listened to,
+     * Atelier counts no steps itself, and the last count is forgotten.
+     */
+    @Synchronized
+    fun steps(on: Boolean) { handler?.post { followSteps(on) } }
+
     /** What this phone has and what is listened to right now, for the app's report. */
     fun report(): String {
         val lines = StringBuilder("senses: ").append(if (listening) "listening" else "asleep")
@@ -195,7 +209,7 @@ object Senses : SensorEventListener {
         for (s in sensors.getSensorList(Sensor.TYPE_ALL)) {
             if (slot == MOST_OTHERS) break
             val known = NAMED.any { it.type == s.type } || s.type in DOUBLES || list.any { it.sensor.type == s.type }
-            if (known || s.isWakeUpSensor || s.reportingMode == Sensor.REPORTING_MODE_ONE_SHOT || s.power > MOST_POWER) continue
+            if (known || WALKERS.containsMatchIn(s.stringType + s.name) || s.isWakeUpSensor || s.reportingMode == Sensor.REPORTING_MODE_ONE_SHOT || s.power > MOST_POWER) continue
             list += Heard(s, OTHER, 200_000, slot++)
         }
         heard = list.toTypedArray()
@@ -227,7 +241,18 @@ object Senses : SensorEventListener {
         Log.i(TAG, "senses: " + if (now) "listening to ${heard.count { it.on }} of ${heard.size}" else "asleep")
     }
 
+    /** Brings the step sensors in line with the owner's switch. */
+    private fun followSteps(on: Boolean) {
+        if (on == steps) return
+        steps = on
+        if (!on) for (h in heard) if (h.steps) { sensors.unregisterListener(this, h.sensor); h.on = false }
+        senses_steps_native(inbox, on)
+        if (on && listening) for (h in heard) if (h.steps) listen(h)
+        Log.i(TAG, "senses: steps " + if (on) "on" else "off, the count is forgotten")
+    }
+
     private fun listen(h: Heard) {
+        if (h.steps && !steps) return
         val every = if (h.every == 0) motionEvery else h.every
         // Readings nobody waits for may come together once a second, so the processor sleeps longer.
         val late = if (h.slot >= 0) 1_000_000 else 0
@@ -453,4 +478,5 @@ object Senses : SensorEventListener {
     private external fun senses_inbox_native(senses: Long): Long
     private external fun senses_push_native(inbox: Long, key: Long, count: Int, a: Float, b: Float, c: Float, d: Float, e: Float, timestamp: Double): Boolean
     private external fun senses_rate_native(inbox: Long): Int
+    private external fun senses_steps_native(inbox: Long, on: Boolean)
 }

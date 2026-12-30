@@ -30,3 +30,10 @@ pub fn rate(env: u64, me: u64, inbox: u64) -> i32 {
     let _ = (env, me)
     senses.inbox_rate(inbox)
 }
+
+/// The owner's switch for the steps. It is off until this says otherwise.
+@export("Java_com_brainiac_atelier_Senses_senses_1steps_1native")
+pub fn steps(env: u64, me: u64, inbox: u64, on: u8) {
+    let _ = (env, me)
+    senses.inbox_steps(inbox, on != 0)
+}

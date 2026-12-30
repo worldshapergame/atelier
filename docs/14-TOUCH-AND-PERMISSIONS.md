@@ -2,7 +2,7 @@
 
 Part A, since version 1.0.0. Philipi's order of 2026-12-29: both the shape and its colours react to touch; location, steps and microphone may be used, but "make sure it's super safe so i cant get hacked and these things accessed through that".
 
-`13-SENSES.md` (part D) describes the senses as they were before: there the microphone is always zero, and height and steps "work by themselves as soon as the app has the permission". **Where the two differ, this document counts.** Nothing in part D's files was changed.
+`13-SENSES.md` (part D) describes all 24 senses, and these three among them.
 
 ## What each permission reads, and why it is safe
 
@@ -14,10 +14,10 @@ Part A, since version 1.0.0. Philipi's order of 2026-12-29: both the shape and i
 
 1. **The app cannot go online.** It does not ask for `INTERNET`. Android itself then refuses the whole app, its Kotlin and its Blood, any connection. So nothing it feels can be sent, not even by a mistake in the app. No analytics, no crash reports, no accounts, no code of anybody else that could do it.
 2. **Off until you turn it on.** Each of the three has a switch in the app ("More senses"). Android asks in the moment the switch is turned on, never before.
-3. **Off means off.** Turning a switch off ends the listening at once and gives the permission back to Android (Android 13 and newer). Android takes it when the app ends the next time; until then its settings still show it as allowed, but Atelier does not use it.
-4. **Only while the picture can be seen.** When the screen is off or another app covers it, all of it stops. The app does not ask for the location in the background, and it has no service that could listen in the background.
+3. **Off means off, at once.** The microphone is closed in that moment, even in the middle of a tenth of a second. The step counter is let go and its last count is dropped, and Atelier does not count steps by itself either (until 1.1.0 it did, from the movement). A search for the height is broken off. The permission also goes back to Android (Android 13 and newer): Android takes it when the app ends the next time, and until then its settings still show it as allowed, but nothing in Atelier uses it.
+4. **Only while the picture can be seen.** When the screen goes off or another app covers the picture, all of it stops. For the screen Atelier does not even wait until Android hides the wallpaper: it hears "the screen goes off" itself and closes the microphone then. It opens nothing while the screen is off. The app does not ask for the location in the background, and it has no service that could listen in the background.
 5. **You see it.** While the loudness is on, Android shows its green dot, and names Atelier when you tap on it. Nothing hides that. (Checked on Android 16: dot shown while on, gone after switching off. Screenshots leave the dot out.)
-6. **Nothing is kept.** The only things the app writes are: the mode (Fractal or Dream), the three switches, and the finished shaders for a quicker start. Android's backup is off.
+6. **Nothing is kept.** The only things the app writes are: the mode (Fractal or Dream), the three switches, the sliders, and the finished shaders for a quicker start. Android's backup is off.
 7. **"Copy report" does not tell.** A report is made to be sent to somebody. For height, air pressure, steps and loudness it only says whether they are felt, never the numbers.
 8. **Refused is fine.** Then the switch goes back to off, that sense stays quiet, and all else goes on.
 9. **The build guards it.** `tools/build` stops if the finished app asks for any other permission than the five below, above all `INTERNET` or anything with `BACKGROUND`.
@@ -30,7 +30,7 @@ All permissions in the app: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` (An
 
 - `Asked.kt` is the only file that touches these three. `Senses.kt` (part D) gets the app through a fence (`Asked.Fence`) that always answers "not allowed" when it asks for the location, so the height comes from one place only.
 - **Height:** the last known place at once, then the exact one every ten minutes while the picture is seen; Android stops looking after 30 seconds by itself. The metres go to part D's `height`, so channel 7 works as `13-SENSES.md` says.
-- **Steps:** part D's code hears the step counter as soon as Android allows it. If the owner turns the switch off, `Asked.kt` takes that listener away again (checked every half second) until the permission is gone.
+- **Steps:** one switch, off from the start, in both places where steps could come from: `Senses.steps(on)` takes the two step sensors of the phone on or off, and `senses_steps` in `native/senses` opens or shuts the counting from the movement. While it is shut, a reading of the step counter is refused even if one came. What is left of channel 11 is how lively the phone is moved, which is no step.
 - **Loudness:** channel 17, `native/core/ear.blood`: x = how loud (0 a quiet room at -62 dB, 1 loud music at -12 dB), y = louder or quieter than usual, z = the usual, w = the microphone is on. The shape rocks with it (part B), and all colours turn a little (`engTouched`).
 - Turning a sense on again right after turning it off may make Android ask once more later, because the permission was already given back.
 

@@ -163,4 +163,4 @@ Pictures: `images/README.md`, the newest first.
   `light_observe` sees the result. Measured over 10 minutes it is as even as before.
 - **B, C:** `gRes.w` is a 32-bit number and gets coarse after hours. Whatever must stay smooth is calculated in Blood with `time: f64` and handed over in
   `gFractal` / `gLight`.
-- **D:** all four entries for `Senses.kt` are in the library, because the engine is built as `app` (your second way). The build stops if one is missing.
+- **D:** all five entries for `Senses.kt` are in the library, because the engine is built as `app` (your second way). The build stops if one is missing.

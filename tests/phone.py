@@ -494,6 +494,21 @@ def ask(folder):
         time.sleep(1)
         said = phone.shell('logcat -d -s atelier-report:I -v raw')
         return '\n'.join(l for l in said.split('\n') if re.match(r' (7|8|11|17) |Asked|The app|Problem', l))
+
+    def walk(seconds):
+        """Somebody walks with the phone: up and down, twice a second. The virtual phone has no step counter, so this is what Atelier counts itself."""
+        end = time.time() + seconds
+        while time.time() < end:
+            for g in (13.5, 6.0):
+                phone.adb('emu', 'sensor', 'set', 'acceleration', f'0:{g}:0', check=False)
+                time.sleep(0.22)
+        phone.adb('emu', 'sensor', 'set', 'acceleration', '0:9.81:0', check=False)
+    walk(12)
+    said = report()
+    print(said)
+    if ' 11 steps: no steps' not in said:
+        sys.exit('FAILED: it counts steps, and nobody switched them on')
+    phone.shell('input keyevent HOME; sleep 1')
     asked = sorted(set(re.findall(r'android\.permission\.(\w+)', phone.shell(f'dumpsys package {APP}').split('requested permissions:')[1].split('install permissions')[0])))
     print('Android knows these wishes of the app:', ', '.join(asked))
     if 'INTERNET' in asked or any('BACKGROUND' in a or 'FOREGROUND' in a for a in asked):
@@ -536,21 +551,39 @@ def ask(folder):
     phone.shell('input keyevent WAKEUP; sleep 1; wm dismiss-keyguard; sleep 3')
     said = report()
     print(said)
+    press(phone, 'Back')
+    phone.shell(f'am start -W -n {APP}/.AtelierActivity >/dev/null')
+    walk(15)
+    said = report()
+    print('walked with the steps on:', said)
+    if ' 11 steps: felt' not in said:
+        sys.exit('FAILED: the steps are on, and none was counted')
     if ' 17 microphone: felt' not in said:
         sys.exit('FAILED: the loudness does not reach the picture')
     well(phone)
     if off:
         sys.exit('FAILED: it listens while nobody sees the picture')
     press(phone, 'More senses', then='Loudness')
-    for sense in ('Loudness', 'Height', 'Steps'):
+    phone.shell('logcat -c')
+    press(phone, 'Loudness')
+    ears = recording()
+    print('loudness off, at once, microphone:', ears or 'nobody listens')
+    if ears:
+        sys.exit('FAILED: the microphone is still open')
+    for sense in ('Height', 'Steps'):
         press(phone, sense)
         time.sleep(2)
+    if 'steps off, the count is forgotten' not in phone.shell('logcat -d -s atelier:I'):
+        sys.exit('FAILED: the count of the steps was not forgotten')
     print('all off again, microphone:', recording() or 'nobody listens')
+    walk(12)
     phone.shot(folder / 'ask-6-off.png')
     said = report()
     print(said)
     if ' 17 microphone: nothing' not in said:
         sys.exit('FAILED: the loudness is still felt')
+    if ' 11 steps: no steps' not in said:
+        sys.exit('FAILED: steps are still counted')
     well(phone)
     phone.shell('input keyevent HOME; sleep 2')
     end_it(phone)

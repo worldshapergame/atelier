@@ -1,6 +1,9 @@
 package com.brainiac.atelier
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
@@ -73,8 +76,19 @@ object Painter : Choreographer.FrameCallback {
         if (feeling) { deaf(); hear() }
     }
 
-    private fun hear() { feeling = true; Native.feel(handle, Senses.start(Asked.Fence(app))); Asked.start(app, hand) }
-    private fun deaf() { feeling = false; if (handle != 0L) Native.feel(handle, 0); Asked.stop(); Senses.stop() }
+    /** Android says that the screen went off before it says that the wallpaper is hidden. The senses that need a yes do not wait for the second. */
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { if (!feeling) return; if (intent.action == Intent.ACTION_SCREEN_OFF) Asked.stop() else Asked.start(app, hand) }
+    }
+
+    private fun hear() {
+        feeling = true
+        app.registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }, null, hand)
+        Native.feel(handle, Senses.start(Asked.Fence(app)))
+        Asked.start(app, hand)
+    }
+
+    private fun deaf() { feeling = false; app.unregisterReceiver(screen); if (handle != 0L) Native.feel(handle, 0); Asked.stop(); Senses.stop() }
 
     /** The report goes to [then] on the thread of the pictures. */
     fun report(then: (String) -> Unit) { hand.post { then(if (handle != 0L) Native.report(handle) ?: "" else "") } }
