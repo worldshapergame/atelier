@@ -23,6 +23,7 @@ pub struct Phone {
     pub rest: i64                           // no picture before this time: only for chips made of software, so that the virtual phone of the tests can breathe
 }
 
+/// In the order of `SHADERS`.
 priv fn read_shader(droid: Android, manager: u64, i: u64) -> Vec<u8> needs { std.Unsafe, Droid } {
     match i {
         0 => droid.asset(manager, c"shaders/full.spv")
@@ -32,7 +33,9 @@ priv fn read_shader(droid: Android, manager: u64, i: u64) -> Vec<u8> needs { std
         4 => droid.asset(manager, c"shaders/stats.spv")
         5 => droid.asset(manager, c"shaders/points.spv")
         6 => droid.asset(manager, c"shaders/flow.spv")
-        _ => droid.asset(manager, c"shaders/last.spv")
+        7 => droid.asset(manager, c"shaders/last.spv")
+        8 => droid.asset(manager, c"shaders/colours.spv")
+        _ => droid.asset(manager, c"shaders/light.spv")
     }
 }
 
@@ -53,7 +56,7 @@ pub fn begin(env: u64, assets: u64, folder: u64, seed: u32) -> u64 needs { std.U
     let pad = Pad.open(16384)
     let manager = Droid.q_qq(droid.assets, env, assets)
     let code: Vec<Vec<u8>> = []
-    for i in 0..8 { code.push(read_shader(droid, manager, i)) }
+    for i in 0..SHADERS.len() { code.push(read_shader(droid, manager, i)) }
     let file = "${text_of(env, folder)}/shaders.kept"
     let none: Vec<u8> = []
     let kept = std.sys.Fs.read(file) catch { _ => none }

@@ -12,8 +12,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.hardware.TriggerEvent
-import android.hardware.TriggerEventListener
 import android.hardware.display.DisplayManager
 import android.location.LocationManager
 import android.media.AudioDeviceInfo
@@ -37,7 +35,10 @@ import java.time.LocalDateTime
 import kotlin.math.abs
 
 /**
- * Everything the phone can tell without asking its owner, brought to the picture.
+ * What the phone can tell without asking its owner, brought to the picture.
+ *
+ * Only sensors on the list [NAMED] are ever listened to. Whatever else a maker built in (who is in the pocket, on a treadmill, in a car,
+ * holding the phone) stays alone, and so does Android's "significant motion": see docs/13-SENSES.md, "What is never listened to".
  *
  * This file only listens and passes raw numbers on. What they mean, and how softly they move the
  * picture, is worked out in Blood (native/senses). docs/13-SENSES.md lists every source.
@@ -53,11 +54,7 @@ object Senses : SensorEventListener {
     private const val MOVING_US = 20_000
     private const val STILL_US = 80_000
 
-    /** How many sensors without a name of their own are listened to, and the most power one may draw (mA). */
-    private const val MOST_OTHERS = 16
-    private const val MOST_POWER = 3f
-
-    /** Sensors with a name, and the time between their readings in microseconds (0: as fast as the motion ones). */
+    /** All the sensors Atelier knows, and the time between their readings in microseconds (0: as fast as the motion ones). */
     private val NAMED = arrayOf(
         Named(Sensor.TYPE_GYROSCOPE, "gyro", 0),
         Named(Sensor.TYPE_ACCELEROMETER, "accel", 0),
@@ -73,18 +70,7 @@ object Senses : SensorEventListener {
         Named(Sensor.TYPE_STEP_DETECTOR, "step", 200_000),
     )
 
-    /** The same knowledge as a named sensor in another form: listening to them as well would only cost power. */
-    @Suppress("DEPRECATION")
-    private val DOUBLES = intArrayOf(
-        Sensor.TYPE_ORIENTATION, Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR,
-        Sensor.TYPE_GYROSCOPE_UNCALIBRATED, Sensor.TYPE_ACCELEROMETER_UNCALIBRATED, Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED,
-        Sensor.TYPE_ACCELEROMETER_LIMITED_AXES, Sensor.TYPE_GYROSCOPE_LIMITED_AXES,
-        Sensor.TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED, Sensor.TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED,
-    )
-
     private val NORTHACC = key("northacc")
-    private val NUDGE = key("nudge")
-    private val OTHER = key("other")
     private val BATTERY = key("battery")
     private val POWER = key("power")
     private val CLOCK = key("clock")
@@ -96,13 +82,10 @@ object Senses : SensorEventListener {
     private val LINK = key("link")
     private val HEIGHT = key("height")
 
-    /** A maker's own step counter goes by many names. None of them is listened to as a sensor without a name. */
-    private val WALKERS = Regex("step|pedo|walk", RegexOption.IGNORE_CASE)
-
     private class Named(val type: Int, name: String, val every: Int) { val key = key(name) }
 
-    /** One sensor this phone has and Atelier listens to. `slot` is -1 for a named one. */
-    private class Heard(val sensor: Sensor, val key: Long, val every: Int, val slot: Int) {
+    /** One sensor of [NAMED] that this phone has. */
+    private class Heard(val sensor: Sensor, val key: Long, val every: Int) {
         var on = false
         val steps = sensor.type == Sensor.TYPE_STEP_COUNTER || sensor.type == Sensor.TYPE_STEP_DETECTOR
     }
@@ -121,7 +104,7 @@ object Senses : SensorEventListener {
     private lateinit var activities: ActivityManager
     private var inbox = 0L
     private var heard = emptyArray<Heard>()
-    private var nudgeSensor: Sensor? = null
+    private var others = 0
     private var wanted = false
     private var steps = false
     private var listening = false
@@ -172,16 +155,15 @@ object Senses : SensorEventListener {
     @Synchronized
     fun steps(on: Boolean) { handler?.post { followSteps(on) } }
 
-    /** What this phone has and what is listened to right now, for the app's report. */
+    /** What is listened to right now, for the app's report. */
     fun report(): String {
-        val lines = StringBuilder("senses: ").append(if (listening) "listening" else "asleep")
+        val lines = StringBuilder("Sensors: ").append(if (listening) "listening" else "asleep")
             .append(", motion every ").append(motionEvery / 1000).append(" ms\n")
         for (h in heard) {
-            lines.append(if (h.on) " + " else " - ").append(h.sensor.name).append(" (").append(h.sensor.stringType).append("), ")
-                .append(h.sensor.power).append(" mA\n")
+            lines.append(if (h.on) " + " else " - ").append(h.sensor.name).append(" (").append(h.sensor.stringType).append(")")
+                .append(if (h.on) "" else if (h.steps && !steps) ": off, its switch is off" else ": off").append('\n')
         }
-        if (nudgeSensor != null) lines.append(" + significant motion\n")
-        return lines.toString()
+        return lines.append("The other ").append(others).append(" sensors of this phone: never listened to\n").toString()
     }
 
     // ── What there is ───────────────────────────────────────────────────────────────────
@@ -197,23 +179,15 @@ object Senses : SensorEventListener {
         inbox = senses_inbox_native(senses)
 
         val list = ArrayList<Heard>()
-        for (n in NAMED) sensors.getDefaultSensor(n.type)?.let { list += Heard(it, n.key, n.every, -1) }
+        for (n in NAMED) sensors.getDefaultSensor(n.type)?.let { list += Heard(it, n.key, n.every) }
         if (list.none { it.sensor.type == Sensor.TYPE_ROTATION_VECTOR }) {
             // Next best: north without a gyroscope, or a smooth turn without north.
-            val turn = sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)?.let { Heard(it, key("rotvec"), 0, -1) }
-                ?: sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.let { Heard(it, key("gamerot"), 0, -1) }
+            val turn = sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)?.let { Heard(it, key("rotvec"), 0) }
+                ?: sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)?.let { Heard(it, key("gamerot"), 0) }
             turn?.let { list += it }
         }
-        // Whatever else the maker built in, one of each kind.
-        var slot = 0
-        for (s in sensors.getSensorList(Sensor.TYPE_ALL)) {
-            if (slot == MOST_OTHERS) break
-            val known = NAMED.any { it.type == s.type } || s.type in DOUBLES || list.any { it.sensor.type == s.type }
-            if (known || WALKERS.containsMatchIn(s.stringType + s.name) || s.isWakeUpSensor || s.reportingMode == Sensor.REPORTING_MODE_ONE_SHOT || s.power > MOST_POWER) continue
-            list += Heard(s, OTHER, 200_000, slot++)
-        }
         heard = list.toTypedArray()
-        nudgeSensor = sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION)
+        others = sensors.getSensorList(Sensor.TYPE_ALL).size - heard.size
         Log.i(TAG, "senses: ${heard.size} sensors: " + heard.joinToString { it.sensor.stringType.removePrefix("android.sensor.") })
     }
 
@@ -228,14 +202,12 @@ object Senses : SensorEventListener {
         if (now) {
             motionEvery = MOVING_US
             for (h in heard) listen(h)
-            nudgeSensor?.let { sensors.requestTriggerSensor(nudged, it) }
             beat = 0
             cpuAt = 0L
             handler?.post(tick)
         } else {
             sensors.unregisterListener(this)
             for (h in heard) h.on = false
-            nudgeSensor?.let { sensors.cancelTriggerSensor(nudged, it) }
             handler?.removeCallbacks(tick)
         }
         Log.i(TAG, "senses: " + if (now) "listening to ${heard.count { it.on }} of ${heard.size}" else "asleep")
@@ -254,9 +226,7 @@ object Senses : SensorEventListener {
     private fun listen(h: Heard) {
         if (h.steps && !steps) return
         val every = if (h.every == 0) motionEvery else h.every
-        // Readings nobody waits for may come together once a second, so the processor sleeps longer.
-        val late = if (h.slot >= 0) 1_000_000 else 0
-        h.on = try { sensors.registerListener(this, h.sensor, every, late, handler) } catch (e: RuntimeException) { false }
+        h.on = try { sensors.registerListener(this, h.sensor, every, 0, handler) } catch (e: RuntimeException) { false }
     }
 
     private fun wake() {
@@ -296,8 +266,7 @@ object Senses : SensorEventListener {
             val a = if (n > 0) v[0] else 0f
             val b = if (n > 1) v[1] else 0f
             val c = if (n > 2) v[2] else 0f
-            if (h.slot >= 0) push(OTHER, minOf(n, 3) + 1, h.slot.toFloat(), a, b, c, 0f, t)
-            else if (e.sensor.type == Sensor.TYPE_PROXIMITY) push(h.key, 2, a, e.sensor.maximumRange, 0f, 0f, 0f, t)
+            if (e.sensor.type == Sensor.TYPE_PROXIMITY) push(h.key, 2, a, e.sensor.maximumRange, 0f, 0f, 0f, t)
             else push(h.key, minOf(n, 5), a, b, c, if (n > 3) v[3] else 0f, if (n > 4) v[4] else 0f, t)
             return
         }
@@ -312,13 +281,6 @@ object Senses : SensorEventListener {
         // The magnetometer knows best whether its field is disturbed.
         val known = if (fieldAccuracy >= 0) fieldAccuracy else turnAccuracy
         if (known >= 0) push(NORTHACC, 1, known.toFloat())
-    }
-
-    private val nudged = object : TriggerEventListener() {
-        override fun onTrigger(event: TriggerEvent) {
-            push(NUDGE, 1, 1f)
-            if (listening) nudgeSensor?.let { sensors.requestTriggerSensor(this, it) }
-        }
     }
 
     private val news = object : BroadcastReceiver() {

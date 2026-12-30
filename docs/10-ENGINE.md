@@ -1,6 +1,6 @@
 # Part A: the engine and the app
 
-The whole project at a glance: `00-PROJECT.md`. This document is about version 1.0.0, with the real parts B, C and D.
+The whole project at a glance: `00-PROJECT.md`. This document is about version 1.2.0, with the real parts B, C, D and E.
 
 Everything that thinks or draws is written in **Blood v0.0.26** (pinned in `workspace.blood`). The pictures are made by the graphics chip through Vulkan 1.1.
 
@@ -57,16 +57,18 @@ Ways around things that Blood 0.0.26 does not have:
 
 ## One picture
 
-`I` = calculated picture (scale 0.10 to 0.50 of the window), `S` = shown picture (0.75 of the window; Android's display hardware makes it large, for free).
+`I` = calculated picture (scale 0.10 to 0.50 of the window), `S` = shown picture (0.75 of the window, 0.625 where the last step alone takes a quarter of a refresh; Android's display hardware makes it large, for free).
 
 | Step | Size | What it does |
 |---|---|---|
 | thick rays | I / 8 | How far can 8 x 8 rays go together before anything is near? |
-| rays | I | The main shader: ray, shape (B), light (C). Starts where the picture before found the shape, so it needs 9 looks at the shape instead of 20. 1 pixel in 16 goes the whole way to find what is new, but never past the old place without a look |
+| rays | I | How far is it to the shape (B)? Starts where the picture before found the shape, so it needs 6 steps instead of 20. 1 pixel in 16 goes the whole way to find what is new, but never past the old place without a look. After 5 steps a ray need not come quite so near any more |
+| light | I | What is seen there: the direction of the surface, light and colour (C). A shader of its own since 1.2.0 |
 | surroundings | I | Mean and spread of the colours around each pixel |
 | points, movement | I / 2, 80 wide | How did the shape move? It is asked with the numbers of this picture and of the one before (`Globals` lies in memory twice) at the same point. Error: 0.03 of a pixel |
+| table of colours | 1024 x 32, or 4096 x 64 | The sliders of the group "Colour", worked out for 32 768 (262 144) colours. Only while one of them is not at home |
 | last step | S | Each small picture was measured at other places inside its pixels. The large picture collects them over time, moved along with the shape. It is `gPrev` for the next picture |
-| dream | I | takes the place of the first two steps in the Dream mode; no rays, no movement |
+| dream | I | takes the place of the first three steps in the Dream mode; no rays, no movement |
 
 Two pictures are on their way at the same time. No memory is taken while it runs. A window that cannot be seen costs nothing: Android's `onVisibilityChanged` stops the thread.
 
@@ -90,6 +92,7 @@ The times go to the governor and, every 30 pictures, to the senses (channel 16: 
 
 **Detail or noise?** One small picture is not what is shown: about 6 of them fill one large picture. So what differs between neighbours is detail. The engine
 makes part C's number for noise (`gLight[35].w`) smaller by the share of the pixels that are calculated, `(I / S)²`, and C softens the light of fine ground by its root (12-LIGHT.md).
+Detail that is much finer than the measured points lie apart is never seen, only paid for. So the shape is not asked for anything finer than a sixth of their distance (0.7 shown pixels at scale 0.15; from scale 0.24 on the slider "Finest detail" alone decides).
 
 **Holes and blocks.** A distance says how far a ray may jump. At the edges of thin sheets the distance of part B was sometimes 3 to 5 times too long, and a ray jumps
 through the wall. When a thick ray does it, all of its 8 x 8 rays do, and the hole gets stairs. Being that careful everywhere would cost three times the
@@ -107,17 +110,60 @@ single late picture does not count.
 ## The governor
 
 After each picture the chip says how long the part took that grows with the pixels, and how long the rest took. So the number of pixels that fit is calculated, not tried.
+**The usual one of the last twelve pictures counts** (eight of them took no longer), so a picture that was interrupted by somebody else changes nothing, and a heavier shape is believed after five.
 
-| At 120 Hz | |
+| At 120 Hz (at 60 Hz twice as much) | |
 |---|---|
 | wish | 5.0 ms of 8.33 ms, so the chip can stay slow and cool |
-| allowed before the scale goes below 0.30 | 7.2 ms |
+| allowed before the scale goes below 0.30 | 6.8 ms |
 | scale | 0.10 to 0.50; down at once, up slowly (0.4 % for each picture) |
+| refreshes without a picture | one alone means nothing. A second one within 200 pictures cuts the time by 3 %, down to three quarters of it; it comes back within a minute or two |
 | warmth | from 80 % of the warmth at which Android slows the phone down, the wish falls to 2.8 ms |
 | steps of a ray | 96, fewer only when the scale is already 0.10 |
 
 The movement depends on the time only, never on the number of pictures. After a pause, or one long hole, it goes on where it was.
-The engine tells Android how long each picture takes (performance hints), so the processor and the chip run no faster than needed.
+The engine tells Android how long each picture takes (performance hints), and that it should take 72 % of a refresh. Only work is told, not waiting: until 1.1.0 Android heard of a processor that
+worked 16.7 ms for each picture, although it only waited for the chip, and a goal of 6 ms on every screen.
+
+## The first real phone
+
+Philipi's Xiaomi 2510ERA8BG (Android 16, Adreno 810, screen 1280 x 2772 at 60 Hz) with 1.1.0, Fractal, auto-drag on, 1042 seconds, 58 320 pictures:
+
+| | usual | slowest 5 % | slowest 1 % | worst |
+|---|---|---|---|---|
+| between two pictures | 16.65 ms | 33.30 | 49.95 | 191.5 |
+| rays and light | 6.49 ms | 17.32 | 18.60 | 81.4 |
+| movement | 0.91 ms | 5.29 | 8.46 | 13.1 |
+| last step | 8.06 ms | 9.22 | 11.53 | 18.4 |
+| processor, with its waiting | 16.67 ms | 30.42 | 42.14 | 184.1 |
+
+47.7 pictures a second, 12 870 refreshes without one, calculated 128 x 277 (scale 0.10, the smallest there is), 50 steps, shown 960 x 2079.
+
+**What was wrong.** To see it, all shaders were translated with the open compiler for this very chip (Mesa 26.3.3, `Adreno (TM) 810`), which tells how many instructions a point costs:
+
+1. *The last step was far too expensive.* It runs for 2 million points, however few are calculated. A third of it were the colour sliders, for each point anew, and all of it in exact numbers, of which such a chip does up to half as many as of short ones. With 9 of 16.7 ms gone, hardly anything was left for the rays.
+2. *Rays and light in one shader.* The light keeps many numbers at hand (48 registers), so the chip had room for only 4 groups of rays at once. And a group waits for its slowest ray: on the average a ray took 7 steps, a group 22.
+3. *The governor believed the interruptions.* The movement always has the same work, but in 5 % of the pictures it took six times as long: then the chip worked for somebody else. The governor went down at once and up slowly, so it always followed those pictures. It sat at the smallest size and even halved the steps. The same governor on a simulated phone with these numbers ends at scale 0.100 with 60 steps, and 36 % of the pictures take longer than a refresh: just what the report says.
+
+The refreshes without a picture came from the chip being full (15.5 ms of 16.7 ms used in a usual picture), so that every heavier view and every interruption went over the edge. The processor was never the reason: its 16.7 ms were waiting.
+
+**What was changed, and what it does** (instructions counted for the Adreno 810; the picture compared at the same second of the same journey):
+
+| | 1.1.0 | 1.2.0 |
+|---|---|---|
+| last step: instructions for each point, sliders in use | 333, all exact | 214, two thirds of them half precision |
+| last step: points | 1 996 000 | 1 386 000 (800 x 1733) |
+| rays: registers, groups at once, instructions in the shader | 48, 4, 9831 | 12, 16, 1557 (the light: 16, 12, 8534) |
+| looks at the shape for a group of 8 x 8 rays | 154 | 111 |
+| software chip, 218 x 471 on 960 x 2079, auto-drag: rays and light, movement, last step | 221, 33, 137 ms | 154, 19, 83 ms |
+| simulated phone: scale, pictures that take longer than a refresh | 0.100, 36 % | 0.137 to 0.149, 5 % (only the interrupted ones) |
+| expected there: calculated | 128 x 277 | 175 x 381 to 191 x 413, about twice as many points |
+
+The picture is as good as before at the same size: 18.18 and 18.17 dB away from the mean of many large pictures. The table of colours is on the average 0.0 to 0.4 of 255 steps away from the sliders themselves, at most 27 in a single point.
+**The last word has Philipi's phone.** How much faster half precision really is there, only its own report can say. The new report tells work and waiting apart, what the size follows, and where the five sliders for speed stand: in this report "Pictures a second" stood at 59,
+and at least 8 of the 11 sliders that the auto-drag never moves were not at home.
+
+Tried and left alone: without the rays that go the whole way (1 in 16) a group would save 5 %, not worth a hole that stays. Three pictures on their way instead of two would only make the finger feel slower.
 
 ## The Dream mode
 

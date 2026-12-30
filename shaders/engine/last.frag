@@ -52,7 +52,7 @@ void main() {
   if (engTime.w < 0.0) {                                                   // for tests: the plain mean of all pictures, the best picture there can be
     c = mix(texelFetch(gPrev, ivec2(gl_FragCoord.xy), 0).rgb, texelFetch(engInner, ivec2(clamp(i, vec2(0.5), most)), 0).rgb, 1.0 / (gMeta.x + 1.0));
   } else {
-    float many = engOut.x / engIn.x, wideness = max(0.79, 0.21 * many), late = 0.75 * engBefore.w;
+    float many = engOut.x / engIn.x, wideness = max(0.79, 0.27 * many), late = 0.75 * engBefore.w;
     mediump vec2 far = (i - s) * many;                                     // to the nearest one, in shown pixels
     // a point listens to what was measured within 0.8 pixels; if the measured points lie very far apart, a little further, or a grid would show
     mediump float near = clamp(1.0 - dot(far, far) * (0.1666667 / (wideness * wideness)), 0.0, 1.0);

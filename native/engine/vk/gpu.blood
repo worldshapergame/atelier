@@ -472,6 +472,7 @@ pub const SHADERS: [str; 10] = ["full", "cone", "fractal", "dream", "stats", "po
 pub fn Gpu.make_pipes(mut g: Gpu, code: Vec<Vec<u8>>) needs { std.Unsafe, LibC, VkCall } fails { GpuError } {
     let at: [(u64, u64); 10] = [(0u64, 0u64); 10]
     for i in 0..10 {
+        if i >= code.len() || code[i].len() == 0 { fail GpuError { what: "the shader ${SHADERS[i]} is missing in the app", code: -1007 } }
         let n = code[i].len()
         let to = LibC.malloc(std.ffi.CSize.from_u64(n + 16))
         let bytes = std.ffi.MutPtr.from_raw<u8>(to)

@@ -74,7 +74,7 @@ can change in a second, whatever the sensor does. "Lag" is about how long it tra
 | 19 power | (V − 3) ÷ 1.5, soft(A ÷ 2) (+ in, − out), power saver, w known | `power` | 1.5 s | 0.4 |
 | 20 uptime | 1 − exp(−seconds since boot ÷ a week), share of that time awake, 0, w known | `uptime` | 2.0 s | 0.2 |
 | 21 room | screen brightness, dark theme, headphones, w known | `room` | 0.6 s | 0.9 |
-| 22 everything else | up to 16 sensors nobody gave a name, blended, each against the most it has shown | `other` | 0.5 s | 0.8 |
+| 22 everything else | **empty since 1.2.0**, all zero. Until then up to 16 of the maker's own sensors, blended. The channel stays in the contract | `other`, which nobody pushes any more | 0.5 s | 0.8 |
 | 23 connection | 0 none · 0.33 mobile · 0.67 Wi-Fi · 1 other, log₁₀(1 + Mbit/s) ÷ 4, free storage, w known | `link` | 1.5 s | 0.4 |
 
 Channels 18 to 23 were spare in the design; this is what they are used for.
@@ -105,7 +105,7 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 | `pressure` `light` | hPa · lux | the sensor |
 | `near` | distance, largest range | proximity |
 | `steps` `step` | steps since boot · none | step counter and detector, only if switched on |
-| `nudge` | none | significant motion |
+| `nudge` | none | nobody pushes it since 1.2.0 (was: significant motion) |
 | `height` | metres | the location (`Asked.kt`), only if switched on |
 | `battery` | level 0..1, °C, charging, plug (as in channel 12) | battery broadcast |
 | `power` | V, A (+ in), power saver | battery |
@@ -116,7 +116,7 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 | `uptime` | seconds since boot, share awake | every 10 s |
 | `room` | brightness, dark theme, headphones | every 5 s |
 | `link` | kind (as in 23), Mbit/s, free storage 0..1 | once a minute |
-| `other` | place 0..15, then up to three numbers | every sensor without a name |
+| `other` | place 0..15, then up to three numbers | nobody pushes it since 1.2.0 (was: every sensor without a name) |
 | `frame` | frame time, budget (same unit) | the engine, every 30 pictures |
 
 ## Why nothing jumps
@@ -133,10 +133,28 @@ Channels 18 to 23 were spare in the design; this is what they are used for.
 
 - One picture costs about 3 millionths of a second on a desktop processor, with all its readings (2 million pictures in 5.7 s).
 - Motion sensors at 50 readings a second, 12 once the phone has lain still for 15 s, and 50 again when it moves or wakes.
-  The magnetometer 10, all others at most 5. Unnamed ones are collected and come once a second.
+  The magnetometer 10, all others at most 5.
 - **Not visible or screen off: nothing listens.** Sensors, broadcasts, the one-second beat, location and microphone all end.
-- Passed over: sensors that would wake the phone by themselves (except proximity, which many phones have only that way), and
-  unnamed ones drawing more than 3 mA. Uncalibrated twins of a named sensor are skipped.
+- **Only the sensors of the next section** are listened to. On Philipi's phone that is 8 instead of 25, and 10 instead of 27 with the steps on.
+
+## What is listened to, and what never is
+
+The report of 1.1.0 from Philipi's phone listed 27 sensors with a "+" in front. That was not the phone's list of what it has: **the app really had
+all of them on.** 8 were the ones the picture is made of, 2 the step sensors, because Steps was switched on, and 17 were extras: for channel 22 the
+app took whatever the maker had built in, and Android's "significant motion" woke the picture. Some of those tell a lot about the owner without
+asking: walking or driving (`activity_recognition`, `har`, `traffic_detect`), in a pocket (`pocket_mode`), held in the hand (`sar`), on a treadmill.
+Nothing of it was kept or sent, but the picture gained next to nothing from it. **Since 1.2.0 none of the 17 is touched.**
+
+| Listened to while the picture is visible | For | Switch |
+|---|---|---|
+| gyroscope, accelerometer, gravity, movement without gravity, rotation | tilting and shaking the picture | none: this is the picture |
+| magnetometer | compass | none |
+| light, proximity | day, night, a hand over the phone | none |
+| barometer, if there is one (not on Philipi's phone) | height, weather | none |
+| step counter, step detector | channel 11 | Steps |
+
+Everything else a phone has is never listened to: no list of names that must be kept up, but the other way round, a list of eleven that may
+(`NAMED` in `Senses.kt`). The report shows them with "+" (on now) or "-" (off, and why), and says how many others there are that nobody touches.
 
 ## Permissions
 
@@ -160,14 +178,15 @@ Three senses need the owner's yes. Each has a switch in the app under "More sens
   seconds. The permission goes back to Android when the app next ends (Android 13 and newer), but nothing uses it until then.
 - **How the switch for the steps works** (1.1.0, by part A): `Senses.steps(on)` takes the two step sensors on or off, and
   `senses_steps` in Blood opens or shuts the counting. It is shut from the start. While it is shut, `senses_push` refuses `steps`
-  and `step`, `walk.blood` looks for no step, and both old counts are gone. A maker's own step counter under another name is never
-  taken for channel 22.
+  and `step`, `walk.blood` looks for no step, and both old counts are gone. A maker's own step counter under another name (`pedometer`,
+  `oem_treadmill`) is not on the list, so it is never listened to.
 
 ## Philipi's phone
 
-2510ERA8BG is a Redmi Note 15 Pro+ 5G. From public listings, not yet read from the phone itself: accelerometer and
-gyroscope, magnetometer, light and proximity, gravity and the other calculated ones. **No barometer**, so 8 stays
-empty and 7 needs the Height switch. "Copy report" in the app shows the true list.
+2510ERA8BG, Android 16. Read from its own report (1.1.0): gyroscope and accelerometer `icm4x6xx`, magnetometer `mmc56x3x`, light `stk_stk6a2x`, proximity,
+step counter and detector ("pedometer"), gravity, movement and rotation worked out by the phone. **No barometer**, so 8 stays empty and 7 needs the
+Height switch; it was on, and the height was felt. The compass, the light, the battery, the warmth and all the others gave sensible numbers.
+**Still open:** the report was made with Steps on. That they are silent when the switch is off is shown on the virtual phone only.
 
 ## Tests
 
@@ -181,7 +200,7 @@ faster than its limit.
 
 **Tried on Android 16** (Google's virtual phone, x86-64, which translates the arm64 library), 29 December 2026, all good:
 
-- the library loads, Kotlin finds its functions (four then, five since 1.1.0), 10 of 10 sensors are heard, and the values are right for tilt,
+- the library loads, Kotlin finds its functions (four then, five since 1.1.0), 10 of 10 sensors are heard (8 of them since 1.2.0, see above), and the values are right for tilt,
   compass, a magnet nearby, light, cover, air pressure, battery, charger, power saver, volume, ringer, dark theme, heat and rotation
 - screen off or another app on top: no listener is left. On again: the first picture is where the last one was, then it glides
 - ten quick screen changes leave one listener and one thread
@@ -189,5 +208,4 @@ faster than its limit.
 
 The three switches were checked by part A on the same virtual phone: refused, allowed, screen off, turned off (`10-ENGINE.md`).
 
-**Not tried yet:** a real phone. So the true sensor list, the power drawn, the step count on a real walk and the compass in a real
-room are still open. The virtual phone has no step sensor, no significant motion and no real sound.
+**Not tried yet:** the power drawn, the step count on a real walk, and Steps off on a real phone. The virtual phone has no step sensor and no real sound.
