@@ -289,6 +289,8 @@ def part_dream():
 
 
 def report():
+    global kept
+    kept += p.well(phone)                   # nothing of the log gets lost
     phone.shell('logcat -c')
     p.press(phone, 'Copy report')
     time.sleep(3)
@@ -318,13 +320,13 @@ def part_speed():
 def part_log():
     window()
     print(report()[:2600])
-    print(p.well(phone)[-3000:])
+    print(kept[-6000:])
     print('memory (all, native) MB', phone.memory())
 
 
 folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'out/phone'
 folder.mkdir(parents=True, exist_ok=True)
-phone = p.device()
+phone, kept = p.device(), ''
 for name in sys.argv[2:] or ['fresh', 'sheet', 'drag', 'keep', 'wall', 'reset', 'auto', 'dream', 'speed', 'log']:
     print(f'── {name}', flush=True)
     begun = time.time()
