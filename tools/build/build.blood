@@ -58,7 +58,7 @@ priv fn shaders(ndk: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } f
     for name in SHADERS {
         let from = "build/spv/$name.${if name == "full" { "vert" } else { "frag" }}"
         let body = if name == "full" { text("shaders/engine/full.vert")? } else if name == "cone" || name == "fractal" || name == "points" || name == "light" { whole.clone() } else { "$first\n#line 1 1\n${text("shaders/engine/$name.frag")?}" }
-        if name == "colours" { body = body.replace("//COLOURS", "#line 1 4\n${text("shaders/settings/colour.glsl")?}\n#line 20 1") }
+        if name == "colours" { body = body.replace("//COLOURS", "#line 1 4\n${text("shaders/settings/colour.glsl")?}\n#line 10 1") }
         write(from, std.bytes.of_str(body))?
         let words: Vec<str> = ["$ndk/shader-tools/linux-x86_64/glslc", "-O", "--target-env=vulkan1.1"]
         if name == "cone" { words.push("-DENG_CONE") }

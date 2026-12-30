@@ -120,3 +120,5 @@ float engGrey(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 float engHash(uvec2 p) { uint h = p.x * 0x9E3779B1u ^ p.y * 0x85EBCA77u; h = (h ^ (h >> 15)) * 0x2C1B3C6Du; h = (h ^ (h >> 12)) * 0x297A2D39u; return float(h >> 8) / 16777216.0; }
 // Steps on a side of the table of colours (colours.frag). `Gpu.picture` in native/engine/vk/picture.blood asks the same question
 float engTableSide() { return engTune[5].x > 0.0 || engTune[4].w > 0.0 ? 64.0 : 32.0; }
+// How light its lightest colour is: "Clarity" makes some lighter than white
+float engTableMost() { return 1.0 + max(engTune[3].w, 0.0); }

@@ -15,11 +15,8 @@ layout(location = 1) out vec4 engShow;
 mediump vec3 engTuned(mediump vec3 c, mediump vec3 about, vec2 uv) {
   float side = engTableSide();
   mediump float clear = engTune[3].w, rim = engTune[5].y, speckled = engTune[5].z;
-  if (clear != 0.0) {
-    c = max(c + (c - about) * clear, vec3(0.0));
-    c /= max(max(c.r, max(c.g, c.b)), 1.0);                                // lighter than the lightest: as light as it goes, in the same colour
-  }
-  vec3 at = c * (side - 1.0) + vec3(0.5, 0.5, 0.0);
+  if (clear != 0.0) c += (c - about) * clear;
+  vec3 at = clamp(c * (1.0 / engTableMost()), 0.0, 1.0) * (side - 1.0) + vec3(0.5, 0.5, 0.0);        // (a little below nought, and it would read from the slice before)
   float low = min(floor(at.b), side - 2.0);
   vec2 a = (at.rg + vec2(side * low, 0.0)) * vec2(1.0 / 4096.0, 1.0 / 64.0), b = a + vec2(side * (1.0 / 4096.0), 0.0);
   c = mix(texture(engColours, a).rgb, texture(engColours, b).rgb, at.b - low);

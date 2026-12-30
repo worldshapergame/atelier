@@ -5,13 +5,15 @@
 layout(location = 0) out vec4 engTable;
 vec4 engFlat[10];
 #define engTune engFlat
+precision mediump float;
 //COLOURS
+precision highp float;
 #undef engTune
 void main() {
   for (int i = 0; i < 6; i++) engFlat[i] = engTune[i];
   engFlat[5].y = engFlat[5].z = 0.0;
   vec2 p = gl_FragCoord.xy - 0.5;
   float side = engTableSide(), slice = floor(p.x / side);
-  vec3 c = vec3(p.x - slice * side, p.y, slice) / (side - 1.0);
+  vec3 c = vec3(p.x - slice * side, p.y, slice) * (engTableMost() / (side - 1.0));
   engTable = vec4(tuneShown(c, c, vec2(0.5)), 1.0);
 }
