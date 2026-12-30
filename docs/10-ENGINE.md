@@ -43,7 +43,7 @@ Every picture that `phone.py` takes is measured: if it is black or all of one co
 |---|---|
 | `AtelierWallpaper.kt`, `AtelierActivity.kt`, `Painter.kt`, `Native.kt` | Android starts a wallpaper only through a class that extends `WallpaperService`, and a screen only through an `Activity`. `Painter` has the thread that Android wakes for each refresh of the screen and hands the window over. `Native` declares the entries. They decide nothing |
 | `Asked.kt` | the height, the steps and the loudness, only with the owner's yes: Android gives them only to Java. The loudness is worked out here and not in Blood, so that the sound never leaves the function that reads it (`14-TOUCH-AND-PERMISSIONS.md`) |
-| `Senses.kt` (456 lines) | part D: Android gives the readings of the sensors, the battery and the sound only to Java. It passes raw numbers on |
+| `Senses.kt` (444 lines) | part D: Android gives the readings of the sensors, the battery and the sound only to Java. It passes raw numbers on |
 | `*.glsl`, `*.frag`, `*.vert` | the contract between the parts is GLSL text. It is translated by the `glslc` of the Android NDK. Blood's own shader package speaks WGSL, which cannot be put together with the text of B and C |
 | `scripts/*.py`, `tests/phone.py`, `tests/senses/**/*.py`, `tests/*/run.sh` | download of the tools before Blood is there, the test key for the signature, the remote control of the virtual phone, the start of the tests. Nothing of it is in the app |
 | **C: none** | One small C file was allowed. It was not needed: the window comes with `ANativeWindow_fromSurface`, called from Blood |
@@ -169,16 +169,20 @@ Tried and left alone: without the rays that go the whole way (1 in 16) a group w
 
 `shaders/engine/dream.frag`. People see faces and animals where two sides are alike, where two dark places lie side by side above a third one, and where a form has a light side and a dark side but no clear edge. So the land of dreams is made of soft masses, each a little mirrored around its own leaning axis and never quite even. Hints of sockets, a ridge and a shadow bend the masses; nothing is drawn. Two lands lie over each other and grow through each other within a minute; when one cannot be seen, it moves on to another place. Light and shadow have different colours of an even wheel.
 
-## What was measured (1.1.0; the older ones say so)
+## What was measured
 
-A computer without a graphics chip did this, so **the times say nothing about a real phone**. That is what "Copy report" in the app is for.
+A computer without a graphics chip did this, so **the times say nothing about a real phone**. That is what "Copy report" in the app is for (see "The first real phone"). The version stands with each line.
 
 | What | Result |
 |---|---|
-| Tests in the merged whole (1.1.0) | part A 34, B 17, C 17 and its shader check, D 42, E 17: all 128 passed. They include: each of the 24 channels changes the shape, and 23 of them the light of part C; the loudness turns the colours in part A; no step is counted while the switch is off, and switching off forgets the last count |
+| Tests in the merged whole (1.2.0) | part A 36, B 17, C 17 and its shader check, D 42, E 17: all 130 passed. New: the governor believes the usual picture and not the interrupted one, and a chip that is late again and again gets less to do. They include: each of the 24 channels changes the shape, and 23 of them the light of part C; the loudness turns the colours in part A; no step is counted while the switch is off, and switching off forgets the last count |
 | A finger, at the same second of the same journey with and without it (picture 20): which part of the picture is clearly another | held still 80 %, a quick stroke 75 %, a stroke along the right side 91 %, 0.2 seconds after lifting 76 % |
+| Virtual phone, Android 16 (1.2.0) | opens in 1.2 seconds, shaders ready after 0.3; both modes; Android's own preview; wallpaper of home and lock screen. Its last step is slow, so after half a minute the engine chose 0.625 of the window by itself and went on without a black picture. 9 touches sent, 9 felt, in the window and on the home screen. The app never ended badly |
+| Sliders and auto-drag on the virtual phone (1.2.0), as before the change | the journey held nearly still, one more slider dragged each time: nothing moved 15 % of the picture is clearly another, Growth 82 %, Zoom 97 %, Mirror 58 %, Turn the colours 90 %, Swirl 90 %, Negative 98 %. Auto-drag: 89 of 100 sliders moved, at each of six looks another picture; switched off, all of them stay |
+| Who listens to the sensors (1.2.0), by Android's own list, all three switches off | the nine of `13-SENSES.md` that this virtual phone has, and none of its 9 others; with the dark screen none |
 | Virtual phone, Android 16 (1.0.0) | opens in 3 to 4 seconds, about 5 pictures a second without a graphics chip; both modes; Android's own preview; wallpaper of home and lock screen; tilting, light and covering change the home screen; 9 touches sent, 9 felt, in the window and on the home screen (picture 21); 55 MB, the same process while the screen went off and on; the app never ended badly |
 | Off means off, on the virtual phone (1.1.0) | Steps off: somebody walks with the phone for 12 seconds, and no step is counted; steps on: the same walk is counted; off again: none. The virtual phone has no step counter, so in a throwaway test version its humidity sensor played one: while the switch is off, Android does not list Atelier as a listener, although the permission was given; on, it does; off again, the listener is gone in the same second and the count is dropped. Loudness off: the microphone is closed about 0.1 seconds after the tap. Screen off: the microphone is closed 0.1 seconds after the power button, 1.5 seconds before the screen is dark, and with the dark screen no sensor is listened to either |
+| The same again (1.2.0), by Android's own clock | loudness off: the microphone is closed 0.05 and 0.19 seconds after the tap. Steps off: somebody walks for 12 seconds, no step is counted. All off and the app ended once: Android has taken the permissions back, and it is still the wallpaper. Dark screen: no microphone, no sensor |
 | Permissions on the virtual phone (1.0.0) | Android lists only the five of `14-TOUCH-AND-PERMISSIONS.md`, no `INTERNET`. Refused: nothing is allowed, nobody listens, the picture goes on. Allowed: height and microphone work in the window and as wallpaper without a foreground service. Microphone on: Android's dot is shown; off: gone (read from Android's own state, because screenshots leave the dot out). Screen off: nobody listens. Switches off: nobody listens, and after the process ended Android had taken the permissions back |
 | Not checked, because the virtual phone cannot do it | real steps (it has no step counter), real sound (it has no microphone behind it), the speed of a real graphics chip |
 | Memory (0.3.0) while the screen went off and on and the app came and went | 4 rounds: 57 MB in all, 13 to 14 MB of it native, the same process all the time. An earlier build with the parts of all four held 48 MB over 25 rounds |
@@ -186,7 +190,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | The right and the lower edge of the picture (0.3.0) | before: thin layers broke off in the last 2 calculated pixels, because the rays there looked for the wall of the picture before beyond its edge. Now they stay inside; everywhere else the picture is the same (0.02 % of the points differ) |
 | A simulated chip, 5 speeds and 4 sizes at the start | always back at 120 pictures a second within 20 seconds |
 | Pictures on the chip | 11 MB for a window of 720 x 1560 |
-| Vulkan's own checks (validation layer), also with the colours that are read back | no complaint |
+| Vulkan's own checks (validation layer), also with the colours that are read back (1.2.0: Fractal, sliders in use with a finger on it, Dream) | no complaint |
 | A slow phone, 4 pictures a second, scale 0.10 (0.3.0) | no grid and no sparkling any more (picture 12 in `images`). At 120 pictures a second not one pixel is different |
 | Colours over 10 minutes, four journeys, red / green / blue of 100 | 31.0 / 31.5 / 31.3, 31.3 / 31.5 / 32.3, 32.0 / 32.8 / 31.9, 25.8 / 25.6 / 25.9 |
 | Steps in soft colours (banding), 4 moments of 4 journeys | 63 hard steps in about 14,700 soft places, 0.4 % |
@@ -197,7 +201,7 @@ A computer without a graphics chip did this, so **the times say nothing about a 
 | Looks at the shape for one ray (measured with 0.2.0 and an earlier part B) | 20 before, 9 now |
 | Size | APK 0.8 MB, engine in it 0.6 MB |
 
-Still open, because only the real phone can answer it: speed, warmth, how much battery it takes, and how much of the start the kept shaders save.
+Still open, because only the real phone can answer it: whether 1.2.0 holds 60 there, warmth, how much battery it takes, and how much of the start the kept shaders save (made anew they took 2.5 seconds with 1.1.0).
 
 Pictures: `images/README.md`, the newest first.
 

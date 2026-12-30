@@ -562,12 +562,19 @@ def ask(folder):
     if off:
         sys.exit('FAILED: it listens while nobody sees the picture')
     press(phone, 'More senses', then='Loudness')
-    phone.shell('logcat -c')
-    press(phone, 'Loudness')
+    # how soon is the microphone closed? By Android's own clock: this script looks too seldom, and a busy virtual phone is late with the tap itself
+    x, y = wait_for(phone, 'Loudness')
+    tapped = phone.shell(f'logcat -c; date +%T.%3N; input tap {x} {y}').split()[0]
+    time.sleep(3)
     ears = recording()
-    print('loudness off, at once, microphone:', ears or 'nobody listens')
     if ears:
-        sys.exit('FAILED: the microphone is still open')
+        sys.exit(f'FAILED: the microphone is still open 3 seconds later: {ears}')
+    stops = re.findall(rf'(\d+):(\d+):(\d+):(\d+) rec stop .*{APP}', phone.shell('dumpsys audio', check=False))
+    seconds = lambda h, m, s, ms: int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
+    late = seconds(*stops[-1]) - seconds(*re.split('[:.]', tapped))
+    print(f'loudness off: the microphone is closed {late:.2f} seconds after the tap was sent, nobody listens')
+    if not 0 <= late < 1:
+        sys.exit('FAILED: that is not at once')
     for sense in ('Height', 'Steps'):
         press(phone, sense)
         time.sleep(2)

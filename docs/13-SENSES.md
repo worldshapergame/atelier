@@ -200,7 +200,7 @@ faster than its limit.
 
 **Tried on Android 16** (Google's virtual phone, x86-64, which translates the arm64 library), 29 December 2026, all good:
 
-- the library loads, Kotlin finds its functions (four then, five since 1.1.0), 10 of 10 sensors are heard (8 of them since 1.2.0, see above), and the values are right for tilt,
+- the library loads, Kotlin finds its functions (four then, five since 1.1.0), 10 of 10 sensors are heard (9 of them since 1.2.0, by Android's own list of listeners, see above), and the values are right for tilt,
   compass, a magnet nearby, light, cover, air pressure, battery, charger, power saver, volume, ringer, dark theme, heat and rotation
 - screen off or another app on top: no listener is left. On again: the first picture is where the last one was, then it glides
 - ten quick screen changes leave one listener and one thread

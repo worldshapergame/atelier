@@ -114,13 +114,13 @@ For a new version: `version.txt` **and** `native/core/core.blood`, documents, te
 
 Rules of Philipi for everyone who works here: documents always up to date and inside the APK; the version rises with each APK and the old one goes; always run what was built and read its log; look at every picture without mercy; report to him in a short list without technical words.
 
-## Where it stands: version 1.1.0
+## Where it stands: version 1.2.0
 
 | | |
 |---|---|
-| Parts | all are in, nothing is a stand-in any more. New in 1.0.0: touch, and the three senses that need a permission. New in 1.1.0: 100 sliders and the auto-drag; switched off, a sense ends at once and steps are not counted at all |
-| Branches | 1.1.0 is on `main`, and the same on `atelier/engine`: all parts, the sliders of part E (`atelier/settings`) and part D's new document among them |
+| Parts | all are in, nothing is a stand-in any more. New in 1.0.0: touch, and the three senses that need a permission. New in 1.1.0: 100 sliders and the auto-drag; switched off, a sense ends at once and steps are not counted at all. New in 1.2.0: much cheaper on the graphics chip of a real phone, so it can calculate about twice as many points at 60 pictures a second; the sensors nobody needs are no longer listened to |
+| Branches | 1.2.0 is on `main`, and the same on `atelier/engine`: all parts, the sliders of part E (`atelier/settings`) and part D's new document among them |
 | Checked | the tests of all parts, the graphics driver's own checks, and the APK on a virtual phone with Android 16. Numbers in `10-ENGINE.md` |
-| **Not known** | how fast, how warm and how sharp it is on the real phone. No computer here has such a chip. "Copy report" in the app answers it |
+| **Not known** | whether Philipi's phone now holds 60. With 1.1.0 it reached 47.7 pictures a second at 128 x 277 calculated points. Why, and what was changed: `10-ENGINE.md`, "The first real phone". No computer here has such a chip, so only a new "Copy report" from his phone can say it |
 
 Philipi's decisions of 2026-12-29: the merge into `main` as 1.0.0, the location (for the height; his phone has no air pressure sensor), the step counter and the microphone: all yes, "super safe". See "Privacy and safety" above.

@@ -9,7 +9,7 @@ layout(location = 1) out vec4 engShow;
 //
 // This step runs for every point of the shown picture, two million times, so it is the one that has to be cheap. Colours are worked out with half as many digits
 // (`mediump`): that is still finer than the 10 bits they are kept in, and the chip of a phone does two of those sums in the time of an exact one. Places
-// in the picture stay exact. How much each line costs on a real chip: docs/10-ENGINE.md, "What the last step costs".
+// in the picture stay exact. How much each line costs on a real chip: docs/10-ENGINE.md, "The first real phone".
 
 // What the sliders of the group "Colour" make of a colour: looked up in the table of colours.frag, between its steps. `about`: the mean around it
 mediump vec3 engTuned(mediump vec3 c, mediump vec3 about, vec2 uv) {

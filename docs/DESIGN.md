@@ -138,7 +138,7 @@ by D so they never jump or spin the picture wildly. Fixed indices:
 | 19 | power: x = (volts - 3) / 1.5, y = current (+ in, - out), z = power saver, w = 1 when known |
 | 20 | uptime: x = time since boot (1 - exp(-s / week)), y = share of it awake, z = 0, w = 1 when known |
 | 21 | room: x = screen brightness, y = dark theme, z = headphones, w = 1 when known |
-| 22 | everything else: up to 16 sensors nobody named, blended into xyz, w = 1 when there are any |
+| 22 | empty since 1.2.0, all zero (until then: up to 16 sensors nobody named, blended). The place stays |
 | 23 | connection: x = kind (0 none, .33 mobile, .67 Wi-Fi, 1 other), y = speed (log), z = free storage, w = 1 when known |
 
 Channels 18 to 23 were spare in the first design. Part D filled them; the exact scales, delays and limits of all 24 are in
@@ -360,3 +360,11 @@ pub fn senses_close(h: u64)
 - **`foot`** may be larger than one pixel: A first walks with thick rays (8 x 8 pixels) to skip empty space, with the same `mapFractal`. So `mapFractal` must work for any `foot`, and with a larger one it should be cheaper, never further away.
 - **`gPrev`:** `texture(gPrev, uv)` gives the numbers as they were displayed (sRGB encoded, 0..1), uv (0,0) is the top left. It can be larger than the internal picture. A smooths over time by itself: B and C need no filter of their own.
 - **Shader language:** `#version 460`, Vulkan 1.1, fragment. Names that A uses at the top level start with `eng`, so please use `frac...` and `light...` for your own helpers.
+
+## Amendment 2026-12-30: version 1.2.0, the first real phone
+Philipi's own phone (Adreno 810, 60 Hz) reached 47.7 pictures a second with 1.1.0, at the smallest calculated size. His order: hold 60 at a clearly sharper size,
+find the real cause, leave the sliders and the auto-drag as they are, and listen to nothing that is not needed. The cause, the numbers before and after, and what
+only his phone can answer: `10-ENGINE.md`, "The first real phone". Which sensors are listened to, and which never: `13-SENSES.md`.
+
+The contract stays as it is. Two things moved inside part A: `mapFractal` and `shadeSurface` are now called by two shaders, one after the other (rays, light), and the
+group Colour is looked up in a table that part E's own function fills. Part A changed `Senses.kt` and `13-SENSES.md` of part D for this order: channel 22 is empty now.
