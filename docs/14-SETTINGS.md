@@ -274,9 +274,19 @@ The tests say, among other things: there are exactly 100, no two with the same n
 | Tests | 17 of `native/settings`, 4 in `native/engine/tuned_tests.blood`, all others as before: all passed |
 | Each slider at both ends, two journeys (`--tour`) | each one changes the picture; those of the group Shape 80 to 99 % of its points |
 | Everything at home, against version 1.0.0 | the numbers are the same to the last bit, the picture except for rounding (mean 0.04 of 255) |
-| Auto-drag, 990 pictures in a row at five moments | the change from picture to picture never stands out from its neighbours by more than 1 of 255: no jump |
+| Auto-drag, 792 pictures at four moments, 198 in a row each | the change from picture to picture never stands out from its neighbours by more than 1 of 255: no jump |
 | Auto-drag, 20 moments 23 s apart | all clearly different, none black, the graphics chip has 71 to 145 % of its usual work, on average 105 %; the governor evens that out as ever |
 | The hand itself | 0.04 ms of the processor for a picture, 0.001 ms when it is off |
+| The first start: how long the graphics chip prepares the shaders | on the virtual phone 0.6 s; version 1.0.0 on the same phone 0.5 to 0.8 s |
+| Virtual phone, Android 16: the sheet | all 100 names read from the screen, all ten groups, no end missing (picture 22) |
+| Virtual phone: one slider after the other, journey held nearly still (picture 23) | nothing moved: 8 % of the picture is clearly another. Growth 93 %, Zoom 97 %, Mirror 63 %, Turn the colours 85 %, Swirl 81 %, Negative 97 % |
+| Virtual phone: the app ended the hard way and started again | all sliders where they were |
+| Virtual phone: the live wallpaper | has the moved sliders at once, and goes home with "Reset all" |
+| Virtual phone: auto-drag (picture 24) | sliders and picture change together at every look; switched off, all sliders stay where they are |
+| The line "the thread of the pictures hangs" in the log | It is part A's, since the first app (`wait` in `Painter.kt`): it appears whenever the preparation takes more than 4 s, and nothing else happens. It came once, on a busy computer, because `view.glsl` then asked for the whole shape in two places and made the shaders twice as large. Now it asks in one place (137 instead of 231 KB; part A alone 127 KB), and the line is gone |
+| Virtual phone: Dream mode | Dream size and Faces dragged: 94 % of the picture is clearly another |
+| Virtual phone: the log | no error, no crash, nothing hangs |
+| **Not known** | speed, warmth and battery on the real phone: a virtual phone has no graphics chip, its speeds say nothing. "Copy report" now also says how many sliders were moved and whether the auto-drag is on |
 
 ## For part A: how to merge this branch
 
@@ -296,7 +306,7 @@ If you have gone on since: `git merge origin/atelier/settings`. Nearly all of pa
 | `workspace.blood`, `native/engine/package.blood` | the package `settings`, and `Java_com_brainiac_atelier_Sliders_*` |
 | `native/engine/studio.blood` | five fields in `Studio`; in `advance`: `s.tune()` before the fingers, `t.finger` and `t.reach` right after them, the three `t.shape`, `t.shine`, `t.eyes` after the parts have filled their numbers, and `+ t.journey`, `+ t.light`, `+ t.dream` at the three clocks |
 | `native/engine/vk/picture.blood`, `vk/gpu.blood` | three fields in `Numbers`; `VIEW * n.wide`; `tune_numbers` written at byte 400 of `Eng`. **If you add something to `Eng`, put it behind `engTune` or move the 400**, and keep `OWN` and `NUMBERS` large enough |
-| `native/engine/phone/phone.blood` | one condition in the line with `p.rest` (pictures a second), and `open_canvas` makes room for at least 0.5, so that the slider *Sharpness* may go up later |
+| `native/engine/phone/phone.blood` | one condition in the line with `p.rest` (pictures a second), and `open_canvas` makes room for at least 0.5, so that the slider *Sharpest picture* may go up later |
 | `native/engine/phone/report.blood`, `desk.blood` | one line of the report; `--slide`, `--drag`, `--tour` |
 | `shaders/engine/preamble.glsl`, `last.frag`, `flow.frag`, `dream.frag` | `engTune[10]` as the last field; `tuneShown(…)` around the shown colour; `was * engTune[1].z`; factors of the group Dream |
 | `tools/build/build.blood` | the order of the texts: `view.glsl` after part B, `mirror.glsl` after part C, `colour.glsl` before `last.frag` |

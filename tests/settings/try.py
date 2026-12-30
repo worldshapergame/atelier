@@ -4,8 +4,9 @@
   try.py [folder] [part ...]     all parts, or only these, in this order:
 
   fresh    installs the newest build/atelier-*.apk from nothing
-  sheet    opens the sheet, goes to every group, reads all names: 100 sliders
-  drag     drags some sliders and looks at the picture each time
+  sheet    opens the sheet and goes to every group
+  count    reads the names of all sliders from the screen: 100
+  drag     holds the journey nearly still, drags some sliders and looks at the picture each time
   keep     ends the app hard, starts it again: the sliders must be where they were
   wall     the live wallpaper has them too, and follows while they change
   reset    everything goes home
@@ -129,6 +130,14 @@ def drag(name, to):
     return value
 
 
+def forget():
+    """The app starts anew with all sliders at home and the auto-drag off."""
+    phone.shell('input keyevent HOME; sleep 2')
+    p.end_it(phone)
+    phone.shell(f'su 0 rm -f /data/data/{p.APP}/files/sliders.txt')
+    time.sleep(3)
+
+
 def part_fresh():
     p.calm()
     phone.shell(f'setprop debug.atelier.fast {SLOW}')
@@ -147,6 +156,10 @@ def part_sheet():
     for i, name in enumerate(GROUPS):
         group(name)
         phone.shot(folder / f'sliders-group-{i}-{name.split()[0].lower()}.png')
+
+
+def part_count():
+    sheet()
     group(GROUPS[0])
     p.press(phone, 'Taller', then='Smaller')
     still = 0
@@ -167,19 +180,28 @@ MOVES = [('Growth', 0.95), ('Zoom', 0.12), ('Mirror from the side', 1.0), ('Turn
 
 
 def part_drag():
+    """The journey changes the picture by itself, so first two sliders make it stand nearly still. What changes then comes from the slider that was moved."""
+    phone.shell('setprop debug.atelier.fast 60')
+    forget()
     sheet()
+    for name in ('Journey', 'Drifting light'):
+        drag(name, 0.0)
+    group('Shape')
+    time.sleep(12)
     phone.picture(folder / 'sliders-3-still.png', 30)
-    time.sleep(18)
+    time.sleep(25)
     last = 'sliders-3-before.png'
     phone.picture(folder / last, 30)
-    print(f'   so much changes by itself in this time: {p.apart(folder / "sliders-3-still.png", folder / last, ABOVE)} %', flush=True)
+    print(f'   nothing moved: {p.apart(folder / "sliders-3-still.png", folder / last, ABOVE)} % of the picture is clearly another', flush=True)
     for i, (name, to) in enumerate(MOVES):
         drag(name, to)
-        time.sleep(14)
+        time.sleep(12)
         file = f'sliders-{i + 4}-{name.split()[0].lower()}.png'
         phone.picture(folder / file, 20)
-        print(f'   clearly another than before: {p.apart(folder / last, folder / file, ABOVE)} %', flush=True)
+        print(f'   moved: {p.apart(folder / last, folder / file, ABOVE)} % is clearly another than before', flush=True)
         last = file
+    phone.shell(f'setprop debug.atelier.fast {SLOW}; input keyevent HOME')
+    p.end_it(phone)
 
 
 def values(names):
@@ -292,22 +314,24 @@ def report():
     global kept
     kept += p.well(phone)                   # nothing of the log gets lost
     phone.shell('logcat -c')
-    p.press(phone, 'Copy report')
-    time.sleep(3)
-    return phone.shell('logcat -d -s atelier-report:I -v raw')
+    for _ in range(4):                      # a busy virtual phone loses taps
+        p.press(phone, 'Copy report')
+        time.sleep(4)
+        said = phone.shell('logcat -d -s atelier-report:I -v raw')
+        if 'Processor' in said:
+            return said
+    fail('no report')
 
 
 def part_speed():
     phone.shell('setprop debug.atelier.fast 0')
     for on in (False, True):
-        phone.shell('input keyevent HOME')
-        p.end_it(phone)
-        time.sleep(5)
+        forget()
         sheet()
         switch = middle(screen(), lambda n: n[0] == 'Auto-drag')
         if on:
             tap(switch)
-        time.sleep(50)
+        time.sleep(35)
         phone.picture(folder / f'sliders-speed-{"on" if on else "off"}.png', 20)
         if on:
             tap(switch)
@@ -327,7 +351,7 @@ def part_log():
 folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'out/phone'
 folder.mkdir(parents=True, exist_ok=True)
 phone, kept = p.device(), ''
-for name in sys.argv[2:] or ['fresh', 'sheet', 'drag', 'keep', 'wall', 'reset', 'auto', 'dream', 'speed', 'log']:
+for name in sys.argv[2:] or ['fresh', 'sheet', 'count', 'drag', 'keep', 'wall', 'reset', 'auto', 'dream', 'speed', 'log']:
     print(f'── {name}', flush=True)
     begun = time.time()
     globals()['part_' + name]()
