@@ -58,6 +58,7 @@ phone gives has some type of feedback into how the fractal looks in shape and co
 | B Fractal | `atelier/fractal` | `native/fractal/`, `shaders/fractal/`, `tests/fractal/` | `docs/11-FRACTAL.md` |
 | C Light | `atelier/light` | `native/light/`, `shaders/light/`, `tests/light/` | `docs/12-LIGHT.md` |
 | D Senses | `atelier/senses` | `native/senses/`, `android/.../Senses.kt` (one Kotlin file), `tests/senses/` | `docs/13-SENSES.md` |
+| E Settings (since 1.1.0) | `atelier/settings` | `native/settings/`, `shaders/settings/`, `tests/settings/`, `android/.../Sliders.kt`, and the files `tuned.blood`, `sliders.blood`, `page.blood`, `tour.blood` in the folders of the others | `docs/14-SETTINGS.md` |
 
 - Base everything on `main` of `worldshapergame/atelier`. Push your branch to GitHub.
   Never push to `main`, never merge other branches. After the four parts are done, the
@@ -271,6 +272,21 @@ Philipi says yes to: the merge into `main` as 1.0.0; the location, the step coun
 super safe so i cant get hacked and these things accessed through that". And: both the shape and its colours react to touch, to its
 place, movement, speed and acceleration, and settle softly when the finger lifts. How it is made: `14-TOUCH-AND-PERMISSIONS.md`.
 This changes the line about channel 17 above: the microphone gives the loudness of the room, if its owner turned it on.
+
+## Amendment 2026-12-29: version 1.1.0, 100 sliders and the auto-drag (part E)
+Philipi's order, shortened: a Settings screen with **exactly 100 sliders** in clear groups. Every slider is real and makes a visible change
+in the picture or in how the app behaves; none is fake, no two do the same. Each has a clear name, its default and a short line about what
+it changes. Safe defaults, one button that resets all. They are kept over a restart, and the live wallpaper uses them too, at once. And an
+**auto-drag**: when it is on, the app itself drags the sliders for ever, in random patterns, at random speeds that melt into each other, small
+patterns joining into larger ones, endless and never the same, without a jump or a seam. The picture follows smoothly, colours, shapes and speed
+all flow together, and it stays cheap. When it is off, every slider keeps its place and can be dragged by hand. Still no internet, nothing leaves
+the phone. How it is made, and what each slider does: `14-SETTINGS.md`.
+
+The contract grew by two doors and one block of numbers, all three neutral while the sliders are at home:
+
+- `fractal_tune` (`native/fractal/tuned.blood`) and `light_tune` (`native/light/tuned.blood`): what the sliders want from the shape and the light. Without a call nothing changes.
+- `vec4 engTune[10]` at the end of the engine's own block (`preamble.glsl`): the mirrors, the swirl and the group Colour.
+- What part B calls `mapFractal` is renamed by the build to `mapWhole`; `mapFractal` is now the thin layer of `shaders/settings/view.glsl` around it. In the same way part C's `shadeSurface` and `shadeBackground` get the layer of `mirror.glsl`. Nothing changes for B and C: they write and call these names as before.
 
 ## Privacy and safety
 

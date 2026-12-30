@@ -16,7 +16,8 @@ pub fn java_text(env: u64, text: str) -> u64 needs { std.Unsafe, LibC, Droid } {
 pub fn sliders_read(env: u64, folder: u64) -> u64 needs { std.Unsafe, Droid, std.sys.Fs } {
     let none: Vec<u8> = []
     let bytes = std.sys.Fs.read("${text_of(env, folder)}/$KEPT") catch { _ => none }
-    settings.settings_open(if bytes.len() < 100_000 { std.text.from_utf8_lossy(bytes) } else { "" })
+    // the first time each phone gets a seed of its own, so no two drag alike. What the file says comes later and counts
+    settings.settings_open("seed ${std.perf.now_ns()}\n${if bytes.len() < 100_000 { std.text.from_utf8_lossy(bytes) } else { "" }}")
 }
 
 /// Keeps them. The new file takes the place of the old one in one step, so it is always whole.

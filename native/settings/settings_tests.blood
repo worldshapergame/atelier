@@ -175,7 +175,8 @@ test "the auto-drag and how far it got are kept too" {
     let page = desk_page(d)
     settings_close(h)
     assert page.contains("auto 1\n") && page.contains("seed 77\n")
-    let again = settings_open(page)
+    let again = settings_open("seed 9\n$page")            // as sliders_read does it: a new seed in front, what was kept counts
+    assert desk_page(settings_desk(again)).contains("seed 77\n")
     assert desk_is_auto(settings_desk(again))
     let before: [f32; 100] = [0.0; 100]
     for i in 0..COUNT { before[i] = desk_place(settings_desk(again), i) }
@@ -256,7 +257,7 @@ test "a frame takes nothing from the heap" {
 }
 
 test "the numbers are written as people read them" {
-    assert words(BRIGHT, 1.0) == "1.0×" && words(BRIGHT, 0.25) == "0.25×"
+    assert words(BRIGHT, 1.0) == "1.0×" && words(BRIGHT, 0.25) == "0.25×" && words(BRIGHT, 0.9999) == "1.0×"
     assert words(HUE, -90.0) == "−90°" && words(CONTRAST, 0.5) == "50%"
 }
 

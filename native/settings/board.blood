@@ -229,7 +229,7 @@ pub fn desk_words(d: u64, i: u64) -> str {
 pub fn words(i: u64, value: f32) -> str {
     let far = if SLIDERS[i].shown == 0.0 { value.exp2() } else { value * SLIDERS[i].shown }
     let whole = SLIDERS[i].unit == "%" || SLIDERS[i].unit == "°" || SLIDERS[i].unit == " nm" || SLIDERS[i].most >= 100.0
-    let ten: f32 = if whole { 1.0 } else if far.abs() < 1.0 { 100.0 } else { 10.0 }
+    let ten: f32 = if whole { 1.0 } else if far.abs() < 0.995 { 100.0 } else { 10.0 }
     let n = (far.abs() * ten + 0.5).to_u64()
     let out = if far < 0.0 && n > 0 { "−" } else { "" }
     out.push("${n / ten.to_u64()}")
